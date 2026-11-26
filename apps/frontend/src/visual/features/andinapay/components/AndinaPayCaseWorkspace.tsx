@@ -308,7 +308,7 @@ function VsFolder() {
 }
 
 /** Líneas de un material: artefacto A0, archivo del repo actual o revisión. */
-function materialLines(reference: string): readonly string[] {
+export function materialLines(reference: string): readonly string[] {
 	const artifact = ANDINAPAY_ARTIFACTS.find((entry) => entry.path === reference)
 	if (artifact) return artifact.lines
 	const current = revisionById('AP-H3')

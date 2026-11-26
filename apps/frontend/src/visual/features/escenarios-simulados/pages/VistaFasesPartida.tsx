@@ -25,7 +25,7 @@ function CasoAndinaPayIntro() {
 				</li>
 				<li>
 					Los materiales recibidos están disponibles en{' '}
-					<strong>Expediente</strong>. También tienes acceso al{' '}
+					<strong>Visual Studio Code</strong>. También tienes acceso al{' '}
 					<strong>Repositorio</strong> y al <strong>Banco criptográfico</strong>{' '}
 					para contrastar tus hipótesis.
 				</li>

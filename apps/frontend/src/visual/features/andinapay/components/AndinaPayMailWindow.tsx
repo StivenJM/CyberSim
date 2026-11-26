@@ -1,5 +1,5 @@
-import { Mail, Paperclip } from 'lucide-react'
-import { useState } from 'react'
+import { Mail, Paperclip, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import {
 	ANDINAPAY_INCIDENT_MAIL_ID,
 	ANDINAPAY_MAIL,
@@ -10,7 +10,13 @@ import {
 	andinaPayStorageKey,
 	isAndinaPayNoticeRead,
 	markAndinaPayNoticeRead,
+	materialLines,
 } from './AndinaPayCaseWorkspace'
+
+interface MailAttachment {
+	readonly name: string
+	readonly reference: string
+}
 
 function readMailIds(): string[] {
 	try {
@@ -34,15 +40,39 @@ const dateFormat = new Intl.DateTimeFormat('es-EC', {
 	hour12: false,
 })
 
+const AVATAR_COLORS = [
+	'#b4453f',
+	'#2f7d5c',
+	'#6b4fa1',
+	'#a06b1f',
+	'#2c6a8f',
+	'#8a3f63',
+] as const
+
+function avatarColor(sender: string): string {
+	let hash = 0
+	for (const character of sender) {
+		hash = (hash * 31 + character.charCodeAt(0)) % 997
+	}
+	return AVATAR_COLORS[hash % AVATAR_COLORS.length]
+}
+
+function senderInitials(sender: string): string {
+	const name = sender.split('·')[0].trim()
+	const words = name.split(/\s+/).filter(Boolean)
+	const letters = words.slice(0, 2).map((word) => word[0])
+	return letters.join('').toUpperCase() || '?'
+}
+
 export function AndinaPayMailWindow({
-	onOpenMaterial,
 	onIncidentRead,
 }: {
-	readonly onOpenMaterial: (reference: string) => void
 	readonly onIncidentRead: () => void
 }) {
 	const [selected, setSelected] = useState<AndinaPayMail | null>(null)
 	const [readIds, setReadIds] = useState(readMailIds)
+	const [preview, setPreview] = useState<MailAttachment | null>(null)
+	const closePreviewRef = useRef<HTMLButtonElement>(null)
 	const isUnread = (mail: AndinaPayMail) =>
 		mail.unread &&
 		!readIds.includes(mail.id) &&
@@ -67,6 +97,21 @@ export function AndinaPayMailWindow({
 		}
 	}
 
+	useEffect(() => {
+		if (!preview) return
+		closePreviewRef.current?.focus()
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape') return
+			// Escape closes only the preview; it must not reach the office overlay.
+			event.stopPropagation()
+			setPreview(null)
+		}
+		document.addEventListener('keydown', onKeyDown, true)
+		return () => document.removeEventListener('keydown', onKeyDown, true)
+	}, [preview])
+
+	const previewLines = preview ? materialLines(preview.reference) : []
+
 	return (
 		<div className={styles.mailbox}>
 			<header className={styles.toolbar}>
@@ -78,7 +123,7 @@ export function AndinaPayMailWindow({
 			<div className={`${styles.layout} ${selected ? styles.messageOpen : ''}`}>
 				<nav className={styles.inbox} aria-label="Bandeja de entrada">
 					<div className={styles.listHeader}>
-						<strong>Entrada</strong>
+						<strong>Bandeja de entrada</strong>
 						<span>{unreadCount} sin leer</span>
 					</div>
 					{ANDINAPAY_MAIL.map((mail) => (
@@ -90,22 +135,28 @@ export function AndinaPayMailWindow({
 							aria-label={`${isUnread(mail) ? 'Sin leer. ' : ''}${mail.sender}. ${mail.subject}`}
 							onClick={() => openMail(mail)}
 						>
-							<span className={styles.sender}>
-								{isUnread(mail) && (
-									<span className={styles.dot} aria-hidden="true" />
-								)}
-								{mail.sender}
+							<span
+								className={styles.avatar}
+								style={{ background: avatarColor(mail.sender) }}
+								aria-hidden="true"
+							>
+								{senderInitials(mail.sender)}
 							</span>
-							<time dateTime={mail.date}>
-								{dateFormat.format(new Date(mail.date))}
-							</time>
-							<span className={styles.subject}>
-								{mail.subject}
-								{mail.attachments && (
-									<Paperclip size={13} aria-label="Con adjuntos" />
-								)}
+							<span className={styles.body}>
+								<span className={styles.topline}>
+									<span className={styles.sender}>{mail.sender}</span>
+									<time dateTime={mail.date}>
+										{dateFormat.format(new Date(mail.date))}
+									</time>
+								</span>
+								<span className={styles.subject}>
+									<span className={styles.subjectText}>{mail.subject}</span>
+									{mail.attachments && (
+										<Paperclip size={13} aria-label="Con adjuntos" />
+									)}
+								</span>
+								<span className={styles.preview}>{mail.preview}</span>
 							</span>
-							<span className={styles.preview}>{mail.preview}</span>
 						</button>
 					))}
 				</nav>
@@ -116,7 +167,7 @@ export function AndinaPayMailWindow({
 							className={styles.back}
 							onClick={() => setSelected(null)}
 						>
-							← Volver a entrada
+							← Volver a la bandeja de entrada
 						</button>
 						<h1>{selected.subject}</h1>
 						<div className={styles.metadata}>
@@ -132,12 +183,12 @@ export function AndinaPayMailWindow({
 						))}
 						{selected.attachments && (
 							<div className={styles.attachments}>
-								<span>Abrir en el expediente</span>
+								<span>Adjuntos</span>
 								{selected.attachments.map((attachment) => (
 									<button
 										key={attachment.reference}
 										type="button"
-										onClick={() => onOpenMaterial(attachment.reference)}
+										onClick={() => setPreview(attachment)}
 									>
 										<Paperclip size={15} aria-hidden="true" />
 										{attachment.name}
@@ -156,6 +207,40 @@ export function AndinaPayMailWindow({
 					</div>
 				)}
 			</div>
+			{preview ? (
+				<div className={styles.attachmentPreview}>
+					<button
+						type="button"
+						className={styles.attachmentBackdrop}
+						aria-label="Cerrar vista previa"
+						onClick={() => setPreview(null)}
+					/>
+					<section
+						className={styles.attachmentCard}
+						role="dialog"
+						aria-modal="true"
+						aria-label={`Vista previa de ${preview.name}`}
+					>
+						<header className={styles.attachmentHeader}>
+							<Paperclip size={15} aria-hidden="true" />
+							<span>{preview.name}</span>
+							<button
+								ref={closePreviewRef}
+								type="button"
+								className={styles.attachmentClose}
+								onClick={() => setPreview(null)}
+								aria-label="Cerrar vista previa"
+								title="Cerrar"
+							>
+								<X size={26} aria-hidden="true" />
+							</button>
+						</header>
+						<pre className={styles.attachmentBody}>
+							{previewLines.join('\n')}
+						</pre>
+					</section>
+				</div>
+			) : null}
 		</div>
 	)
 }

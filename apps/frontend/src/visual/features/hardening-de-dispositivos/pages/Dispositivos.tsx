@@ -117,7 +117,6 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		null,
 	)
 	const [ordenZ, setOrdenZ] = useState<VentanaId[]>([])
-	const [andinaMaterial, setAndinaMaterial] = useState<{ reference: string }>()
 	const [snapPreviewZone, setSnapPreviewZone] = useState<SnapZone>(null)
 	const ultimoClick = useRef<{ id: VentanaId; time: number } | null>(null)
 	const estadosPorDispositivo = useRef<
@@ -218,10 +217,6 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				icono: <Mail size={14} />,
 				contenido: (
 					<AndinaPayMailWindow
-						onOpenMaterial={(reference) => {
-							setAndinaMaterial({ reference })
-							abrirVentana('andinapayExpediente')
-						}}
 						onIncidentRead={() => escenarioController?.desbloquearReanudacion()}
 					/>
 				),
@@ -229,7 +224,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 			},
 			{
 				id: 'andinapayExpediente',
-				titulo: 'Expediente AndinaPay',
+				titulo: 'Visual Studio Code',
 				icono: (
 					<img
 						src="/assets/pictures/vscode-icon.webp"
@@ -238,9 +233,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 						height={14}
 					/>
 				),
-				contenido: (
-					<AndinaPayExpedienteWindow requestedMaterial={andinaMaterial} />
-				),
+				contenido: <AndinaPayExpedienteWindow />,
 				posicionInicial: { x: 50, y: 30 },
 			},
 			{
@@ -567,7 +560,9 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 													height={48}
 												/>
 											</div>
-											<span className={styles.iconoAppNombre}>Expediente</span>
+											<span className={styles.iconoAppNombre}>
+												Visual Studio Code
+											</span>
 										</button>
 										<button
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'andinapayRepositorio' ? styles.iconoAppSeleccionado : ''}`}

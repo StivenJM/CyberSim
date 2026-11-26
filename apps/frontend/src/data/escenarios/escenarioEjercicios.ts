@@ -126,7 +126,7 @@ const ANDINAPAY_EVENTOS = [
 		tiempoNotificacion: 5,
 		tiempoEnOcurrir: 999999,
 		descripcion:
-			'Soporte te reenvió un mensaje para revisar. Abre Correo en el PC del analista; los materiales recibidos también están en el expediente.',
+			'Soporte te reenvió un mensaje para revisar. Abre Correo en el PC del analista; los materiales recibidos también se pueden consultar en Visual Studio Code.',
 		fase: 1,
 		infoAdicional: ANDINAPAY_AVISO_INFO,
 	},
@@ -202,7 +202,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 							seed.id * 100,
 							TipoDispositivo.WORKSTATION,
 							seed.dispositivo,
-							'Expediente, banco y verificador',
+							'Visual Studio Code, banco y verificador',
 							{ x: 0, y: 0, z: 0, rotacionY: 0 },
 							['LAB'],
 						),
@@ -288,7 +288,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 			nombre,
 			descripcion: isAndinaPay
 				? ([
-						'Abre el expediente en el PC del analista y revisa el aviso, los logs y el inventario.',
+						'Abre Visual Studio Code en el PC del analista y revisa el aviso, los logs y el inventario.',
 					][index] ?? nombre)
 				: nombre,
 			faseActual: index === 0,

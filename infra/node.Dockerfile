@@ -100,6 +100,9 @@ CMD ["node","dist/server.js"]
 FROM dependencies AS tools-dev
 COPY packages/scenario-contract packages/scenario-contract
 COPY packages/attempt-ledger packages/attempt-ledger
+# The scenario sync loads the frontend manifests, which import the exercise
+# phase catalog, so the exercises sources must be present as well.
+COPY packages/exercises packages/exercises
 COPY apps/backend apps/backend
 COPY apps/frontend apps/frontend
 COPY infra infra

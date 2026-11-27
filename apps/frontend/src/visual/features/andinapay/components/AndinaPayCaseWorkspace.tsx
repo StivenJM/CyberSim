@@ -8,8 +8,6 @@ import {
 	type AndinaPayKeyId,
 	type AndinaPayRevisionId,
 	type AndinaPayState,
-	applyAndinaPay,
-	createAndinaPayState,
 	decryptEnvelope,
 	diffRevisionsRows,
 	revisionById,
@@ -40,6 +38,8 @@ import {
 	type AndinaPayAttempt,
 	useAndinaPayAttempt,
 } from '../hooks/useAndinaPayAttempt'
+import { useAndinaPayCase } from '../hooks/useAndinaPayCase'
+import { markAndinaPayNoticeRead } from '../state/caseProgress'
 import styles from '../styles/AndinaPay.module.css'
 import {
 	VsCodeChevron,
@@ -47,73 +47,13 @@ import {
 	VsCodeFolderIcon,
 } from './VsCodeFileIcon'
 
-interface StoredExercise {
-	readonly state: AndinaPayState
-}
-
-function currentStudentKey(): string {
-	try {
-		const user = JSON.parse(localStorage.getItem('user') ?? 'null') as {
-			id_estudiante?: number
-		} | null
-		return String(user?.id_estudiante ?? 'anon')
-	} catch {
-		return 'anon'
-	}
-}
-
-export function andinaPayStorageKey(): string {
-	return `cybersim:andinapay:${currentStudentKey()}:case`
-}
-
-export function andinaPayFase1Key(): string {
-	return `cybersim:andinapay:${currentStudentKey()}:fase1`
-}
-
-export function andinaPayNoticeKey(): string {
-	return `cybersim:andinapay:${currentStudentKey()}:notice`
-}
-
-export function markAndinaPayNoticeRead(): void {
-	try {
-		localStorage.setItem(andinaPayNoticeKey(), '1')
-	} catch {
-		// Storage unavailable: the case stays playable without the hint.
-	}
-}
-
-export function isAndinaPayNoticeRead(): boolean {
-	try {
-		return localStorage.getItem(andinaPayNoticeKey()) === '1'
-	} catch {
-		return false
-	}
-}
-
-export function readAndinaPayState(): AndinaPayState | null {
-	return loadStored()?.state ?? null
-}
-
-function loadStored(): StoredExercise | null {
-	try {
-		const raw = localStorage.getItem(andinaPayStorageKey())
-		if (!raw) return null
-		const parsed = JSON.parse(raw) as Partial<StoredExercise>
-		if (
-			!parsed.state ||
-			typeof parsed.state !== 'object' ||
-			!('headRevision' in parsed.state) ||
-			!('index' in parsed.state)
-		) {
-			return null
-		}
-		return {
-			state: parsed.state,
-		}
-	} catch {
-		return null
-	}
-}
+export {
+	andinaPayNoticeKey,
+	andinaPayStorageKey,
+	isAndinaPayNoticeRead,
+	markAndinaPayNoticeRead,
+	readAndinaPayState,
+} from '../state/caseProgress'
 
 function envelopeLabel(envelope: (typeof ANDINAPAY_ENVELOPES)[number]): string {
 	return `${envelope.recordId}/${envelope.keyId}/v${envelope.version}`
@@ -132,7 +72,6 @@ export interface AndinaPayBridge {
 interface AndinaPayContextValue {
 	readonly state: AndinaPayState
 	readonly recordEvidence: (reference: string) => Promise<void>
-	readonly completeFase1: () => void
 	readonly stepDone: () => void
 	readonly applyCommand: (
 		command: AndinaPayCommand,
@@ -159,13 +98,7 @@ export function AndinaPayProvider({
 	readonly children: ReactNode
 	readonly bridge?: AndinaPayBridge
 }) {
-	const initial = useRef<StoredExercise | null>(null)
-	if (initial.current === null) initial.current = loadStored()
-
-	const [state, setState] = useState<AndinaPayState>(
-		() => initial.current?.state ?? createAndinaPayState(),
-	)
-	const fase1Completada = useRef(false)
+	const { state, store } = useAndinaPayCase()
 	const attempt = useAndinaPayAttempt()
 	const activity = useOptionalActivityRegistry()
 	const linkedLedgerRef = useRef<string | null>(null)
@@ -178,37 +111,14 @@ export function AndinaPayProvider({
 		void activity.linkLedgerAttempt(attempt.attemptId)
 	}, [activity, attempt.attemptId])
 
-	useEffect(() => {
-		const stored: StoredExercise = { state }
-		localStorage.setItem(andinaPayStorageKey(), JSON.stringify(stored))
-	}, [state])
-
-	const apply = useCallback(
-		async (
-			current: AndinaPayState,
-			command: AndinaPayCommand,
-		): Promise<AndinaPayState | null> => {
-			const outcome = await applyAndinaPay(current, command)
-			return outcome.ok ? outcome.state : null
-		},
-		[],
-	)
-
-	const commit = useCallback(
-		async (next: AndinaPayState) => {
-			setState(next)
-			await attempt.saveRevision(next)
-		},
-		[attempt],
-	)
-
 	const run = useCallback(
 		async (command: AndinaPayCommand) => {
-			const next = await apply(state, command)
-			if (next) await commit(next)
+			if (state.artifactSubmitted) return null
+			const next = await store.run(command)
+			await attempt.saveRevision(next)
 			return next
 		},
-		[apply, state, commit],
+		[store, state.artifactSubmitted, attempt],
 	)
 
 	const recordEvidence = useCallback(
@@ -222,27 +132,15 @@ export function AndinaPayProvider({
 		bridge?.onStepDone?.()
 	}, [bridge])
 
-	const completeFase1 = useCallback(() => {
-		if (fase1Completada.current) return
-		fase1Completada.current = true
-		localStorage.setItem(andinaPayFase1Key(), '1')
-		bridge?.onObjective?.(
-			1,
-			'Leer el aviso y adjuntar la versión H1 al expediente',
-		)
-		bridge?.onStepDone?.()
-	}, [bridge])
-
 	const value = useMemo<AndinaPayContextValue>(
 		() => ({
 			state,
 			recordEvidence,
-			completeFase1,
 			stepDone,
 			applyCommand: run,
 			attempt,
 		}),
-		[state, recordEvidence, completeFase1, stepDone, run, attempt],
+		[state, recordEvidence, stepDone, run, attempt],
 	)
 
 	return (
@@ -268,7 +166,6 @@ export function AndinaPayExpedienteWindow({
 				requestedMaterial={requestedMaterial}
 				state={ctx.state}
 				onEvidence={(reference) => void ctx.recordEvidence(reference)}
-				onLocateKey={ctx.completeFase1}
 				onStepDone={ctx.stepDone}
 			/>
 		</WindowPanel>
@@ -288,6 +185,7 @@ export function AndinaPayBancoWindow() {
 	return (
 		<WindowPanel>
 			<BancoView
+				frozen={ctx.state.artifactSubmitted}
 				onEvidence={(reference) => void ctx.recordEvidence(reference)}
 			/>
 		</WindowPanel>
@@ -466,13 +364,11 @@ function ExpedienteView({
 	requestedMaterial,
 	state,
 	onEvidence,
-	onLocateKey,
 	onStepDone,
 }: {
 	readonly requestedMaterial?: { readonly reference: string }
 	readonly state: AndinaPayState
 	readonly onEvidence: (reference: string) => void
-	readonly onLocateKey?: () => void
 	readonly onStepDone?: () => void
 }) {
 	const [selected, setSelected] = useState(
@@ -582,7 +478,6 @@ function ExpedienteView({
 			)
 		}
 		onEvidence(selected)
-		if (selected === 'AP-H1') onLocateKey?.()
 	}
 
 	return (
@@ -839,6 +734,24 @@ function ExpedienteView({
 							</div>
 						) : null}
 					</div>
+
+					<details className={styles.incidentMaterials}>
+						<summary>Materiales del incidente</summary>
+						{ANDINAPAY_ARTIFACTS.map((artifact) => (
+							<button
+								key={artifact.path}
+								type="button"
+								className={styles.vscodeRow}
+								onClick={() => setSelected(artifact.path)}
+								aria-current={selected === artifact.path ? 'true' : undefined}
+							>
+								<VsCodeFileIcon
+									name={artifact.path.split('/').pop() ?? artifact.path}
+								/>
+								<span className={styles.vscodeLabel}>{artifact.path}</span>
+							</button>
+						))}
+					</details>
 				</aside>
 
 				<div className={styles.vscodeEditor}>
@@ -892,7 +805,7 @@ function ExpedienteView({
 						<button
 							type="button"
 							className={styles.vscodeAttach}
-							disabled={cited || !canAttach}
+							disabled={cited || !canAttach || state.artifactSubmitted}
 							onClick={attach}
 						>
 							{cited
@@ -999,6 +912,7 @@ function repositoryTreeRows(
 }
 
 function RepositorioView() {
+	const { state: caseState, recordEvidence } = useAndinaPay()
 	const [revision, setRevision] = useState<AndinaPayRevisionId>('AP-H3')
 	const [selectedPath, setSelectedPath] = useState('app/config.py')
 	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
@@ -1109,6 +1023,19 @@ function RepositorioView() {
 					<span className={styles.ideRepoSlash}>/</span>
 					<span className={styles.ideRepoName}>API_ANDINAPAY</span>
 					<span className={styles.ideRepoVisibility}>Private</span>
+					<button
+						type="button"
+						className={styles.repositoryEvidence}
+						disabled={
+							caseState.artifactSubmitted ||
+							caseState.evidence.includes(revision)
+						}
+						onClick={() => void recordEvidence(revision)}
+					>
+						{caseState.evidence.includes(revision)
+							? 'Referencia conservada'
+							: 'Conservar referencia de esta revisión'}
+					</button>
 				</header>
 				<nav
 					className={styles.ideNavTabs}
@@ -1400,8 +1327,10 @@ function RepositorioView() {
 
 function BancoView({
 	onEvidence,
+	frozen,
 }: {
 	readonly onEvidence: (reference: string) => void
+	readonly frozen: boolean
 }) {
 	const [index, setIndex] = useState(0)
 	const [keyId, setKeyId] = useState<AndinaPayKeyId>('legacy-demo')
@@ -1526,6 +1455,7 @@ function BancoView({
 					type="button"
 					className={styles.button}
 					onClick={() => onEvidence(envelopeLabel(envelope))}
+					disabled={frozen}
 				>
 					Añadir referencia
 				</button>
@@ -1554,8 +1484,9 @@ function BancoView({
 				</div>
 			) : null}
 			<p className={styles.small}>
-				Los registros R01 y R02 se leen con K1; R03 usa KI. La clave K2 no se
-				muestra en el repositorio ni en los logs del modelo.
+				Conserva las referencias relevantes y contrasta tus hipótesis con
+				resultados positivos y negativos. Un resultado aislado no demuestra el
+				alcance completo del incidente.
 			</p>
 		</div>
 	)

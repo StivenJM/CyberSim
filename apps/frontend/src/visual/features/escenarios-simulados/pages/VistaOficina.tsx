@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router'
 import MonitorDesktopOverlay from '../../../common/components/MonitorDesktopOverlay'
 import { useEscenario } from '../../../common/contexts'
 import { useScreenTransition } from '../../../common/contexts/ScreenTransitionContext'
+import { andinaPayStore } from '../../andinapay/state/caseProgress'
 import Escena3D from '../components/Escena3D'
 import TarjetaEntidadSeleccionada from '../components/TarjetaEntidadSeleccionada'
 import TarjetaZonaActual from '../components/TarjetaZonaActual'
@@ -10,7 +12,15 @@ import { useZonaKeyboardNav } from '../hooks/useZonaKeyboardNav'
 import styles from '../styles/VistaOficina.module.css'
 
 function VistaOficina() {
-	const { dispositivoSeleccionado, setDispositivoSeleccionado } = useEscenario()
+	const { dispositivoSeleccionado, setDispositivoSeleccionado, escenario } =
+		useEscenario()
+	const navigate = useNavigate()
+	const needsBriefing =
+		escenario?.exercise?.caseId === 'cwe-321-andinapay' &&
+		!andinaPayStore().getSnapshot().work.briefingAcknowledged
+	useEffect(() => {
+		if (needsBriefing) navigate('/fases-partida', { replace: true })
+	}, [needsBriefing, navigate])
 	const {
 		desktopMode,
 		pendingZoom,
@@ -47,6 +57,7 @@ function VistaOficina() {
 		}
 	}, [pendingZoom, startZoom, consumePendingZoom])
 
+	if (needsBriefing) return null
 	return (
 		<div className={styles.contenedor}>
 			<Escena3D />

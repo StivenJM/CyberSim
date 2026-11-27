@@ -8,6 +8,12 @@ import {
 } from '../../../../shared/types/EventosEnums'
 import { useEscenarioActual } from '../../../common/contexts/EscenarioContext'
 import { useModal } from '../../../common/contexts/ModalContext'
+import { useAndinaPayCase } from '../../andinapay/hooks/useAndinaPayCase'
+import {
+	ANDINAPAY_PHASES,
+	phaseIndex,
+	phaseRequirements,
+} from '../../andinapay/state/caseProgress'
 import ModalResultadoFase from '../components/ModalResultadoFase'
 
 export interface Objetivo {
@@ -45,6 +51,39 @@ interface FasesProviderProps {
 }
 
 export const FasesProvider = ({ children }: FasesProviderProps) => {
+	const escenario = useEscenarioActual()
+	return escenario.exercise?.caseId === 'cwe-321-andinapay' ? (
+		<AndinaPayFasesProvider>{children}</AndinaPayFasesProvider>
+	) : (
+		<LegacyFasesProvider>{children}</LegacyFasesProvider>
+	)
+}
+
+function AndinaPayFasesProvider({ children }: FasesProviderProps) {
+	const snapshot = useAndinaPayCase()
+	const faseActualIndex = phaseIndex(snapshot)
+	const requirements = phaseRequirements(snapshot)
+	const fases: Fase[] = ANDINAPAY_PHASES.map((phase, index) => ({
+		id: index + 1,
+		nombre: phase.name,
+		descripcion: phase.description,
+		objetivos: requirements[index].map(([descripcion, completado]) => ({
+			descripcion,
+			completado,
+		})),
+		completada: index < faseActualIndex || snapshot.state.reportSubmitted,
+		faseActual: index === faseActualIndex,
+	}))
+	return (
+		<FasesContext.Provider
+			value={{ fases, faseActualIndex, actualizarFases: snapshot.store.reload }}
+		>
+			{children}
+		</FasesContext.Provider>
+	)
+}
+
+const LegacyFasesProvider = ({ children }: FasesProviderProps) => {
 	const [fases, setFases] = useState<Fase[]>([])
 	const [faseActualIndex, setFaseActualIndex] = useState(0)
 	const { openModal } = useModal()

@@ -12,6 +12,7 @@ import {
 	TipoEvento,
 } from '../../shared/types/DeviceEnums'
 import type { DefinicionEscenario } from '../../shared/types/EscenarioTypes'
+import { ANDINAPAY_PHASES } from '../../visual/features/andinapay/state/caseProgress'
 import { ColoresRed } from '../colores'
 
 /**
@@ -36,12 +37,12 @@ const SEEDS: readonly ExerciseSeed[] = [
 		id: 101,
 		caseId: 'cwe-321-andinapay',
 		slug: 'andinapay-clave-expuesta',
-		titulo: 'AndinaPay: clave de una versión anterior',
+		titulo: 'AndinaPay: un aviso por investigar',
 		descripcion:
-			'Una clave retirada del código permite leer dos registros operativos. Reparar la custodia sin perder la copia histórica.',
+			'Un aviso menciona datos de la empresa. Investiga los materiales disponibles, fundamenta tu diagnóstico y contrasta el alcance de tu respuesta.',
 		zona: 'AndinaPay · Operaciones',
 		dispositivo: 'PC Analista',
-		fases: ['Familiarización'],
+		fases: ANDINAPAY_PHASES.map((phase) => phase.name),
 	},
 	{
 		id: 102,
@@ -109,9 +110,7 @@ const SEEDS: readonly ExerciseSeed[] = [
 	},
 ]
 
-const ANDINAPAY_OBJETIVOS = [
-	['Leer el aviso y adjuntar la versión H1 al expediente'],
-] as const
+const ANDINAPAY_OBJETIVOS = ANDINAPAY_PHASES.map((phase) => [phase.product])
 
 const ANDINAPAY_AVISO_INFO = {
 	accion: AccionesRealizables.CLICK,
@@ -127,26 +126,6 @@ const ANDINAPAY_EVENTOS = [
 		tiempoEnOcurrir: 999999,
 		descripcion:
 			'Soporte te reenvió un mensaje para revisar. Abre Correo en el PC del analista; los materiales recibidos también se pueden consultar en Visual Studio Code.',
-		fase: 1,
-		infoAdicional: ANDINAPAY_AVISO_INFO,
-	},
-	{
-		nombreEvento: 'Revisar historial',
-		tipoEvento: TipoEvento.VERIFICACION_ACCION_JUGADOR,
-		tiempoNotificacion: 10,
-		tiempoEnOcurrir: 999999,
-		descripcion:
-			'Abre la versión H1 (histórica), compárala con la versión actual y adjúntala al expediente.',
-		fase: 1,
-		infoAdicional: ANDINAPAY_AVISO_INFO,
-	},
-	{
-		nombreEvento: 'Probar clave',
-		tipoEvento: TipoEvento.VERIFICACION_ACCION_JUGADOR,
-		tiempoNotificacion: 15,
-		tiempoEnOcurrir: 999999,
-		descripcion:
-			'Prueba la clave candidata en el Banco criptográfico y compara el resultado con el fragmento del aviso.',
 		fase: 1,
 		infoAdicional: ANDINAPAY_AVISO_INFO,
 	},
@@ -287,9 +266,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 			id: index + 1,
 			nombre,
 			descripcion: isAndinaPay
-				? ([
-						'Abre Visual Studio Code en el PC del analista y revisa el aviso, los logs y el inventario.',
-					][index] ?? nombre)
+				? (ANDINAPAY_PHASES[index]?.description ?? nombre)
 				: nombre,
 			faseActual: index === 0,
 			completada: false,

@@ -40,6 +40,7 @@ test('el explorador del expediente calca la geometría y los íconos de VS Code'
 	)
 
 	await page.goto('/')
+	await page.getByRole('link', { name: 'Ir al puesto de trabajo' }).click()
 	await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 })
 
 	await page.getByRole('button', { name: 'Dispositivos' }).click()

@@ -764,10 +764,6 @@ function ExpedienteView({
 							</div>
 						) : null}
 					</div>
-
-					<p className={styles.vscodeEvidence}>
-						Evidencias citadas: {state.evidence.length}
-					</p>
 				</aside>
 
 				<div className={styles.vscodeEditor}>

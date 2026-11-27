@@ -489,16 +489,18 @@ function ExpedienteView({
 		ANDINAPAY_ARTIFACTS.some((artifact) => artifact.path === selected) ||
 		isRevision
 	const language = isRevision
-		? 'TypeScript'
-		: selected.endsWith('.ts')
-			? 'TypeScript'
-			: selected.endsWith('.json')
-				? 'JSON'
-				: selected.endsWith('.csv')
-					? 'CSV'
-					: selected.endsWith('.md')
-						? 'Markdown'
-						: 'Plain Text'
+		? 'Python'
+		: selected.endsWith('.py')
+			? 'Python'
+			: selected.endsWith('.ts')
+				? 'TypeScript'
+				: selected.endsWith('.json')
+					? 'JSON'
+					: selected.endsWith('.csv')
+						? 'CSV'
+						: selected.endsWith('.md')
+							? 'Markdown'
+							: 'Plain Text'
 
 	const attach = () => {
 		onEvidence(selected)
@@ -822,7 +824,7 @@ function ExpedienteView({
 }
 function RepositorioView() {
 	const [revision, setRevision] = useState<AndinaPayRevisionId>('AP-H3')
-	const [selectedPath, setSelectedPath] = useState('src/config.ts')
+	const [selectedPath, setSelectedPath] = useState('app/config.py')
 	const [branchOpen, setBranchOpen] = useState(false)
 	const branchRef = useRef<HTMLDivElement>(null)
 
@@ -865,7 +867,7 @@ function RepositorioView() {
 		const files = revisionById(next)?.files ?? []
 		if (!files.some((file) => file.path === selectedPath)) {
 			setSelectedPath(
-				files.find((file) => file.path === 'src/config.ts')?.path ??
+				files.find((file) => file.path === 'app/config.py')?.path ??
 					files[0]?.path ??
 					'',
 			)
@@ -1145,11 +1147,13 @@ function RepositorioView() {
 							</span>
 							<span>{selected?.lines.length ?? 0} líneas</span>
 							<span>
-								{selected?.path.endsWith('.ts')
-									? 'TypeScript'
-									: selected?.path.endsWith('.json')
-										? 'JSON'
-										: 'Plain Text'}{' '}
+								{selected?.path.endsWith('.py')
+									? 'Python'
+									: selected?.path.endsWith('.ts')
+										? 'TypeScript'
+										: selected?.path.endsWith('.json')
+											? 'JSON'
+											: 'Plain Text'}{' '}
 								· UTF-8
 							</span>
 						</div>

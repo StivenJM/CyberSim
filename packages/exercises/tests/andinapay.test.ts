@@ -104,21 +104,23 @@ describe('andinaPay fixtures', () => {
 	})
 })
 
+const LEAKED_TOKEN = 'andinapay-demo-only-k1-7d13b59f'
+
 describe('andinaPay repository fixtures', () => {
-	it('finds the literal key only in AP-H1 and never in HEAD', () => {
-		expect(searchRevision('AP-H1', 'legacyKeyHex')).toHaveLength(1)
-		expect(searchRevision('AP-H2', 'legacyKeyHex')).toEqual([])
-		expect(searchRevision('AP-H3', 'legacyKeyHex')).toEqual([])
-		expect(searchRevision('AP-H3', 'legacy-demo')[0]?.text).toContain(
-			'legacyKeyId',
+	it('finds the literal token only in AP-H1 and never in HEAD', () => {
+		expect(searchRevision('AP-H1', LEAKED_TOKEN).length).toBeGreaterThan(0)
+		expect(searchRevision('AP-H2', LEAKED_TOKEN)).toEqual([])
+		expect(searchRevision('AP-H3', LEAKED_TOKEN)).toEqual([])
+		expect(searchRevision('AP-H3', 'os.environ')[0]?.text).toContain(
+			'SETTLEMENT_ARCHIVE_TOKEN',
 		)
 	})
 
 	it('shows the removal of the literal between AP-H1 and AP-H2', () => {
 		const diff = diffRevisions('AP-H1', 'AP-H2')
-		const config = diff.find((entry) => entry.path === 'src/config.ts')
-		expect(config?.removed.join('\n')).toContain('legacyKeyHex')
-		expect(config?.added.join('\n')).toContain('keySource')
+		const config = diff.find((entry) => entry.path === 'app/config.py')
+		expect(config?.removed.join('\n')).toContain(LEAKED_TOKEN)
+		expect(config?.added.join('\n')).toContain('os.environ')
 	})
 
 	it('keeps the A0 artifacts and the candidate change available', () => {
@@ -136,7 +138,7 @@ describe('andinaPay repository fixtures', () => {
 			'AP-H2',
 			'AP-H3',
 		])
-		expect(ANDINAPAY_PROPOSED_CHANGE.lines.join('\n')).toContain('legacyKeyHex')
+		expect(ANDINAPAY_PROPOSED_CHANGE.lines.join('\n')).toContain(LEAKED_TOKEN)
 	})
 
 	it('lets the student cite repository artifacts and every envelope', () => {

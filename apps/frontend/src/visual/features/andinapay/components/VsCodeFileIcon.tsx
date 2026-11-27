@@ -21,6 +21,7 @@ export type VsCodeIconId =
 	| 'lock'
 	| 'csv'
 	| 'config'
+	| 'python'
 	| 'default'
 
 interface SetiGlyph {
@@ -43,6 +44,7 @@ const SETI_GLYPHS: Record<VsCodeIconId, SetiGlyph> = {
 	lock: { char: '\uE05D', color: '#8dc149' },
 	csv: { char: '\uE01E', color: '#8dc149' },
 	config: { char: '\uE019', color: '#6d8086' },
+	python: { char: '\uE07B', color: '#519aba' },
 	default: { char: '\uE023', color: '#d4d7d6' },
 }
 
@@ -75,6 +77,7 @@ const EXTENSION_ICONS: Record<string, VsCodeIconId> = {
 	csv: 'csv',
 	log: 'default',
 	txt: 'default',
+	py: 'python',
 	lock: 'lock',
 }
 

@@ -88,9 +88,45 @@ test('el explorador del expediente calca la geometría y los íconos de VS Code'
 	// Orden de VS Code: primero carpetas, después archivos, cada grupo alfabético,
 	// y los hijos de cada carpeta justo debajo de ella.
 	expect(filas.map((fila) => `${fila.kind}:${fila.path}`)).toEqual([
+		'folder:app',
+		'folder:app/api',
+		'folder:app/api/routes',
+		'file:app/api/routes/__init__.py',
+		'file:app/api/routes/health.py',
+		'file:app/api/routes/payments.py',
+		'file:app/api/__init__.py',
+		'file:app/api/dependencies.py',
+		'file:app/api/router.py',
+		'folder:app/core',
+		'file:app/core/__init__.py',
+		'file:app/core/errors.py',
+		'file:app/core/settings.py',
+		'folder:app/data',
+		'file:app/data/settlement_archive.json',
+		'folder:app/models',
+		'file:app/models/__init__.py',
+		'file:app/models/payment.py',
+		'folder:app/repositories',
+		'file:app/repositories/__init__.py',
+		'file:app/repositories/payment_repository.py',
+		'folder:app/schemas',
+		'file:app/schemas/__init__.py',
+		'file:app/schemas/errors.py',
+		'file:app/schemas/health.py',
+		'file:app/schemas/payments.py',
+		'folder:app/services',
+		'file:app/services/__init__.py',
+		'file:app/services/payment_service.py',
+		'file:app/__init__.py',
+		'file:app/__main__.py',
+		'file:app/config.py',
+		'file:app/main.py',
 		'folder:data',
 		'file:data/current-index.csv',
 		'file:data/partial-v1.json',
+		'folder:docs',
+		'file:docs/archive-encryption.md',
+		'file:docs/service-notes.md',
 		'folder:incident',
 		'file:incident/notice.txt',
 		'folder:keys',
@@ -100,30 +136,19 @@ test('el explorador del expediente calca la geometría y los íconos de VS Code'
 		'file:logs/monitoring.txt',
 		'folder:recovery',
 		'file:recovery/policy.txt',
-		'folder:src',
-		'folder:src/routes',
-		'file:src/routes/health.route.ts',
-		'file:src/routes/payments.route.ts',
-		'folder:src/services',
-		'file:src/services/crypto.service.ts',
-		'file:src/services/payment.service.ts',
-		'folder:src/types',
-		'file:src/types/payment.types.ts',
-		'file:src/config.ts',
-		'file:src/server.ts',
 		'file:.env',
 		'file:.env.example',
 		'file:.gitignore',
-		'file:package.json',
 		'file:README.md',
-		'file:tsconfig.json',
+		'file:requirements.txt',
 	])
 
 	const porPath = new Map(filas.map((fila) => [fila.path, fila]))
-	expect(porPath.get('src')?.depth).toBe(0)
-	expect(porPath.get('src/routes')?.depth).toBe(1)
-	expect(porPath.get('src/routes/health.route.ts')?.depth).toBe(2)
-	expect(porPath.get('src/config.ts')?.depth).toBe(1)
+	expect(porPath.get('app')?.depth).toBe(0)
+	expect(porPath.get('app/api')?.depth).toBe(1)
+	expect(porPath.get('app/api/routes')?.depth).toBe(2)
+	expect(porPath.get('app/api/routes/health.py')?.depth).toBe(3)
+	expect(porPath.get('app/config.py')?.depth).toBe(1)
 
 	for (const fila of filas) {
 		// Fila de 22px, como en el explorador de VS Code.
@@ -150,15 +175,16 @@ test('el explorador del expediente calca la geometría y los íconos de VS Code'
 				'.env',
 				'.env.example',
 				'.gitignore',
-				'package.json',
-				'tsconfig.json',
-				'src/config.ts',
-				'data/partial-v1.json',
+				'requirements.txt',
+				'app/config.py',
+				'app/api/routes/health.py',
+				'app/data/settlement_archive.json',
+				'docs/service-notes.md',
 				'keys/inventory.csv',
 				'logs/application.log',
 				'logs/monitoring.txt',
 				'incident/notice.txt',
-				'src',
+				'app',
 			].map((path) => [path, porPath.get(path)?.icono]),
 		),
 	).toEqual({
@@ -166,15 +192,16 @@ test('el explorador del expediente calca la geometría y los íconos de VS Code'
 		'.env': 'config',
 		'.env.example': 'config',
 		'.gitignore': 'git',
-		'package.json': 'npm',
-		'tsconfig.json': 'tsconfig',
-		'src/config.ts': 'typescript',
-		'data/partial-v1.json': 'json',
+		'requirements.txt': 'default',
+		'app/config.py': 'python',
+		'app/api/routes/health.py': 'python',
+		'app/data/settlement_archive.json': 'json',
+		'docs/service-notes.md': 'markdown',
 		'keys/inventory.csv': 'csv',
 		'logs/application.log': 'default',
 		'logs/monitoring.txt': 'default',
 		'incident/notice.txt': 'default',
-		src: 'folder',
+		app: 'folder',
 	})
 
 	const explorador = page.getByTestId('andinapay-vscode')

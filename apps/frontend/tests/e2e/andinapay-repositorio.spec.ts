@@ -2,13 +2,12 @@ import { escenarioAndinapayClaveExpuesta } from '../../src/data/escenarios/escen
 import { expect, test } from './fixtures/test'
 import { mockDatosVacios, sembrarSesion } from './helpers/auth'
 
-// El repositorio simulado comparte el árbol anidado del expediente: carpetas
-// primero, después archivos, con la misma profundidad que en VS Code. También
-// comprueba que el archivo abierto es el código Python real del proyecto.
+// El commit de HEAD ya es el arreglo: la lista muestra solo el archivo tocado
+// (app/config.py) y el visor pinta el diff con líneas verdes y rojas.
 test.use({ viewport: { width: 1600, height: 900 } })
 test.setTimeout(180_000)
 
-test('el repositorio anida el proyecto y muestra el código real', {
+test('el repositorio muestra el diff del arreglo en app/config.py', {
 	tag: '@slow',
 }, async ({ page }) => {
 	await mockDatosVacios(page)
@@ -35,52 +34,50 @@ test('el repositorio anida el proyecto y muestra el código real', {
 	await expect(page.getByText('Files', { exact: true })).toBeVisible({
 		timeout: 15_000,
 	})
+	await expect(
+		page.getByText('fix: remove hardcoded settlement archive credential'),
+	).toBeVisible()
 
 	const filas = await page.evaluate(() =>
 		[...document.querySelectorAll<HTMLElement>('[data-repo-row]')].map(
 			(fila) => ({
 				path: fila.dataset.repoRow ?? '',
 				depth: Number(fila.dataset.repoDepth ?? 0),
-				texto: fila.textContent ?? '',
 			}),
 		),
 	)
-	const paths = filas.map((fila) => fila.path)
+	expect(filas.map((fila) => `${fila.depth}:${fila.path}`)).toEqual([
+		'0:app',
+		'1:app/config.py',
+	])
 
-	expect(filas.slice(0, 6).map((fila) => `${fila.depth}:${fila.path}`)).toEqual(
-		[
-			'0:app',
-			'1:app/api',
-			'2:app/api/routes',
-			'3:app/api/routes/__init__.py',
-			'3:app/api/routes/health.py',
-			'3:app/api/routes/payments.py',
-		],
-	)
-	expect(paths).toEqual(
-		expect.arrayContaining([
-			'app/config.py',
-			'app/main.py',
-			'app/data/settlement_archive.json',
-			'docs/service-notes.md',
-			'README.md',
-			'requirements.txt',
-			'.env.example',
-			'.gitignore',
-		]),
-	)
-	expect(paths).not.toContain('.env')
-	expect(paths).not.toContain('src/server.ts')
-	expect(paths).not.toContain('package.json')
-	expect(paths).not.toContain('tsconfig.json')
-
-	const abierto = filas.find((fila) => fila.path === 'app/config.py')
-	expect(abierto?.texto).toContain('config.py')
 	const codigo = page.locator(
 		'section[aria-label="Contenido de app/config.py"]',
 	)
-	await expect(codigo).toContainText('SETTLEMENT_ARCHIVE_TOKEN')
-	await expect(codigo).toContainText('andinapay-demo-only-k1-7d13b59f')
+	await expect(
+		codigo.locator('[data-diff-kind="context"]').first(),
+	).toBeVisible()
+	await expect(
+		codigo
+			.locator('[data-diff-kind="removed"]')
+			.filter({ hasText: 'andinapay-demo-only-k1-7d13b59f' }),
+	).toHaveCount(1)
+	const tokenRemovido = codigo
+		.locator('[data-diff-kind="removed"]')
+		.filter({ hasText: 'andinapay-demo-only-k1-7d13b59f' })
+	await tokenRemovido.scrollIntoViewIfNeeded()
+	await expect(
+		codigo
+			.locator('[data-diff-kind="added"]')
+			.filter({ hasText: 'get_settlement_archive_token' })
+			.first(),
+	).toBeVisible()
+	expect(
+		await codigo.locator('[data-diff-kind="added"]').count(),
+	).toBeGreaterThan(0)
+	expect(
+		await codigo.locator('[data-diff-kind="removed"]').count(),
+	).toBeGreaterThan(0)
 
 	await page.screenshot({
 		path: 'test-results/andinapay-repositorio/repo.png',

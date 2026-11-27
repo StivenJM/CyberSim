@@ -5,7 +5,8 @@ import { envelopeFor } from './fixtures.js'
  *
  * Verbatim copy of the authored FastAPI example (`Documents/andinapay`):
  * written source, configuration, and docs only — no virtualenv, caches, or
- * installed dependencies. Every authored revision shows the same tree.
+ * installed dependencies. AP-H1 is the empty base, AP-H2 adds the example with
+ * the literal archive token, and AP-H3 removes the literal in `app/config.py`.
  */
 
 export type AndinaPayRevisionId = 'AP-H1' | 'AP-H2' | 'AP-H3'
@@ -20,6 +21,7 @@ export interface RepositoryRevision {
 	readonly hash: string
 	readonly date: string
 	readonly message: string
+	readonly parent?: AndinaPayRevisionId
 	readonly files: readonly RepositoryFile[]
 }
 
@@ -224,6 +226,50 @@ const APP_CONFIG: RepositoryFile = {
 		'    "andinapay-demo-only-k1-7d13b59f"',
 		')',
 		'LEGACY_KEY_MATERIAL = SETTLEMENT_ARCHIVE_TOKEN',
+		'',
+		'',
+		'@lru_cache',
+		'def get_settings() -> Settings:',
+		'    values = {',
+		'        "app_name": os.getenv("APP_NAME"),',
+		'        "app_env": os.getenv("APP_ENV"),',
+		'        "app_port": os.getenv("APP_PORT"),',
+		'        "log_level": os.getenv("LOG_LEVEL"),',
+		'    }',
+		'    return Settings(**{name: value for name, value in values.items() if value is not None})',
+	],
+}
+
+const APP_CONFIG_FIXED: RepositoryFile = {
+	path: 'app/config.py',
+	lines: [
+		'import os',
+		'from functools import lru_cache',
+		'from pathlib import Path',
+		'',
+		'from dotenv import load_dotenv',
+		'',
+		'from app.core.settings import Settings',
+		'',
+		'',
+		'load_dotenv(dotenv_path=Path(__file__).resolve().parents[1] / ".env", override=False)',
+		'',
+		'# Non-secret identifier retained for legacy settlement records.',
+		'LEGACY_KEY_ID = "legacy-demo"',
+		'',
+		'',
+		'def get_settlement_archive_token() -> str:',
+		'    token = os.getenv("SETTLEMENT_ARCHIVE_TOKEN")',
+		'    if token is None or not token.strip():',
+		'        raise RuntimeError("SETTLEMENT_ARCHIVE_TOKEN is not configured.")',
+		'    return token',
+		'',
+		'',
+		'def __getattr__(name: str) -> str:',
+		'    # Resolve legacy exports only when a consumer requests the credential.',
+		'    if name in ("SETTLEMENT_ARCHIVE_TOKEN", "LEGACY_KEY_MATERIAL"):',
+		'        return get_settlement_archive_token()',
+		'    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")',
 		'',
 		'',
 		'@lru_cache',
@@ -554,27 +600,33 @@ const BASE_FILES: readonly RepositoryFile[] = [
  */
 export const ANDINAPAY_CHECKOUT_FILES: readonly RepositoryFile[] = [ENV_LOCAL]
 
+const FIXED_FILES: readonly RepositoryFile[] = BASE_FILES.map((file) =>
+	file.path === 'app/config.py' ? APP_CONFIG_FIXED : file,
+)
+
 export const ANDINAPAY_REVISIONS: readonly RepositoryRevision[] = [
 	{
 		id: 'AP-H1',
 		hash: '3f9a1c2',
 		date: '2026-08-03 10:00',
-		message: 'feat: bootstrap settlement API',
-		files: [...BASE_FILES],
+		message: 'chore: initialize repository',
+		files: [],
 	},
 	{
 		id: 'AP-H2',
 		hash: 'b71e04d',
 		date: '2026-09-01 11:00',
-		message: 'docs: describe the settlement service layout',
+		message: 'feat: bootstrap settlement API',
+		parent: 'AP-H1',
 		files: [...BASE_FILES],
 	},
 	{
 		id: 'AP-H3',
 		hash: 'd6fe10f',
 		date: '2026-10-24 16:00',
-		message: 'docs: annotate the settlement archive flow',
-		files: [...BASE_FILES],
+		message: 'fix: remove hardcoded settlement archive credential',
+		parent: 'AP-H2',
+		files: FIXED_FILES,
 	},
 ]
 
@@ -729,4 +781,128 @@ export function diffRevisions(
 		const added = newLines.filter((line) => !oldLines.includes(line))
 		return removed.length || added.length ? [{ path, removed, added }] : []
 	})
+}
+
+export type DiffKind = 'context' | 'added' | 'removed'
+
+export interface DiffRow {
+	readonly kind: DiffKind
+	readonly oldLine: number | null
+	readonly newLine: number | null
+	readonly text: string
+}
+
+export interface FileChange {
+	readonly path: string
+	readonly rows: readonly DiffRow[]
+	readonly additions: number
+	readonly deletions: number
+	readonly oldCount: number
+	readonly newCount: number
+}
+
+function diffFileLines(
+	before: readonly string[],
+	after: readonly string[],
+): readonly DiffRow[] {
+	const rows: DiffRow[] = []
+	const oldLength = before.length
+	const newLength = after.length
+	const table = Array.from({ length: oldLength + 1 }, () =>
+		new Array<number>(newLength + 1).fill(0),
+	)
+	for (let i = oldLength - 1; i >= 0; i -= 1) {
+		for (let j = newLength - 1; j >= 0; j -= 1) {
+			table[i][j] =
+				before[i] === after[j]
+					? table[i + 1][j + 1] + 1
+					: Math.max(table[i + 1][j], table[i][j + 1])
+		}
+	}
+
+	let i = 0
+	let j = 0
+	while (i < oldLength && j < newLength) {
+		if (before[i] === after[j]) {
+			rows.push({
+				kind: 'context',
+				oldLine: i + 1,
+				newLine: j + 1,
+				text: before[i],
+			})
+			i += 1
+			j += 1
+		} else if (table[i + 1][j] >= table[i][j + 1]) {
+			rows.push({
+				kind: 'removed',
+				oldLine: i + 1,
+				newLine: null,
+				text: before[i],
+			})
+			i += 1
+		} else {
+			rows.push({
+				kind: 'added',
+				oldLine: null,
+				newLine: j + 1,
+				text: after[j],
+			})
+			j += 1
+		}
+	}
+	while (i < oldLength) {
+		rows.push({
+			kind: 'removed',
+			oldLine: i + 1,
+			newLine: null,
+			text: before[i],
+		})
+		i += 1
+	}
+	while (j < newLength) {
+		rows.push({
+			kind: 'added',
+			oldLine: null,
+			newLine: j + 1,
+			text: after[j],
+		})
+		j += 1
+	}
+	return rows
+}
+
+/** Changed files of one revision against its parent, with a unified line diff. */
+export function diffRevisionsRows(
+	from: AndinaPayRevisionId | null,
+	to: AndinaPayRevisionId,
+): readonly FileChange[] {
+	const before = from ? revisionById(from) : undefined
+	const after = revisionById(to)
+	if (!after) return []
+
+	const paths = new Set([
+		...(before?.files.map((file) => file.path) ?? []),
+		...after.files.map((file) => file.path),
+	])
+
+	return [...paths]
+		.sort((a, b) => a.localeCompare(b, 'en'))
+		.flatMap((path) => {
+			const oldLines =
+				before?.files.find((file) => file.path === path)?.lines ?? []
+			const newLines =
+				after.files.find((file) => file.path === path)?.lines ?? []
+			if (oldLines.join('\n') === newLines.join('\n')) return []
+			const rows = diffFileLines(oldLines, newLines)
+			return [
+				{
+					path,
+					rows,
+					additions: rows.filter((row) => row.kind === 'added').length,
+					deletions: rows.filter((row) => row.kind === 'removed').length,
+					oldCount: oldLines.length,
+					newCount: newLines.length,
+				},
+			]
+		})
 }

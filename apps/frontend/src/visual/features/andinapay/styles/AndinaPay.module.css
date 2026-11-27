@@ -330,6 +330,8 @@
 .ideSidebar > .ideTree {
 	flex: 1;
 	min-height: 0;
+	align-content: start;
+	grid-auto-rows: min-content;
 	overflow-x: hidden;
 	overflow-y: auto;
 	padding-right: 0.15rem;
@@ -801,7 +803,7 @@
 
 .ideCode {
 	flex: 1;
-	max-height: 19rem;
+	min-height: 0;
 	margin: 0;
 	padding: 0.6rem 0.4rem;
 	overflow: auto;
@@ -810,6 +812,91 @@
 	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 	font-size: 0.76rem;
 	line-height: 1.6;
+}
+
+.ideCode::-webkit-scrollbar {
+	width: 0.6rem;
+	height: 0.6rem;
+}
+
+.ideCode::-webkit-scrollbar-thumb {
+	border-radius: 0.3rem;
+	background: #484f58;
+}
+
+.ideCode::-webkit-scrollbar-thumb:hover {
+	background: #6e7681;
+}
+
+.ideCode::-webkit-scrollbar-track {
+	background: #0d1117;
+}
+
+.ideDiffHunk {
+	margin-bottom: 0.2rem;
+	padding: 0.15rem 0.4rem;
+	border-radius: 0.2rem;
+	background: rgba(56, 139, 253, 0.12);
+	color: #8b949e;
+	font-size: 0.68rem;
+}
+
+.ideDiffRow {
+	display: flex;
+	align-items: baseline;
+	gap: 0.35rem;
+	padding: 0 0.25rem;
+	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+	font-size: 0.76rem;
+	line-height: 1.6;
+}
+
+.ideDiffOld,
+.ideDiffNew {
+	width: 1.7rem;
+	flex: none;
+	text-align: right;
+	color: #6e7681;
+	font-size: 0.66rem;
+	user-select: none;
+}
+
+.ideDiffSign {
+	width: 0.7rem;
+	flex: none;
+	text-align: center;
+	color: #8b949e;
+}
+
+.ideDiffText {
+	min-width: 0;
+	white-space: pre;
+	color: #e6edf3;
+}
+
+.ideDiffAdded {
+	background: rgba(46, 160, 67, 0.15);
+}
+
+.ideDiffAdded .ideDiffSign,
+.ideDiffAdded .ideDiffNew {
+	color: #3fb950;
+}
+
+.ideDiffRemoved {
+	background: rgba(248, 81, 73, 0.15);
+}
+
+.ideDiffRemoved .ideDiffSign,
+.ideDiffRemoved .ideDiffOld {
+	color: #f85149;
+}
+
+.ideEmpty {
+	margin: 0;
+	padding: 1rem 0.75rem;
+	color: #8b949e;
+	font-size: 0.75rem;
 }
 
 .ideStatusbar {

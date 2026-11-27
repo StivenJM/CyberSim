@@ -19,6 +19,7 @@ import {
 	ANDINAPAY_CHECKOUT_FILES,
 	ANDINAPAY_PROPOSED_CHANGE,
 	ANDINAPAY_REVISIONS,
+	diffRevisionsRows,
 	searchRevision,
 } from '../src/andinapay/repository.js'
 
@@ -107,9 +108,12 @@ describe('andinaPay fixtures', () => {
 const LEAKED_TOKEN = 'andinapay-demo-only-k1-7d13b59f'
 
 describe('andinaPay repository fixtures', () => {
-	it('ships the authored FastAPI tree in every revision', () => {
-		for (const revision of ANDINAPAY_REVISIONS) {
-			expect(revision.files).toHaveLength(29)
+	it('keeps the bootstrap tree in AP-H2 and the fix in HEAD', () => {
+		const [base, bootstrap, fix] = ANDINAPAY_REVISIONS
+		expect(base.files).toEqual([])
+		expect(bootstrap.files).toHaveLength(29)
+		expect(fix.files).toHaveLength(29)
+		for (const revision of [bootstrap, fix]) {
 			const paths = revision.files.map((file) => file.path)
 			expect(paths).toEqual(
 				expect.arrayContaining([
@@ -128,13 +132,30 @@ describe('andinaPay repository fixtures', () => {
 		expect(ANDINAPAY_CHECKOUT_FILES.map((file) => file.path)).toEqual(['.env'])
 	})
 
-	it('keeps the authored token in the example configuration', () => {
-		expect(searchRevision('AP-H3', LEAKED_TOKEN).length).toBeGreaterThan(0)
+	it('moves the hardcoded token from history to a lazy credential', () => {
+		expect(searchRevision('AP-H2', LEAKED_TOKEN).length).toBeGreaterThan(0)
+		expect(searchRevision('AP-H3', LEAKED_TOKEN)).toEqual([])
 		expect(
-			searchRevision('AP-H3', LEAKED_TOKEN).some(
-				(match) => match.path === 'app/config.py',
-			),
-		).toBe(true)
+			searchRevision('AP-H3', 'get_settlement_archive_token').length,
+		).toBeGreaterThan(0)
+	})
+
+	it('diffs only app/config.py between the bootstrap and HEAD', () => {
+		const changes = diffRevisionsRows('AP-H2', 'AP-H3')
+		expect(changes.map((change) => change.path)).toEqual(['app/config.py'])
+		const rows = changes[0].rows
+		expect(
+			rows
+				.filter((row) => row.kind === 'removed')
+				.map((row) => row.text)
+				.join('\n'),
+		).toContain(LEAKED_TOKEN)
+		expect(
+			rows
+				.filter((row) => row.kind === 'added')
+				.map((row) => row.text)
+				.join('\n'),
+		).toContain('get_settlement_archive_token')
 	})
 
 	it('keeps the A0 artifacts and the candidate change available', () => {

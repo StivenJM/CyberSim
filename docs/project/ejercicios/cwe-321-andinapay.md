@@ -67,9 +67,9 @@ Reloj narrativo: 2026-10-26, zona `America/Guayaquil`; no sincronizarlo con relo
 | Artefacto | Contenido inicial del fixture |
 |---|---|
 | `incident/notice.txt` | 08:30: aviso anónimo, fragmento exacto `SYN-001 / tok_demo_A`, adjunto `partial-v1.json`; origen no autenticado |
-| `repo/AP-H1` | 2026-08-03 10:00, «bootstrap settlement API»; copia literal del backend FastAPI de ejemplo: `app/config.py` (token `andinapay-demo-only-k1-7d13b59f` como respaldo), `app/api/`, `app/services/`, `app/data/settlement_archive.json`, `docs/service-notes.md`; solo código escrito, sin `.venv` ni cachés |
-| `repo/AP-H2` | 2026-09-01 11:00; conserva la misma copia del backend de ejemplo |
-| `repo/AP-H3` | 2026-10-24 16:00, HEAD; conserva la misma copia del backend de ejemplo; el token sigue en `app/config.py`. `.env` existe solo en el checkout local (ignorado por git) y nunca aparece en el repositorio |
+| `repo/AP-H1` | 2026-08-03 10:00, «initialize repository»; commit base sin archivos (solo sirve como padre del bootstrap) |
+| `repo/AP-H2` | 2026-09-01 11:00, «bootstrap settlement API»; alta del backend FastAPI de ejemplo con `app/config.py` y el token `andinapay-demo-only-k1-7d13b59f` como respaldo literal |
+| `repo/AP-H3` | 2026-10-24 16:00, HEAD, «remove hardcoded settlement archive credential»; solo cambia `app/config.py`: retira el literal y añade `get_settlement_archive_token()` y `__getattr__` para resolver el token desde el entorno |
 | `repo/AP-H3/public-config.txt` | `MERCHANT_PUBLIC_ID=merchant-demo-17`; identificador público, no clave de cifrado; no justifica rotación |
 | `data/partial-v1.json` | Copias R01 y R02 cifradas con `legacy-demo`; detalle bit a bit en anexo |
 | `data/current-index.csv` | `R01,legacy-demo,v1`; `R02,legacy-demo,v1`; `R03,archive-independent,v1` |
@@ -78,7 +78,7 @@ Reloj narrativo: 2026-10-26, zona `America/Guayaquil`; no sincronizarlo con relo
 | `logs/monitoring.txt` | Ventana observada 08:00–08:30; cero alertas registradas; no incluye auditoría completa del repositorio, exportaciones ni foro |
 | `recovery/policy.txt` | Conservar evidencia inmutable; leer registros operativos y registrar un nuevo cliente ficticio; retirar uso de clave comprometida tras migración; inventariar copias sin afirmar recuperación de copias ajenas |
 
-Estado `S0`: HEAD muestra la copia literal del backend de ejemplo, con el token en `app/config.py` y `.env`; K1 todavía usada, R01/R02 legibles con K1, R03 con KI, aplicación disponible, prevención desactivada y snapshots históricos inmutables. Las tres revisiones comparten el mismo árbol: el hallazgo está en el código actual, no en un diff histórico.
+Estado `S0`: HEAD sin el literal (el arreglo vive en AP-H3), el token sigue en el historial de AP-H2 y en el `.env` local; K1 todavía usada, R01/R02 legibles con K1, R03 con KI, aplicación disponible, prevención desactivada y snapshots históricos inmutables. Que la literal no esté en HEAD **es un distractor relevante**, no prueba de que se haya remediado.
 
 ## 5. Fixtures criptográficos públicos y reproducibles
 
@@ -184,7 +184,7 @@ El informe final ocurre después de pruebas/feedback: es evidencia de explicaci�
 | A1 | «Para citar una evidencia, abre el artefacto y usa “Añadir referencia”. El selector de versión cambia lo visible sin modificarlo». | Interfaz; registrar si realmente no reveló solución |
 | A2a | «Que una cadena ya no aparezca en la versión actual no implica que haya desaparecido de versiones anteriores. Comprueba qué material permitiría relacionar una clave con datos concretos». | Conceptual/localización, asistida desde este momento |
 | A2b | «Cambiar la clave de nuevas escrituras y cambiar el cifrado de registros antiguos son operaciones distintas. Comprueba también si los usuarios autorizados conservan acceso». | Conceptual, no neutral |
-| A3 | «Abre AP-H1, `app/config.py` y registra el token como candidato. Descifra R01/v1 y R02/v1 con sus IV y AAD; contrasta R03. En Respuesta, prepara recovery-v2, selecciona custodia restringida, recifra R01/R02 en staged y comprueba lectura. Publica la recuperación, confirma retiro de legacy-demo y ejecuta B1/B2/Q1/Q2/Q3/C1. Activa revisión de secretos en historial y nuevos cambios. Informa que la copia antigua sigue recuperable y que el vector de fuga no se conoce». | Procedimiento revelado; ejecución guiada, nunca A0 |
+| A3 | «Abre AP-H2, `app/config.py` y registra el token como candidato. Descifra R01/v1 y R02/v1 con sus IV y AAD; contrasta R03. En Respuesta, prepara recovery-v2, selecciona custodia restringida, recifra R01/R02 en staged y comprueba lectura. Publica la recuperación, confirma retiro de legacy-demo y ejecuta B1/B2/Q1/Q2/Q3/C1. Activa revisión de secretos en historial y nuevos cambios. Informa que la copia antigua sigue recuperable y que el vector de fuga no se conoce». | Procedimiento revelado; ejecución guiada, nunca A0 |
 
 No restar un puntaje fijo por ayuda; reportar D1–D4 por condición y conservar el máximo apoyo recibido. Las ayudas están disponibles bajo solicitud explícita y se registran antes de mostrarlas. No convertir una validación técnica en A3 oculto.
 

@@ -11,6 +11,7 @@ import {
 	applyAndinaPay,
 	createAndinaPayState,
 	decryptEnvelope,
+	diffRevisionsRows,
 	revisionById,
 } from '@cybersim/exercises'
 import {
@@ -933,15 +934,18 @@ function RepositorioView() {
 	}, [branchOpen])
 
 	const current = revisionById(revision)
+	const changes = useMemo(
+		() => diffRevisionsRows(current?.parent ?? null, revision),
+		[current, revision],
+	)
 	const selected =
-		current?.files.find((file) => file.path === selectedPath) ??
-		current?.files[0]
+		changes.find((change) => change.path === selectedPath) ?? changes[0]
 	const shortId = revision.replace('AP-', '').toLowerCase()
 
-	const tree = useMemo(() => {
-		const paths = current?.files.map((file) => file.path) ?? []
-		return buildTree([...new Set(paths)])
-	}, [current])
+	const tree = useMemo(
+		() => buildTree(changes.map((change) => change.path)),
+		[changes],
+	)
 
 	const toggleFolder = (path: string) => {
 		setCollapsed((prev) => {
@@ -957,11 +961,14 @@ function RepositorioView() {
 
 	const switchRevision = (next: AndinaPayRevisionId) => {
 		setRevision(next)
-		const files = revisionById(next)?.files ?? []
-		if (!files.some((file) => file.path === selectedPath)) {
+		const nextChanges = diffRevisionsRows(
+			revisionById(next)?.parent ?? null,
+			next,
+		)
+		if (!nextChanges.some((change) => change.path === selectedPath)) {
 			setSelectedPath(
-				files.find((file) => file.path === 'app/config.py')?.path ??
-					files[0]?.path ??
+				nextChanges.find((change) => change.path === 'app/config.py')?.path ??
+					nextChanges[0]?.path ??
 					'',
 			)
 		}
@@ -1117,7 +1124,9 @@ function RepositorioView() {
 									<p className={styles.ideBranchGroup}>Historial</p>
 									{[...ANDINAPAY_REVISIONS]
 										.reverse()
-										.filter((entry) => entry.id !== 'AP-H3')
+										.filter(
+											(entry) => entry.id !== 'AP-H3' && entry.id !== 'AP-H1',
+										)
 										.map((entry) => (
 											<button
 												key={entry.id}
@@ -1177,7 +1186,9 @@ function RepositorioView() {
 									: 'Sin archivo'}
 							</span>
 							<span className={styles.ideFileHeaderMeta}>
-								{selected?.lines.length ?? 0} líneas
+								{selected
+									? `+${selected.additions} −${selected.deletions}`
+									: 'Sin cambios'}
 							</span>
 						</div>
 						<p className={styles.ideBreadcrumb}>
@@ -1187,16 +1198,46 @@ function RepositorioView() {
 							className={styles.ideCode}
 							aria-label={`Contenido de ${selected?.path ?? 'la revisión'}`}
 						>
-							{selected?.lines.map((line, index) => (
-								<div
-									// biome-ignore lint/suspicious/noArrayIndexKey: repository lines are positional and static per revision.
-									key={`${selected.path}-${index}`}
-									className={styles.codeLine}
-								>
-									<span className={styles.lineNumber}>{index + 1}</span>
-									<span>{line || '\u00a0'}</span>
-								</div>
-							))}
+							{selected ? (
+								<>
+									<div className={styles.ideDiffHunk}>
+										{`@@ -1,${selected.oldCount} +1,${selected.newCount} @@`}
+									</div>
+									{selected.rows.map((row, index) => (
+										<div
+											// biome-ignore lint/suspicious/noArrayIndexKey: diff rows are positional per file.
+											key={`${selected.path}-${index}`}
+											className={
+												row.kind === 'added'
+													? `${styles.ideDiffRow} ${styles.ideDiffAdded}`
+													: row.kind === 'removed'
+														? `${styles.ideDiffRow} ${styles.ideDiffRemoved}`
+														: styles.ideDiffRow
+											}
+											data-diff-kind={row.kind}
+										>
+											<span className={styles.ideDiffOld}>
+												{row.oldLine ?? ''}
+											</span>
+											<span className={styles.ideDiffNew}>
+												{row.newLine ?? ''}
+											</span>
+											<span className={styles.ideDiffSign}>
+												{row.kind === 'added'
+													? '+'
+													: row.kind === 'removed'
+														? '−'
+														: ' '}
+											</span>
+											<span className={styles.ideDiffText}>
+												{row.text || '\u00a0'}
+											</span>
+										</div>
+									))}
+								</>
+							) : (
+								<p className={styles.ideEmpty}>Sin cambios en este commit.</p>
+							)}
 						</section>
 						<div className={styles.ideStatusbar}>
 							<span>
@@ -1205,7 +1246,11 @@ function RepositorioView() {
 							<span>
 								{shortId} · {current?.date}
 							</span>
-							<span>{selected?.lines.length ?? 0} líneas</span>
+							<span>
+								{selected
+									? `+${selected.additions} −${selected.deletions}`
+									: '0 líneas'}
+							</span>
 							<span>
 								{selected?.path.endsWith('.py')
 									? 'Python'

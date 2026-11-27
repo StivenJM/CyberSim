@@ -480,6 +480,55 @@
 	color: #58a6ff;
 }
 
+.ideFolderRow {
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+	width: 100%;
+	padding: 0.22rem 0.35rem;
+	border: 1px solid transparent;
+	border-radius: 0.3rem;
+	background: transparent;
+	color: #58a6ff;
+	font: inherit;
+	font-size: 0.74rem;
+	text-align: left;
+	cursor: pointer;
+}
+
+.ideFolderRow:hover,
+.ideFolderRow:focus-visible {
+	background: #2a2d2e;
+	outline: none;
+}
+
+.ideTreeChevron {
+	width: 0.6rem;
+	flex: none;
+	color: #8b949e;
+	font-size: 0.6rem;
+	line-height: 1;
+}
+
+.ideTreeChevronSpace {
+	width: 0.6rem;
+	flex: none;
+}
+
+.ideTreeLabel {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ideFolderGlyph {
+	width: 0.8rem;
+	height: 0.8rem;
+	flex: none;
+	color: #58a6ff;
+}
+
 .ideFile {
 	display: flex;
 	align-items: center;

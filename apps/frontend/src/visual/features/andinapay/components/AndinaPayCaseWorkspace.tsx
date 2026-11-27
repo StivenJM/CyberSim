@@ -10,7 +10,6 @@ import {
 	applyAndinaPay,
 	createAndinaPayState,
 	decryptEnvelope,
-	type RepositoryFile,
 	revisionById,
 } from '@cybersim/exercises'
 import {
@@ -817,9 +816,99 @@ function ExpedienteView({
 		</div>
 	)
 }
+function repositoryTreeRows(
+	nodes: readonly VsTreeNode[],
+	depth: number,
+	selectedPath: string,
+	collapsed: ReadonlySet<string>,
+	onToggle: (path: string) => void,
+	onSelect: (path: string) => void,
+): ReactNode[] {
+	return nodes.flatMap((node) => {
+		const indent = { paddingLeft: `${0.35 + depth * 0.7}rem` }
+		if (node.kind === 'folder') {
+			const isCollapsed = collapsed.has(node.path)
+			const row = (
+				<button
+					key={`folder:${node.path}`}
+					type="button"
+					className={styles.ideFolderRow}
+					style={indent}
+					data-repo-row={node.path}
+					data-repo-depth={depth}
+					aria-expanded={!isCollapsed}
+					onClick={() => onToggle(node.path)}
+				>
+					<span className={styles.ideTreeChevron}>
+						{isCollapsed ? '▸' : '▾'}
+					</span>
+					<svg
+						className={styles.ideFolderGlyph}
+						viewBox="0 0 16 16"
+						fill="none"
+						aria-hidden="true"
+					>
+						<path
+							d="M1.5 3.5h4l1 1.5h8a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5v-9a.5.5 0 0 1 .5-.5Z"
+							fill="currentColor"
+							opacity="0.35"
+						/>
+					</svg>
+					<span className={styles.ideTreeLabel}>{node.name}</span>
+				</button>
+			)
+			return isCollapsed
+				? [row]
+				: [
+						row,
+						...repositoryTreeRows(
+							node.children,
+							depth + 1,
+							selectedPath,
+							collapsed,
+							onToggle,
+							onSelect,
+						),
+					]
+		}
+
+		const name = node.name
+		const dot = name.lastIndexOf('.')
+		const extension = dot > 0 ? name.slice(dot + 1) : ''
+		const active = node.path === selectedPath
+		return [
+			<button
+				key={`file:${node.path}`}
+				type="button"
+				className={
+					active ? `${styles.ideFile} ${styles.ideFileActive}` : styles.ideFile
+				}
+				style={indent}
+				data-repo-row={node.path}
+				data-repo-depth={depth}
+				aria-current={active ? 'true' : undefined}
+				onClick={() => onSelect(node.path)}
+			>
+				<span className={styles.ideTreeChevronSpace} />
+				<span
+					className={styles.ideFileIcon}
+					data-ext={extension}
+					aria-hidden="true"
+				>
+					{extension
+						? extension.slice(0, 2).toUpperCase()
+						: name.slice(1, 2).toUpperCase()}
+				</span>
+				<span className={styles.ideTreeLabel}>{name}</span>
+			</button>,
+		]
+	})
+}
+
 function RepositorioView() {
 	const [revision, setRevision] = useState<AndinaPayRevisionId>('AP-H3')
 	const [selectedPath, setSelectedPath] = useState('app/config.py')
+	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
 	const [branchOpen, setBranchOpen] = useState(false)
 	const branchRef = useRef<HTMLDivElement>(null)
 
@@ -843,19 +932,22 @@ function RepositorioView() {
 		current?.files[0]
 	const shortId = revision.replace('AP-', '').toLowerCase()
 
-	const folders = useMemo(() => {
-		const groups = new Map<string, RepositoryFile[]>()
-		for (const file of current?.files ?? []) {
-			const folder = file.path.split('/').slice(0, -1).join('/')
-			const bucket = groups.get(folder)
-			if (bucket) {
-				bucket.push(file)
-			} else {
-				groups.set(folder, [file])
-			}
-		}
-		return [...groups.entries()]
+	const tree = useMemo(() => {
+		const paths = current?.files.map((file) => file.path) ?? []
+		return buildTree([...new Set(paths)])
 	}, [current])
+
+	const toggleFolder = (path: string) => {
+		setCollapsed((prev) => {
+			const next = new Set(prev)
+			if (next.has(path)) {
+				next.delete(path)
+			} else {
+				next.add(path)
+			}
+			return next
+		})
+	}
 
 	const switchRevision = (next: AndinaPayRevisionId) => {
 		setRevision(next)
@@ -1048,49 +1140,16 @@ function RepositorioView() {
 							) : null}
 						</div>
 
-						<ul className={styles.ideTree}>
-							{folders.map(([folder, entries]) => (
-								<li key={folder || 'root'}>
-									{folder ? (
-										<p className={styles.ideFolder}>{folder}/</p>
-									) : null}
-									<ul className={styles.ideTreeFiles}>
-										{entries.map((file) => {
-											const name = file.path.split('/').pop() ?? file.path
-											const dot = name.lastIndexOf('.')
-											const extension = dot > 0 ? name.slice(dot + 1) : ''
-											return (
-												<li key={file.path}>
-													<button
-														type="button"
-														className={
-															file.path === selected?.path
-																? `${styles.ideFile} ${styles.ideFileActive}`
-																: styles.ideFile
-														}
-														aria-current={
-															file.path === selected?.path ? 'true' : undefined
-														}
-														onClick={() => setSelectedPath(file.path)}
-													>
-														<span
-															className={styles.ideFileIcon}
-															data-ext={extension}
-															aria-hidden="true"
-														>
-															{extension
-																? extension.slice(0, 2).toUpperCase()
-																: name.slice(1, 2).toUpperCase()}
-														</span>
-														{name}
-													</button>
-												</li>
-											)
-										})}
-									</ul>
-								</li>
-							))}
-						</ul>
+						<div className={styles.ideTree}>
+							{repositoryTreeRows(
+								tree,
+								0,
+								selectedPath,
+								collapsed,
+								toggleFolder,
+								setSelectedPath,
+							)}
+						</div>
 					</aside>
 
 					<div className={styles.ideMain}>

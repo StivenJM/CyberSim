@@ -1,4 +1,4 @@
-import { Mail } from 'lucide-react'
+import { ClipboardCheck, Mail } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { TipoDispositivo } from '../../../../shared/types/DeviceEnums'
 import type { Dispositivo } from '../../../../shared/types/EscenarioTypes'
@@ -15,8 +15,11 @@ import NetScanVizIcon from '../../../common/icons/NetScanVizIcon'
 import RedesIcon from '../../../common/icons/RedesIcon'
 import ShieldCheckIcon from '../../../common/icons/ShieldCheckIcon'
 import VPNAppIcon from '../../../common/icons/VPNAppIcon'
+import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
+import { toolRef } from '../../activity-registry/core/resources'
 import {
 	AndinaPayBancoWindow,
+	AndinaPayCierreWindow,
 	AndinaPayExpedienteWindow,
 	AndinaPayProvider,
 	AndinaPayRepositorioWindow,
@@ -88,6 +91,7 @@ type VentanaId =
 	| 'andinapayExpediente'
 	| 'andinapayRepositorio'
 	| 'andinapayBanco'
+	| 'andinapayCierre'
 
 interface VentanaConfig {
 	id: VentanaId
@@ -119,6 +123,8 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	const [ordenZ, setOrdenZ] = useState<VentanaId[]>([])
 	const [snapPreviewZone, setSnapPreviewZone] = useState<SnapZone>(null)
 	const ultimoClick = useRef<{ id: VentanaId; time: number } | null>(null)
+	const registry = useOptionalActivityRegistry()
+	const activeToolRef = useRef<VentanaId | null>(null)
 	const estadosPorDispositivo = useRef<
 		Map<
 			number,
@@ -257,6 +263,13 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				contenido: <AndinaPayBancoWindow />,
 				posicionInicial: { x: 110, y: 70 },
 			},
+			{
+				id: 'andinapayCierre',
+				titulo: 'Cierre del caso',
+				icono: <ClipboardCheck size={14} />,
+				contenido: <AndinaPayCierreWindow />,
+				posicionInicial: { x: 140, y: 90 },
+			},
 		)
 	}
 
@@ -278,6 +291,24 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 
 	const enfocarVentana = (id: VentanaId) => {
 		setOrdenZ((prev) => [...prev.filter((v) => v !== id), id])
+		const config = ventanasConfig.find((entry) => entry.id === id)
+		if (
+			registry &&
+			escenario &&
+			config &&
+			activeToolRef.current &&
+			activeToolRef.current !== id
+		) {
+			void registry.record(
+				'tool.activated',
+				[toolRef(escenario, id, config.titulo)],
+				{
+					toolId: id,
+					previousToolId: activeToolRef.current,
+				},
+			)
+		}
+		activeToolRef.current = id
 	}
 
 	const abrirVentana = (id: VentanaId) => {
@@ -291,6 +322,15 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		setVentanasAbiertas((prev) => {
 			if (!prev.includes(id)) {
 				setOrdenZ((z) => [...z, id])
+				const config = ventanasConfig.find((entry) => entry.id === id)
+				if (registry && escenario && config) {
+					void registry.record(
+						'tool.opened',
+						[toolRef(escenario, id, config.titulo)],
+						{ toolId: id },
+					)
+				}
+				activeToolRef.current = id
 				return [...prev, id]
 			}
 			enfocarVentana(id)
@@ -299,6 +339,15 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	}
 
 	const cerrarVentana = (id: VentanaId) => {
+		const config = ventanasConfig.find((entry) => entry.id === id)
+		if (registry && escenario && config) {
+			void registry.record(
+				'tool.closed',
+				[toolRef(escenario, id, config.titulo)],
+				{ toolId: id },
+			)
+		}
+		if (activeToolRef.current === id) activeToolRef.current = null
 		setVentanasAbiertas((prev) => prev.filter((v) => v !== id))
 		setVentanasMinimizadas((prev) => prev.filter((v) => v !== id))
 		setOrdenZ((prev) => prev.filter((v) => v !== id))
@@ -588,6 +637,15 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 												<ShieldCheckIcon size={48} />
 											</div>
 											<span className={styles.iconoAppNombre}>Banco</span>
+										</button>
+										<button
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'andinapayCierre' ? styles.iconoAppSeleccionado : ''}`}
+											onClick={(e) => handleClickIcono(e, 'andinapayCierre')}
+										>
+											<div className={styles.iconoAppImagen}>
+												<ClipboardCheck size={48} color="#c4d0df" />
+											</div>
+											<span className={styles.iconoAppNombre}>Cierre</span>
 										</button>
 									</>
 								) : null}

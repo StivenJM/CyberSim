@@ -22,6 +22,7 @@ interface Model3DProps {
 	scale?: number | [number, number, number]
 	onClick?: () => void
 	onContextMenu?: () => void
+	onRightClick?: () => void
 	onHover?: () => void
 	onHoverEnd?: () => void
 	isSelected?: boolean
@@ -55,6 +56,7 @@ const Model3DView = React.memo<Model3DProps & { scene: Group }>(
 		scale = 1,
 		onClick,
 		onContextMenu,
+		onRightClick,
 		onHover,
 		onHoverEnd,
 		isSelected = false,
@@ -157,6 +159,12 @@ const Model3DView = React.memo<Model3DProps & { scene: Group }>(
 				}}
 				onContextMenu={(e) => {
 					e.stopPropagation()
+					e.nativeEvent.preventDefault()
+					if (onRightClick) {
+						onRightClick()
+					} else {
+						onContextMenu?.()
+					}
 				}}
 				onPointerOver={(e) => {
 					e.stopPropagation()

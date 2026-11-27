@@ -13,7 +13,9 @@ import {
 	decryptEnvelope,
 	diffRevisionsRows,
 	revisionById,
+	verifyAndinaPay,
 } from '@cybersim/exercises'
+import type { ActivityResourceRef } from '@cybersim/scenario-contract'
 import {
 	createContext,
 	type ReactNode,
@@ -26,7 +28,18 @@ import {
 } from 'react'
 
 import type { TipoLogGeneral } from '../../../../shared/types/EventosEnums'
-import { useAndinaPayAttempt } from '../hooks/useAndinaPayAttempt'
+import { useEscenario } from '../../../common/contexts'
+import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
+import {
+	fileRef,
+	generalRef,
+	repositoryRef,
+	testRunRef,
+} from '../../activity-registry/core/resources'
+import {
+	type AndinaPayAttempt,
+	useAndinaPayAttempt,
+} from '../hooks/useAndinaPayAttempt'
 import styles from '../styles/AndinaPay.module.css'
 import {
 	VsCodeChevron,
@@ -121,6 +134,10 @@ interface AndinaPayContextValue {
 	readonly recordEvidence: (reference: string) => Promise<void>
 	readonly completeFase1: () => void
 	readonly stepDone: () => void
+	readonly applyCommand: (
+		command: AndinaPayCommand,
+	) => Promise<AndinaPayState | null>
+	readonly attempt: AndinaPayAttempt
 }
 
 const AndinaPayContext = createContext<AndinaPayContextValue | undefined>(
@@ -150,6 +167,16 @@ export function AndinaPayProvider({
 	)
 	const fase1Completada = useRef(false)
 	const attempt = useAndinaPayAttempt()
+	const activity = useOptionalActivityRegistry()
+	const linkedLedgerRef = useRef<string | null>(null)
+
+	useEffect(() => {
+		if (!attempt.attemptId || !activity?.attemptId) return
+		const key = `${activity.attemptId}:${attempt.attemptId}`
+		if (linkedLedgerRef.current === key) return
+		linkedLedgerRef.current = key
+		void activity.linkLedgerAttempt(attempt.attemptId)
+	}, [activity, attempt.attemptId])
 
 	useEffect(() => {
 		const stored: StoredExercise = { state }
@@ -212,8 +239,10 @@ export function AndinaPayProvider({
 			recordEvidence,
 			completeFase1,
 			stepDone,
+			applyCommand: run,
+			attempt,
 		}),
-		[state, recordEvidence, completeFase1, stepDone],
+		[state, recordEvidence, completeFase1, stepDone, run, attempt],
 	)
 
 	return (
@@ -453,6 +482,8 @@ function ExpedienteView({
 	const lines = materialLines(selected)
 	const stepDoneRef = useRef(onStepDone)
 	stepDoneRef.current = onStepDone
+	const registry = useOptionalActivityRegistry()
+	const { escenario } = useEscenario()
 
 	useEffect(() => {
 		if (requestedMaterial) setSelected(requestedMaterial.reference)
@@ -487,6 +518,30 @@ function ExpedienteView({
 
 	const isRevision =
 		selected === 'AP-H1' || selected === 'AP-H2' || selected === 'AP-H3'
+	const materialRef = useMemo(
+		() =>
+			registry && escenario
+				? isRevision
+					? repositoryRef(escenario, selected)
+					: fileRef(escenario, selected, 'AP-H3')
+				: null,
+		[escenario, isRevision, registry, selected],
+	)
+	const lastMaterialRef = useRef<string | null>(null)
+
+	useEffect(() => {
+		if (!registry || !materialRef) return
+		const visitKey = `${selected}:${materialRef.scenarioRevisionId}`
+		if (lastMaterialRef.current === visitKey) return
+		lastMaterialRef.current = visitKey
+		void registry.record('material.open.requested', [materialRef], {
+			materialId: selected,
+		})
+		void registry.record('material.shown', [materialRef], {
+			materialId: selected,
+			revision: isRevision ? selected : 'AP-H3',
+		})
+	}, [isRevision, materialRef, registry, selected])
 	const cited = state.evidence.includes(selected)
 	const canAttach =
 		ANDINAPAY_ARTIFACTS.some((artifact) => artifact.path === selected) ||
@@ -506,6 +561,26 @@ function ExpedienteView({
 							: 'Plain Text'
 
 	const attach = () => {
+		if (registry && materialRef) {
+			const correlationId = `attach-${selected}-${Date.now()}`
+			void registry.record(
+				'action.requested',
+				[materialRef],
+				{
+					actionId: 'attach-evidence',
+				},
+				{ correlationId },
+			)
+			void registry.record(
+				'action.result',
+				[materialRef],
+				{
+					actionId: 'attach-evidence',
+					outcome: 'success',
+				},
+				{ correlationId },
+			)
+		}
 		onEvidence(selected)
 		if (selected === 'AP-H1') onLocateKey?.()
 	}
@@ -802,6 +877,21 @@ function ExpedienteView({
 						<button
 							type="button"
 							className={styles.vscodeAttach}
+							onClick={() => {
+								if (registry && materialRef) {
+									void registry.openAnnotation(
+										[materialRef],
+										`Anotación · ${selected}`,
+									)
+								}
+							}}
+							disabled={!registry?.canWrite}
+						>
+							Anotar
+						</button>
+						<button
+							type="button"
+							className={styles.vscodeAttach}
 							disabled={cited || !canAttach}
 							onClick={attach}
 						>
@@ -914,6 +1004,10 @@ function RepositorioView() {
 	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
 	const [branchOpen, setBranchOpen] = useState(false)
 	const branchRef = useRef<HTMLDivElement>(null)
+	const registry = useOptionalActivityRegistry()
+	const { escenario } = useEscenario()
+	const lastRevisionRef = useRef<string | null>(null)
+	const lastFileRef = useRef<string | null>(null)
 
 	useEffect(() => {
 		if (!branchOpen) return
@@ -969,6 +1063,36 @@ function RepositorioView() {
 			)
 		}
 	}
+
+	useEffect(() => {
+		if (!registry || !escenario) return
+		if (lastRevisionRef.current === revision) return
+		lastRevisionRef.current = revision
+		const ref = repositoryRef(escenario, revision)
+		void registry.record('material.changed', [ref], {
+			fromMaterialId: current?.parent ?? 'none',
+			toMaterialId: revision,
+		})
+		void registry.record('material.shown', [ref], {
+			materialId: revision,
+			revision,
+		})
+	}, [current?.parent, escenario, registry, revision])
+
+	useEffect(() => {
+		if (!registry || !escenario || !selected?.path) return
+		const key = `${revision}:${selected.path}`
+		if (lastFileRef.current === key) return
+		lastFileRef.current = key
+		const ref = fileRef(escenario, selected.path, revision)
+		void registry.record('material.open.requested', [ref], {
+			materialId: selected.path,
+		})
+		void registry.record('material.shown', [ref], {
+			materialId: selected.path,
+			revision,
+		})
+	}, [escenario, registry, revision, selected?.path])
 
 	return (
 		<div className={styles.toolShell}>
@@ -1182,6 +1306,21 @@ function RepositorioView() {
 									? `+${selected.additions} −${selected.deletions}`
 									: 'Sin cambios'}
 							</span>
+							{registry && escenario && selected ? (
+								<button
+									type="button"
+									className={styles.vscodeAttach}
+									onClick={() => {
+										void registry.openAnnotation(
+											[fileRef(escenario, selected.path, revision)],
+											`Anotación · ${selected.path}`,
+										)
+									}}
+									disabled={!registry.canWrite}
+								>
+									Anotar
+								</button>
+							) : null}
 						</div>
 						<p className={styles.ideBreadcrumb}>
 							API_ANDINAPAY / {selected?.path.split('/').join(' / ')}
@@ -1270,14 +1409,49 @@ function BancoView({
 		null,
 	)
 	const envelope = ANDINAPAY_ENVELOPES[index]
+	const registry = useOptionalActivityRegistry()
+	const { escenario } = useEscenario()
 
 	const decrypt = async () => {
+		const correlationId = `decrypt-${envelope.recordId}-${keyId}-${Date.now()}`
+		if (registry && escenario) {
+			void registry.record(
+				'action.requested',
+				[testRunRef(escenario, envelopeLabel(envelope), keyId)],
+				{ actionId: 'decrypt-envelope' },
+				{ correlationId },
+			)
+		}
 		const decision = await decryptEnvelope(envelope, ANDINAPAY_KEYS[keyId])
 		setResult(
 			decision.ok
 				? { ok: true, text: decision.plaintext }
 				: { ok: false, text: decision.code },
 		)
+		if (registry && escenario) {
+			const ref = testRunRef(escenario, envelopeLabel(envelope), keyId)
+			void registry.record(
+				'test.executed',
+				[ref],
+				{
+					testId: envelopeLabel(envelope),
+					source: 'student',
+					outcome: decision.ok ? 'pass' : 'fail',
+					fixtureId: keyId,
+					detail: decision.ok ? 'plaintext-shown' : decision.code,
+				},
+				{ correlationId, outcome: decision.ok ? 'success' : 'failure' },
+			)
+			void registry.record(
+				'action.result',
+				[ref],
+				{
+					actionId: 'decrypt-envelope',
+					outcome: decision.ok ? 'success' : 'failure',
+				},
+				{ correlationId, outcome: decision.ok ? 'success' : 'failure' },
+			)
+		}
 	}
 
 	return (
@@ -1362,12 +1536,313 @@ function BancoView({
 					<pre className={styles.codeBlock} style={{ marginTop: '0.5rem' }}>
 						{result.text}
 					</pre>
+					{registry && escenario ? (
+						<button
+							type="button"
+							className={styles.button}
+							onClick={() => {
+								void registry.openAnnotation(
+									[testRunRef(escenario, envelopeLabel(envelope), keyId)],
+									`Anotación · prueba ${envelope.recordId}`,
+								)
+							}}
+							disabled={!registry.canWrite}
+						>
+							Anotar sobre el resultado
+						</button>
+					) : null}
 				</div>
 			) : null}
 			<p className={styles.small}>
 				Los registros R01 y R02 se leen con K1; R03 usa KI. La clave K2 no se
 				muestra en el repositorio ni en los logs del modelo.
 			</p>
+		</div>
+	)
+}
+
+function evidenceRefs(
+	scenario: Parameters<typeof fileRef>[0],
+	evidence: readonly string[],
+): ActivityResourceRef[] {
+	return evidence.map((entry) => {
+		if (entry.startsWith('AP-H')) return repositoryRef(scenario, entry)
+		const test = /^(R\d+)\/([^/]+)\/v\d+$/.exec(entry)
+		if (test) return testRunRef(scenario, test[1], test[2])
+		return fileRef(scenario, entry, 'AP-H3')
+	})
+}
+
+/**
+ * Cierre del caso: diagn�stico sellado, pruebas elegidas por el estudiante,
+ * explicaci�n posterior y entrega coordinada con el ledger y el registro.
+ */
+export function AndinaPayCierreWindow() {
+	const ctx = useAndinaPay()
+	const registry = useOptionalActivityRegistry()
+	const { escenario } = useEscenario()
+	const [diagnosisText, setDiagnosisText] = useState(
+		ctx.state.sealedDiagnosis ?? '',
+	)
+	const [confirming, setConfirming] = useState(false)
+	const [reportText, setReportText] = useState('')
+	const [report, setReport] = useState<Awaited<
+		ReturnType<typeof verifyAndinaPay>
+	> | null>(null)
+	const [message, setMessage] = useState<string | null>(null)
+	const [busy, setBusy] = useState(false)
+	const [delivery, setDelivery] = useState<{
+		pendingDrafts: number
+		syncNote: string
+	} | null>(null)
+	const sealed = ctx.state.sealedDiagnosis !== null
+
+	const runTests = async () => {
+		setBusy(true)
+		setMessage(null)
+		const next = await verifyAndinaPay(ctx.state)
+		setReport(next)
+		if (registry && escenario) {
+			for (const check of next.checks) {
+				await registry.record(
+					'test.executed',
+					[testRunRef(escenario, check.id, 'andinapay')],
+					{
+						testId: check.id,
+						source: 'student',
+						outcome: check.passed ? 'pass' : 'fail',
+						detail: check.evidence,
+					},
+					{ outcome: check.passed ? 'success' : 'failure' },
+				)
+			}
+		}
+		await ctx.attempt.recordTests(next)
+		setMessage('Pruebas ejecutadas y registradas como decisi�n del estudiante.')
+		setBusy(false)
+	}
+
+	const sealDiagnosis = async () => {
+		if (!diagnosisText.trim() || !registry) return
+		setBusy(true)
+		setMessage(null)
+		const next = await ctx.applyCommand({
+			kind: 'submit_diagnosis',
+			text: diagnosisText,
+		})
+		if (!next) {
+			setMessage('No se pudo sellar el diagn�stico.')
+			setBusy(false)
+			return
+		}
+		await ctx.attempt.saveDiagnosis(diagnosisText, next.evidence)
+		const refs = escenario ? evidenceRefs(escenario, next.evidence) : []
+		const saved = await registry.saveDiagnosis('initial', diagnosisText, refs, {
+			evidence: next.evidence,
+		})
+		setMessage(
+			saved
+				? 'Diagn�stico presentado. Su versi�n queda conservada en modo lectura.'
+				: 'Diagn�stico sellado; el registro qued� pendiente en este navegador.',
+		)
+		setConfirming(false)
+		setBusy(false)
+	}
+
+	const submitReport = async () => {
+		if (!reportText.trim() || !registry || !escenario) return
+		setBusy(true)
+		setMessage(null)
+		const currentReport = report ?? (await verifyAndinaPay(ctx.state))
+		setReport(currentReport)
+		const artifact = await ctx.applyCommand({ kind: 'submit_artifact' })
+		if (!artifact) {
+			setMessage('No se pudo preparar la entrega t�cnica.')
+			setBusy(false)
+			return
+		}
+		const reported = await ctx.applyCommand({
+			kind: 'submit_report',
+			text: reportText,
+		})
+		if (!reported) {
+			setMessage('No se pudo registrar el informe.')
+			setBusy(false)
+			return
+		}
+		await ctx.attempt.recordExplanation(reportText)
+		await ctx.attempt.deliver(reported, currentReport)
+		await registry.record('explanation.recorded', [generalRef(escenario)], {
+			explanationId: 'andinapay-report',
+		})
+		const preparation = await registry.prepareDelivery()
+		if (preparation) {
+			setDelivery({
+				pendingDrafts: preparation.pendingDrafts,
+				syncNote: preparation.syncNote,
+			})
+		}
+		setMessage(
+			'Informe y entrega registrados. Revisa los borradores pendientes antes de confirmar.',
+		)
+		setBusy(false)
+	}
+
+	const confirmDelivery = async () => {
+		if (!registry) return
+		setBusy(true)
+		setMessage(null)
+		const confirmed = await registry.confirmDelivery()
+		setMessage(
+			confirmed
+				? `Entrega confirmada. Recibo ${confirmed.id}.`
+				: 'No se pudo confirmar la entrega. Revisa el estado y reintenta.',
+		)
+		setBusy(false)
+	}
+
+	return (
+		<div className={styles.panel}>
+			<p className={styles.panelLead}>
+				Cierra el caso cuando hayas investigado. Primero presentas tu
+				diagn�stico; despu�s ejecutas las pruebas que elijas y explicas tu
+				decisi�n. Cada paso queda registrado.
+			</p>
+
+			<section>
+				<h3>Diagn�stico inicial</h3>
+				<textarea
+					className={styles.codeBlock}
+					style={{ width: '100%', minHeight: 120, color: '#111' }}
+					value={diagnosisText}
+					onChange={(event) => setDiagnosisText(event.target.value)}
+					readOnly={sealed}
+					disabled={sealed || confirming}
+					placeholder="Explica qu� ocurri�, qu� evidencia lo sostiene y qu� no puedes confirmar."
+				/>
+				{sealed ? (
+					<p className={styles.small}>
+						Diagn�stico sellado. No se reemplaza; las correcciones se registran
+						aparte.
+					</p>
+				) : null}
+				{confirming ? (
+					<div className={styles.statusCard}>
+						<strong>Revisa antes de presentar</strong>
+						<p className={styles.small}>
+							Esta versi�n quedar� conservada en modo lectura y no podr�
+							reemplazarse.
+						</p>
+						<pre className={styles.codeBlock}>{diagnosisText}</pre>
+						<div className={styles.actions}>
+							<button
+								type="button"
+								className={styles.button}
+								onClick={() => void sealDiagnosis()}
+								disabled={busy}
+							>
+								Confirmar presentaci�n
+							</button>
+							<button
+								type="button"
+								className={styles.button}
+								onClick={() => setConfirming(false)}
+								disabled={busy}
+							>
+								Volver a editar
+							</button>
+						</div>
+					</div>
+				) : (
+					<button
+						type="button"
+						className={styles.button}
+						onClick={() => setConfirming(true)}
+						disabled={sealed || !diagnosisText.trim() || busy}
+						style={{ marginTop: 8 }}
+					>
+						Revisar y presentar diagn�stico
+					</button>
+				)}
+			</section>
+
+			<section style={{ marginTop: 16 }}>
+				<h3>Pruebas</h3>
+				<button
+					type="button"
+					className={styles.button}
+					onClick={() => void runTests()}
+					disabled={busy}
+				>
+					Ejecutar pruebas del caso
+				</button>
+				{report ? (
+					<ul className={styles.small}>
+						{report.checks.map((check) => (
+							<li key={check.id}>
+								{check.passed ? 'OK' : 'Falla'} � {check.id} � {check.evidence}
+							</li>
+						))}
+					</ul>
+				) : null}
+			</section>
+
+			<section style={{ marginTop: 16 }}>
+				<h3>Explicaci�n y entrega</h3>
+				<textarea
+					className={styles.codeBlock}
+					style={{ width: '100%', minHeight: 100, color: '#111' }}
+					value={reportText}
+					onChange={(event) => setReportText(event.target.value)}
+					placeholder="Explica la correcci�n aplicada y su alcance."
+				/>
+				<div className={styles.actions}>
+					<button
+						type="button"
+						className={styles.button}
+						onClick={() => void submitReport()}
+						disabled={busy || !reportText.trim() || !sealed}
+					>
+						Registrar informe y entrega
+					</button>
+					<button
+						type="button"
+						className={styles.button}
+						onClick={() =>
+							void registry?.prepareDelivery().then((preparation) => {
+								if (preparation) {
+									setDelivery({
+										pendingDrafts: preparation.pendingDrafts,
+										syncNote: preparation.syncNote,
+									})
+								}
+							})
+						}
+						disabled={busy}
+					>
+						Revisar entrega
+					</button>
+				</div>
+				{delivery ? (
+					<div className={styles.statusCard}>
+						<strong>Revisi�n de entrega</strong>
+						<p className={styles.small}>{delivery.syncNote}</p>
+						<p className={styles.small}>
+							Borradores pendientes: {delivery.pendingDrafts}
+						</p>
+						<button
+							type="button"
+							className={styles.button}
+							onClick={() => void confirmDelivery()}
+							disabled={busy || delivery.pendingDrafts > 0}
+						>
+							Confirmar entrega
+						</button>
+					</div>
+				) : null}
+			</section>
+
+			{message ? <p className={styles.small}>{message}</p> : null}
 		</div>
 	)
 }

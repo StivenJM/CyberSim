@@ -1,5 +1,11 @@
 import { Mail, Paperclip, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useEscenario } from '../../../common/contexts'
+import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
+import {
+	mailAttachmentRef,
+	mailRef,
+} from '../../activity-registry/core/resources'
 import {
 	ANDINAPAY_INCIDENT_MAIL_ID,
 	ANDINAPAY_MAIL,
@@ -73,6 +79,9 @@ export function AndinaPayMailWindow({
 	const [readIds, setReadIds] = useState(readMailIds)
 	const [preview, setPreview] = useState<MailAttachment | null>(null)
 	const closePreviewRef = useRef<HTMLButtonElement>(null)
+	const registry = useOptionalActivityRegistry()
+	const { escenario } = useEscenario()
+	const lastShownRef = useRef<string | null>(null)
 	const isUnread = (mail: AndinaPayMail) =>
 		mail.unread &&
 		!readIds.includes(mail.id) &&
@@ -81,6 +90,13 @@ export function AndinaPayMailWindow({
 
 	const openMail = (mail: AndinaPayMail) => {
 		setSelected(mail)
+		if (registry && escenario) {
+			void registry.record(
+				'material.open.requested',
+				[mailRef(escenario, mail.id, mail.subject)],
+				{ materialId: mail.id },
+			)
+		}
 		const next = [...new Set([...readIds, mail.id])]
 		setReadIds(next)
 		try {
@@ -111,6 +127,18 @@ export function AndinaPayMailWindow({
 	}, [preview])
 
 	const previewLines = preview ? materialLines(preview.reference) : []
+
+	useEffect(() => {
+		if (!selected || !registry || !escenario) return
+		const key = `mail:${selected.id}`
+		if (lastShownRef.current === key) return
+		lastShownRef.current = key
+		void registry.record(
+			'material.shown',
+			[mailRef(escenario, selected.id, selected.subject)],
+			{ materialId: selected.id, revision: 'v1' },
+		)
+	}, [escenario, registry, selected])
 
 	return (
 		<div className={styles.mailbox}>
@@ -170,6 +198,28 @@ export function AndinaPayMailWindow({
 							← Volver a la bandeja de entrada
 						</button>
 						<h1>{selected.subject}</h1>
+						{registry && escenario ? (
+							<button
+								type="button"
+								onClick={() => {
+									void registry.openAnnotation(
+										[mailRef(escenario, selected.id, selected.subject)],
+										`Anotación · ${selected.subject}`,
+									)
+								}}
+								disabled={!registry.canWrite}
+								style={{
+									marginBottom: 10,
+									padding: '5px 10px',
+									border: '1px solid #555',
+									borderRadius: 6,
+									background: 'transparent',
+									cursor: 'pointer',
+								}}
+							>
+								Anotar este correo
+							</button>
+						) : null}
 						<div className={styles.metadata}>
 							<strong>{selected.sender}</strong>
 							<span>&lt;{selected.address}&gt;</span>
@@ -224,6 +274,34 @@ export function AndinaPayMailWindow({
 						<header className={styles.attachmentHeader}>
 							<Paperclip size={15} aria-hidden="true" />
 							<span>{preview.name}</span>
+							{registry && escenario && selected ? (
+								<button
+									type="button"
+									onClick={() => {
+										void registry.openAnnotation(
+											[
+												mailAttachmentRef(
+													escenario,
+													selected.id,
+													preview.reference,
+													preview.name,
+												),
+											],
+											`Anotación · ${preview.name}`,
+										)
+									}}
+									disabled={!registry.canWrite}
+									style={{
+										padding: '4px 8px',
+										border: '1px solid #555',
+										borderRadius: 6,
+										background: 'transparent',
+										cursor: 'pointer',
+									}}
+								>
+									Anotar adjunto
+								</button>
+							) : null}
 							<button
 								ref={closePreviewRef}
 								type="button"

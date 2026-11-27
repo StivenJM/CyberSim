@@ -12,6 +12,8 @@ import {
 	ScreenTransitionProvider,
 	SelectedLevelProvider,
 } from './common/contexts'
+import { ActivityRegistryProvider } from './features/activity-registry/ActivityRegistryProvider.tsx'
+import { ActivityRegistryHost } from './features/activity-registry/components/ActivityRegistryHost.tsx'
 import DocenteLayout from './features/admin-docente-y-estudiante/components/DocenteLayout.tsx'
 import EstudianteLayout from './features/admin-docente-y-estudiante/components/EstudianteLayout.tsx'
 import ProtectedRoute from './features/admin-docente-y-estudiante/components/ProtectedRoute.tsx'
@@ -57,25 +59,28 @@ function GameProvidersLayout() {
 	return (
 		<ProtectedRoute>
 			<EscenarioProvider>
-				<ModalProvider>
-					<ChatProvider>
-						<FasesProvider>
-							<ECSSceneProvider>
-								<ScreenTransitionProvider>
-									<ModelPreloader />
-									<Modal />
-									<Sidebar />
-									<TutorialTour />
-									<div className="content">
-										<Outlet />
-										<TarjetaLogNuevo />
-										<EventLogsPanel />
-									</div>
-								</ScreenTransitionProvider>
-							</ECSSceneProvider>
-						</FasesProvider>
-					</ChatProvider>
-				</ModalProvider>
+				<ActivityRegistryProvider>
+					<ModalProvider>
+						<ChatProvider>
+							<FasesProvider>
+								<ECSSceneProvider>
+									<ScreenTransitionProvider>
+										<ModelPreloader />
+										<Modal />
+										<Sidebar />
+										<TutorialTour />
+										<div className="content">
+											<Outlet />
+											<TarjetaLogNuevo />
+											<EventLogsPanel />
+											<ActivityRegistryHost />
+										</div>
+									</ScreenTransitionProvider>
+								</ECSSceneProvider>
+							</FasesProvider>
+						</ChatProvider>
+					</ModalProvider>
+				</ActivityRegistryProvider>
 			</EscenarioProvider>
 		</ProtectedRoute>
 	)

@@ -79,7 +79,8 @@ autorizada al docente, sin confundir el registro con una captura del pensamiento
 - `pnpm --filter @cybersim/backend run typecheck` ✅
 - `pnpm --filter @cybersim/frontend run typecheck` ✅
 - `pnpm lint` ✅ (646 files)
-- `pnpm test` ✅ (contract 26, ledger 30, exercises 89, backend 76 + 6 skipped, frontend 113)
+- `pnpm test` ✅ (contract 26, ledger 30, exercises 89, backend 78 + 6
+  skipped, frontend 113)
 - `pnpm --filter @cybersim/frontend run build` ✅
 - Migración no aplicada a una base real en este worktree; validada con
   `prisma validate` y `prisma generate` ✅.

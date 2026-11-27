@@ -6,6 +6,7 @@ import { ActivityRegistryService } from './activity-registry/application/Activit
 import { createActivityRouter } from './activity-registry/infrastructure/ActivityController.js'
 import { PrismaRegistryRepository } from './activity-registry/infrastructure/PrismaRegistryRepository.js'
 import { createAttemptRouter } from './attempt/infrastructure/AttemptController.js'
+import { createCaseEvidenceRouter } from './attempt/infrastructure/CaseEvidenceController.js'
 import { PrismaAttemptStore } from './attempt/infrastructure/PrismaAttemptStore.js'
 import authRouter from './auth/infrastructure/controllers/AuthController.js'
 import progresoRouter from './auth/infrastructure/controllers/ProgresoController.js'
@@ -24,7 +25,14 @@ import {
 } from './integrations/routes.js'
 
 const app = express()
+const attemptService = new AttemptService(new PrismaAttemptStore())
 app.use(cors({ origin: process.env.FRONTEND_URL || 'http://localhost:5173' }))
+app.use(
+	'/attempts/:attemptId/case-evidence',
+	express.json({ limit: '2mb' }),
+	authMiddleware,
+	createCaseEvidenceRouter(attemptService),
+)
 app.use(
 	'/registro',
 	express.json({ limit: '700kb' }),
@@ -57,7 +65,7 @@ app.use(
 	'/attempts',
 	authMiddleware,
 	createAttemptRouter({
-		service: new AttemptService(new PrismaAttemptStore()),
+		service: attemptService,
 		actorId: (request) => request.user?.id_usuario_auth ?? null,
 	}),
 )

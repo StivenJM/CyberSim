@@ -4,6 +4,7 @@ import type {
 	AppliedOperation,
 	AttemptRecord,
 	AttemptTest,
+	CaseCheckpoint,
 	EvidenceOutcome,
 	IncidentKind,
 	RubricDimension,
@@ -32,6 +33,20 @@ export interface SaveDiagnosisCommand extends CommandBase {
 export interface SaveRevisionCommand extends CommandBase {
 	readonly kind: 'save-revision'
 	readonly diffHash: string
+}
+
+export interface SaveCaseEvidenceCommand extends CommandBase {
+	readonly kind: 'save-case-evidence'
+	readonly checkpoint: CaseCheckpoint
+	readonly expectedCaseRevision: number
+	readonly requestHash: string
+	readonly snapshot: Readonly<Record<string, unknown>>
+	/** Created by the trusted verifier, never accepted from the client body. */
+	readonly teacherBattery?: {
+		readonly batteryId: string
+		readonly tests: readonly AttemptTest[]
+	}
+	readonly studentTests?: readonly AttemptTest[]
 }
 
 export interface RunTestCommand extends CommandBase {
@@ -94,6 +109,7 @@ export interface ResetCommand extends CommandBase {
 
 export type LedgerCommand =
 	| SaveDiagnosisCommand
+	| SaveCaseEvidenceCommand
 	| SaveRevisionCommand
 	| RunTestCommand
 	| RevealAidCommand

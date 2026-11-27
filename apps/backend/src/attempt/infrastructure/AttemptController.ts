@@ -76,6 +76,8 @@ function parseCommand(body: unknown): LedgerCommand {
 		throw badRequest('INVALID_COMMAND')
 	}
 	const value = body as Record<string, unknown>
+	if (value.kind === 'save-case-evidence')
+		throw badRequest('CASE_EVIDENCE_ENDPOINT_REQUIRED')
 	if (typeof value.operationId !== 'string' || !value.operationId.trim()) {
 		throw badRequest('INVALID_COMMAND')
 	}

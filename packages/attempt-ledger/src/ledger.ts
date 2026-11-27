@@ -8,7 +8,7 @@ import {
 	getInvestigatedCase,
 	validateAttemptRecord,
 } from '@cybersim/scenario-contract'
-
+import { planCaseEvidence } from './caseEvidence.js'
 import type { LedgerCommand, LedgerOutcome } from './commands.js'
 
 const aidLevelSet = new Set<string>(AID_LEVELS)
@@ -84,7 +84,22 @@ export function applyCommand(
 	command: LedgerCommand,
 	now: string,
 ): LedgerOutcome {
+	if (
+		record.caseEvidence &&
+		['save-diagnosis', 'deliver', 'record-explanation', 'reset'].includes(
+			command.kind,
+		)
+	) {
+		return reject('invalid-state', [
+			'Este intento conserva productos completos; usa el flujo de entregas del caso.',
+		])
+	}
 	switch (command.kind) {
+		case 'save-case-evidence': {
+			const plan = planCaseEvidence(record, command, now)
+			if (!plan.ok) return reject(plan.code, plan.errors)
+			return commit(record, command, now, plan.patch, plan.revisionAfter)
+		}
 		case 'save-diagnosis': {
 			if (!isMutable(record) || record.status === 'practice') {
 				return reject('invalid-state', [

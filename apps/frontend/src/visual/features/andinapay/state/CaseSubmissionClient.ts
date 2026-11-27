@@ -1,0 +1,196 @@
+import type { AndinaPayCaseSnapshot } from '@cybersim/exercises'
+import type {
+	AttemptRecord,
+	CaseCheckpoint,
+	CaseEvidence,
+} from '@cybersim/scenario-contract'
+import { API_BASE_URL } from '../../../../shared/config/apiConfig'
+
+export interface PendingCaseSubmission {
+	readonly operationId: string
+	readonly checkpoint: CaseCheckpoint
+	readonly expectedCaseRevision: number
+	readonly snapshot: AndinaPayCaseSnapshot
+}
+
+export class CaseSubmissionError extends Error {
+	constructor(
+		readonly status: number,
+		readonly code: string,
+		message: string,
+	) {
+		super(message)
+	}
+}
+
+const versions = {
+	task: 'cybersim-2.0-andinapay',
+	form: 'A',
+	fixtures: 'andinapay-fixtures-1',
+	engine: 'ecs-1',
+	verifier: 'andinapay-verifier-1',
+	rubric: 'andinapay-rubric-1',
+	aids: 'A0-A3',
+} as const
+
+/** A client per activity attempt; recovery always resolves ownership on the server. */
+export class CaseSubmissionClient {
+	private ledgerId: string | null = null
+	private savedFinalReceipt: { id: string; contentHash: string } | null = null
+	constructor(
+		private readonly options: {
+			readonly activityAttemptId: string
+			readonly modality: 'evaluation' | 'practice'
+			readonly storage: Pick<Storage, 'getItem' | 'setItem'>
+			readonly token: () => string | null
+			readonly request?: typeof fetch
+			readonly uuid?: () => string
+		},
+	) {}
+	get attemptId() {
+		return this.ledgerId
+	}
+	get finalReceipt() {
+		return this.savedFinalReceipt
+	}
+	private async api(
+		path: string,
+		body?: unknown,
+	): Promise<Record<string, unknown>> {
+		const token = this.options.token()
+		if (!token)
+			throw new CaseSubmissionError(
+				401,
+				'AUTH_REQUIRED',
+				'Inicia sesión para guardar tus entregables.',
+			)
+		let response: Response
+		try {
+			response = await (this.options.request ?? fetch)(
+				`${API_BASE_URL}${path}`,
+				{
+					method: body === undefined ? 'GET' : 'POST',
+					headers: {
+						authorization: `Bearer ${token}`,
+						'content-type': 'application/json',
+					},
+					body: body === undefined ? undefined : JSON.stringify(body),
+					signal: AbortSignal.timeout(15_000),
+				},
+			)
+		} catch {
+			throw new CaseSubmissionError(
+				0,
+				'OFFLINE',
+				'No se confirmó la recepción. Conservamos esta solicitud para reintentar.',
+			)
+		}
+		let payload: Record<string, unknown> = {}
+		try {
+			payload = (await response.json()) as Record<string, unknown>
+		} catch {
+			/* Rejected responses may have no JSON body. */
+		}
+		if (!response.ok) {
+			const error = payload.error as
+				| { code?: string; message?: string }
+				| undefined
+			throw new CaseSubmissionError(
+				response.status,
+				String(payload.code ?? error?.code ?? `HTTP_${response.status}`),
+				(Array.isArray(payload.errors)
+					? payload.errors.join(' ')
+					: error?.message) ||
+					`No se confirmó el guardado (HTTP ${response.status}).`,
+			)
+		}
+		return payload
+	}
+	async load(): Promise<CaseEvidence | null> {
+		const activity = (
+			await this.api(`/registro/${this.options.activityAttemptId}`)
+		).attempt as {
+			ledgerAttemptId: string | null
+			caseId: string | null
+			status?: string
+		}
+		if (activity.caseId !== 'cwe-321-andinapay')
+			throw new CaseSubmissionError(
+				409,
+				'CASE_MISMATCH',
+				'El registro activo pertenece a otro caso.',
+			)
+		const key = `cybersim:andinapay:activity:${this.options.activityAttemptId}:ledger`
+		let id = activity.ledgerAttemptId ?? this.options.storage.getItem(key)
+		if (!id) {
+			id = (this.options.uuid ?? (() => crypto.randomUUID()))()
+			this.options.storage.setItem(key, id)
+		}
+		let result: Record<string, unknown>
+		if (activity.ledgerAttemptId) result = await this.api(`/attempts/${id}`)
+		else {
+			result = await this.api('/attempts', {
+				caseId: 'cwe-321-andinapay',
+				versions,
+				practice: this.options.modality === 'practice',
+				requestedAttemptId: id,
+			})
+			await this.api(
+				`/registro/${this.options.activityAttemptId}/link-ledger`,
+				{ ledgerAttemptId: id },
+			)
+		}
+		const record = result.record as AttemptRecord | undefined
+		if (
+			!record ||
+			record.attemptId !== id ||
+			record.caseId !== 'cwe-321-andinapay'
+		)
+			throw new CaseSubmissionError(
+				502,
+				'INVALID_RECEIPT',
+				'La respuesta no identifica el expediente solicitado.',
+			)
+		this.ledgerId = id
+		if (activity.status === 'delivered') {
+			const response = await this.api(
+				`/registro/${this.options.activityAttemptId}/delivery`,
+			)
+			const delivery = response.delivery as {
+				id?: string
+				contentHash?: string
+			} | null
+			if (
+				delivery &&
+				typeof delivery.id === 'string' &&
+				typeof delivery.contentHash === 'string'
+			)
+				this.savedFinalReceipt = {
+					id: delivery.id,
+					contentHash: delivery.contentHash,
+				}
+		}
+		return record.caseEvidence ?? null
+	}
+	async submit(pending: PendingCaseSubmission): Promise<CaseEvidence> {
+		if (!this.ledgerId) await this.load()
+		const result = await this.api(
+			`/attempts/${this.ledgerId}/case-evidence`,
+			pending,
+		)
+		const record = result.record as AttemptRecord | undefined
+		const evidence = record?.caseEvidence
+		if (
+			!evidence?.receipts.some(
+				(receipt) => receipt.operationId === pending.operationId,
+			) ||
+			record?.attemptId !== this.ledgerId
+		)
+			throw new CaseSubmissionError(
+				502,
+				'INVALID_RECEIPT',
+				'Falta el recibo de este producto. Se conserva la solicitud para reintentar.',
+			)
+		return evidence
+	}
+}

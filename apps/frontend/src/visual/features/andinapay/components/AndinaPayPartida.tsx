@@ -5,7 +5,7 @@ import {
 } from '@cybersim/exercises'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { useAndinaPayAttempt } from '../hooks/useAndinaPayAttempt'
+import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { useAndinaPayCase } from '../hooks/useAndinaPayCase'
 import {
 	ANDINAPAY_PHASES,
@@ -52,6 +52,7 @@ function TextField({
 				onChange={(event) => onChange(event.target.value)}
 				disabled={disabled}
 				rows={4}
+				maxLength={5000}
 				aria-describedby={hint ? `${id}-hint` : undefined}
 			/>
 		</div>
@@ -63,7 +64,7 @@ export default function AndinaPayPartida() {
 	const { state, work, store, storageError } = snapshot
 	const current = phaseIndex(snapshot)
 	const [selected, setSelected] = useState(current)
-	const [busy, setBusy] = useState(false)
+	const [operationBusy, setBusy] = useState(false)
 	const [message, setMessage] = useState('')
 	const [error, setError] = useState('')
 	const [confirmDelivery, setConfirmDelivery] = useState(false)
@@ -78,7 +79,17 @@ export default function AndinaPayPartida() {
 	const [exception, setException] = useState<
 		'silent-bypass' | 'review-required'
 	>(state.prevention.exceptionPolicy)
-	const attempt = useAndinaPayAttempt()
+	const registry = useOptionalActivityRegistry()
+	const waitingConfirmation = Boolean(
+		snapshot.persistence?.pendingCheckpoint &&
+			snapshot.persistence.pendingCheckpoint !== 'draft',
+	)
+	const busy =
+		operationBusy ||
+		waitingConfirmation ||
+		(registry?.readOnly ?? false) ||
+		snapshot.persistence?.status === 'initializing' ||
+		snapshot.persistence?.activityAttemptId !== registry?.attemptId
 	useEffect(() => {
 		setSelected(current)
 	}, [current])
@@ -112,7 +123,7 @@ export default function AndinaPayPartida() {
 			const copy = store.getSnapshot()
 			const content = JSON.stringify({
 				version: 'andinapay-partida-1',
-				attemptId: attempt.attemptId,
+				attemptId: snapshot.persistence?.attemptId ?? null,
 				...copy,
 			})
 			const hash = await sha256Hex(content)
@@ -135,7 +146,11 @@ export default function AndinaPayPartida() {
 		}, 'Expediente exportado con su versión y huella SHA-256.')
 	const requirements = phaseRequirements(snapshot)
 	const doneCount = requirements[selected].filter(([, done]) => done).length
-	const complete = state.reportSubmitted
+	const complete =
+		state.reportSubmitted &&
+		snapshot.persistence?.status !== 'initializing' &&
+		snapshot.persistence?.activityAttemptId === registry?.attemptId &&
+		Boolean(snapshot.persistence?.finalReceipt)
 	return (
 		<main className={styles.page} aria-label="Partida de AndinaPay">
 			<header className={styles.intro}>
@@ -179,10 +194,66 @@ export default function AndinaPayPartida() {
 							: `En curso: fase ${current + 1} de ${ANDINAPAY_PHASES.length} · ${ANDINAPAY_PHASES[current].name}`}
 					</p>
 				</div>
-				<button type="button" onClick={exportCase} disabled={busy}>
+				<button type="button" onClick={exportCase} disabled={operationBusy}>
 					Exportar expediente
 				</button>
 			</div>
+			<section
+				className={styles.notice}
+				aria-label="Estado de los entregables"
+				aria-live="polite"
+			>
+				<strong>
+					{snapshot.persistence?.status === 'synchronized'
+						? 'Copia confirmada en el servidor'
+						: snapshot.persistence?.status === 'sending'
+							? 'Esperando confirmación del servidor'
+							: snapshot.persistence?.status === 'conflict'
+								? 'Hay otra versión del expediente'
+								: 'Expediente pendiente de sincronizar'}
+				</strong>
+				<p>
+					{snapshot.persistence?.message ??
+						'Conecta el registro del caso para confirmar los productos. Los borradores se conservan en este navegador.'}
+				</p>
+				{waitingConfirmation && (
+					<p>
+						Se conserva la versión exacta que intentaste presentar. Reintenta
+						para comprobar si fue recibida antes de editarla.
+					</p>
+				)}
+				<button
+					type="button"
+					disabled={operationBusy}
+					onClick={() =>
+						perform(
+							() => store.synchronize(),
+							'Sincronización comprobada. Los productos con recibo están guardados en el servidor.',
+						)
+					}
+				>
+					Reintentar sincronización
+				</button>
+				{snapshot.persistence?.status === 'conflict' && (
+					<button
+						type="button"
+						disabled={operationBusy}
+						onClick={() =>
+							perform(
+								() => store.restoreServerCopy(),
+								'Se conservó una copia local de respaldo y se recuperó el expediente del servidor.',
+							)
+						}
+					>
+						Conservar respaldo local y cargar versión del servidor
+					</button>
+				)}
+				{registry?.status === 'other-session' && (
+					<button type="button" onClick={() => void registry.continueHere()}>
+						Continuar este registro aquí
+					</button>
+				)}
+			</section>
 			<nav aria-label="Fases de AndinaPay" className={styles.phases}>
 				{ANDINAPAY_PHASES.map((entry, index) => (
 					<button
@@ -316,14 +387,10 @@ export default function AndinaPayPartida() {
 										}
 										onClick={() =>
 											perform(async () => {
-												const next = await store.run({
+												await store.run({
 													kind: 'submit_diagnosis',
 													text: work.diagnosisDraft,
 												})
-												await attempt.saveDiagnosis(
-													next.sealedDiagnosis ?? '',
-													next.evidence,
-												)
 											}, 'Diagnóstico sellado. La explicación queda pendiente de valoración docente.')
 										}
 									>
@@ -712,13 +779,9 @@ export default function AndinaPayPartida() {
 										}
 										onClick={() =>
 											perform(async () => {
-												const next = await store.run({
+												await store.run({
 													kind: 'submit_artifact',
 												})
-												await attempt.deliver(
-													next,
-													work.review as NonNullable<typeof work.review>,
-												)
 											}, 'Entrega técnica congelada. Puedes completar el informe final.')
 										}
 									>
@@ -756,14 +819,37 @@ export default function AndinaPayPartida() {
 												kind: 'submit_report',
 												text: work.reportDraft,
 											})
-											await attempt.recordExplanation(work.reportDraft)
 										}, 'Informe conservado junto a la entrega técnica. Revisión docente pendiente.')
 									}
 								>
 									Entregar informe final
 								</button>
 							)}
-							{state.reportSubmitted && (
+							{state.reportSubmitted && !complete && (
+								<div className={styles.actions}>
+									<p>
+										El informe está guardado. Falta confirmar el cierre
+										completo, incluidas las notas de la bitácora.
+									</p>
+									<button
+										type="button"
+										disabled={operationBusy}
+										onClick={() =>
+											perform(async () => {
+												const receipt = await registry?.confirmDelivery()
+												if (!receipt)
+													throw new Error(
+														'El informe se conserva, pero no se confirmó el cierre. Revisa conexión y borradores pendientes en la bitácora y reintenta.',
+													)
+												store.confirmFinalReceipt(receipt)
+											}, 'Entrega completa confirmada por el servidor.')
+										}
+									>
+										Confirmar cierre y obtener recibo
+									</button>
+								</div>
+							)}
+							{complete && (
 								<p className={styles.notice}>
 									Productos entregados. La comprobación automática y la
 									valoración docente se informan por separado; este registro no
@@ -784,8 +870,9 @@ export default function AndinaPayPartida() {
 				<aside className={styles.sidebar} aria-label="Expediente del intento">
 					<h2>Tu expediente</h2>
 					<p className={styles.muted}>
-						Guardado en este navegador. Exporta una copia para conservar el
-						expediente completo.
+						Los borradores pendientes se conservan en este navegador. Los
+						productos confirmados tienen una copia recuperable en el servidor.
+						También puedes exportar el expediente completo.
 					</p>
 					<dl>
 						<dt>Fuentes conservadas</dt>
@@ -802,6 +889,12 @@ export default function AndinaPayPartida() {
 								? `${state.checks.filter((check) => check.passed).length} de ${state.checks.length} cumplen la propiedad`
 								: 'Sin ejecutar'}
 						</dd>
+						<dt>Identificador de intento</dt>
+						<dd>
+							{snapshot.persistence?.attemptId ?? 'Pendiente de conexión'}
+						</dd>
+						<dt>Revisión del expediente en el servidor</dt>
+						<dd>{snapshot.persistence?.serverRevision ?? 0}</dd>
 						<dt>Entrega técnica</dt>
 						<dd>{frozen ? 'Congelada' : 'En preparación'}</dd>
 						<dt>Comprobación automática</dt>
@@ -819,6 +912,44 @@ export default function AndinaPayPartida() {
 								: 'Sin entregar'}
 						</dd>
 					</dl>
+					{snapshot.persistence?.receipts.some(
+						(entry) => entry.checkpoint !== 'draft',
+					) && (
+						<details>
+							<summary>Recibos de los productos</summary>
+							<ul>
+								{snapshot.persistence.receipts
+									.filter((entry) => entry.checkpoint !== 'draft')
+									.map((receipt) => (
+										<li key={receipt.operationId}>
+											<strong>
+												{receipt.checkpoint === 'diagnosis'
+													? 'Diagnóstico inicial'
+													: receipt.checkpoint === 'technical'
+														? 'Entrega técnica'
+														: 'Informe final'}
+											</strong>{' '}
+											· Revisión {receipt.revision}
+											<br />
+											<time dateTime={receipt.storedAt}>
+												{new Date(receipt.storedAt).toLocaleString('es-EC', {
+													timeZone: 'America/Guayaquil',
+												})}
+											</time>
+											<br />
+											<small style={{ overflowWrap: 'anywhere' }}>
+												{receipt.contentHash}
+											</small>
+										</li>
+									))}
+							</ul>
+						</details>
+					)}
+					{snapshot.persistence?.finalReceipt && (
+						<p className={styles.notice}>
+							Recibo final: {snapshot.persistence.finalReceipt.id}
+						</p>
+					)}
 					{state.evidence.length > 0 && (
 						<details>
 							<summary>Ver referencias conservadas</summary>
@@ -862,7 +993,9 @@ export default function AndinaPayPartida() {
 							</ul>
 						</details>
 					)}
-					{attempt.error && (
+					{(snapshot.persistence?.status === 'error'
+						? snapshot.persistence.message
+						: null) && (
 						<p role="status" className={styles.notice}>
 							El registro remoto no confirmó todas las operaciones. Se conserva
 							la copia de este navegador; exporta el expediente.

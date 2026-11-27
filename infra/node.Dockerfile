@@ -48,6 +48,7 @@ RUN --mount=type=cache,id=cybersim-pnpm,target=/pnpm/store pnpm --filter "@cyber
 FROM backend-dependencies AS backend-source
 COPY packages/scenario-contract packages/scenario-contract
 COPY packages/attempt-ledger packages/attempt-ledger
+COPY packages/exercises packages/exercises
 COPY apps/backend apps/backend
 RUN pnpm --filter @cybersim/backend run db:generate
 # Runtime evidence hashes these inputs; no frontend source or export is needed.
@@ -63,6 +64,7 @@ CMD ["pnpm","--filter","@cybersim/backend","run","dev"]
 FROM backend-dependencies AS backend-build
 COPY packages/scenario-contract packages/scenario-contract
 COPY packages/attempt-ledger packages/attempt-ledger
+COPY packages/exercises packages/exercises
 COPY apps/backend apps/backend
 RUN pnpm --filter @cybersim/backend run build
 RUN pnpm --filter @cybersim/backend --prod deploy /deploy

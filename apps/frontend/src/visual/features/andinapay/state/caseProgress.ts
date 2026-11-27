@@ -1,12 +1,26 @@
 import {
+	type AndinaPayCaseSnapshot,
+	type AndinaPayCaseWork,
 	type AndinaPayCommand,
-	type AndinaPayState,
+	type AndinaPayTechnicalDelivery,
+	type AndinaPayTestObservation,
 	applyAndinaPay,
 	createAndinaPayState,
-	type ExerciseReport,
+	emptyAndinaPayWork,
 	sha256Hex,
 	verifyAndinaPay,
 } from '@cybersim/exercises'
+import {
+	type CaseCheckpoint,
+	type CaseEvidence,
+	type CaseEvidenceReceipt,
+	computeAttemptContentHash,
+} from '@cybersim/scenario-contract'
+import {
+	type CaseSubmissionClient,
+	CaseSubmissionError,
+	type PendingCaseSubmission,
+} from './CaseSubmissionClient'
 
 export const ANDINAPAY_PHASES = [
 	{
@@ -43,65 +57,35 @@ export const ANDINAPAY_PHASES = [
 	},
 ] as const
 
-export interface TestObservation {
-	readonly checkId: string
-	readonly expected: string
-	readonly passed: boolean
-	readonly revision: number
-	readonly at: string
-}
+export type TestObservation = AndinaPayTestObservation
+export type TechnicalDelivery = AndinaPayTechnicalDelivery
+export type CaseWork = AndinaPayCaseWork
 
-export interface TechnicalDelivery {
-	readonly revision: number
-	readonly state: AndinaPayState
-	readonly decision: string
-	readonly expected: Readonly<Record<string, string>>
-	readonly interpretation: string
-	readonly review: ExerciseReport | null
-	readonly tests: readonly TestObservation[]
+export interface CasePersistence {
+	readonly activityAttemptId: string | null
+	readonly attemptId: string | null
+	readonly serverRevision: number
+	readonly contentHash: string | null
+	readonly status:
+		| 'initializing'
+		| 'synchronized'
+		| 'pending'
+		| 'sending'
+		| 'offline'
+		| 'conflict'
+		| 'error'
+	readonly message: string | null
+	readonly receipts: readonly CaseEvidenceReceipt[]
+	readonly pendingCheckpoint: CaseCheckpoint | null
+	readonly finalReceipt: {
+		readonly id: string
+		readonly contentHash: string
+	} | null
 }
-
-export interface CaseWork {
-	readonly briefingAcknowledged: boolean
-	readonly diagnosisDraft: string
-	readonly diagnosisEvidence: readonly string[]
-	readonly decision: string
-	readonly expected: Readonly<Record<string, string>>
-	readonly interpretation: string
-	readonly reportDraft: string
-	readonly interventionReady: boolean
-	readonly review: ExerciseReport | null
-	readonly submittedAt: string | null
-	readonly reportAt: string | null
-	readonly testHistory: readonly TestObservation[]
-	readonly delivery: TechnicalDelivery | null
-	readonly deliveryHash: string | null
+export interface CaseSnapshot extends AndinaPayCaseSnapshot {
+	readonly persistence?: CasePersistence
 }
-
-export interface CaseSnapshot {
-	readonly state: AndinaPayState
-	readonly work: CaseWork
-	readonly noticeRead: boolean
-	readonly revision: number
-	readonly storageError: string | null
-}
-
-const emptyWork = (): CaseWork => ({
-	briefingAcknowledged: false,
-	diagnosisDraft: '',
-	diagnosisEvidence: [],
-	decision: '',
-	expected: {},
-	interpretation: '',
-	reportDraft: '',
-	interventionReady: false,
-	review: null,
-	submittedAt: null,
-	reportAt: null,
-	testHistory: [],
-	delivery: null,
-	deliveryHash: null,
-})
+const emptyWork = emptyAndinaPayWork
 
 export function andinaPayStorageKey(): string {
 	let student = 'anon'
@@ -131,6 +115,7 @@ export function phaseRequirements({
 	state,
 	work,
 	noticeRead,
+	persistence,
 }: CaseSnapshot): readonly (readonly [string, boolean])[][] {
 	return [
 		[
@@ -156,7 +141,17 @@ export function phaseRequirements({
 			['Versión actual revisada automáticamente', Boolean(work.review)],
 			['Entrega técnica congelada', state.artifactSubmitted],
 		],
-		[['Informe final entregado', state.reportSubmitted]],
+		[
+			['Informe final recibido', state.reportSubmitted],
+			...(persistence
+				? [
+						[
+							'Recibo de cierre confirmado',
+							Boolean(persistence.finalReceipt),
+						] as [string, boolean],
+					]
+				: []),
+		],
 	]
 }
 
@@ -164,11 +159,40 @@ export function phaseRequirements({
 export function createCaseStore(
 	key: string,
 	storage: Pick<Storage, 'getItem' | 'setItem'>,
+	options: { readonly requireServerConfirmation?: boolean } = {},
 ) {
 	const noticeKey = key.replace(/:case$/, ':notice')
 	let snapshot: CaseSnapshot
 	const listeners = new Set<() => void>()
 	let queue: Promise<unknown> = Promise.resolve()
+	let client: CaseSubmissionClient | null = null
+	let writable = true
+	let activityIdForClient = ''
+	let pending: PendingCaseSubmission | null = null
+	const initialPersistence = (): CasePersistence => ({
+		activityAttemptId: null,
+		attemptId: null,
+		serverRevision: 0,
+		contentHash: null,
+		status: 'initializing',
+		message: null,
+		receipts: [],
+		pendingCheckpoint: null,
+		finalReceipt: null,
+	})
+	const payload = (source: CaseSnapshot): AndinaPayCaseSnapshot => ({
+		state: source.state,
+		work: { ...source.work, delivery: null, deliveryHash: null },
+		noticeRead: source.noticeRead,
+		revision: source.revision,
+		storageError: null,
+	})
+	const fingerprint = (source: AndinaPayCaseSnapshot) =>
+		computeAttemptContentHash({
+			state: source.state,
+			work: { ...source.work, delivery: null, deliveryHash: null },
+			noticeRead: source.noticeRead,
+		})
 	const read = (): CaseSnapshot => {
 		const initial = {
 			state: createAndinaPayState(),
@@ -176,6 +200,9 @@ export function createCaseStore(
 			noticeRead: false,
 			revision: 0,
 			storageError: null,
+			...(options.requireServerConfirmation
+				? { persistence: initialPersistence() }
+				: {}),
 		}
 		try {
 			const raw = storage.getItem(key)
@@ -191,6 +218,16 @@ export function createCaseStore(
 					state: { ...initial.state, ...saved.state },
 					work: { ...emptyWork(), ...saved.work },
 					revision: saved.revision ?? 0,
+					artifacts: saved.artifacts ?? [],
+					...(options.requireServerConfirmation
+						? {
+								persistence: {
+									...initialPersistence(),
+									...saved.persistence,
+									status: 'initializing' as const,
+								},
+							}
+						: {}),
 					noticeRead: storage.getItem(noticeKey) === '1',
 				}
 			}
@@ -207,10 +244,18 @@ export function createCaseStore(
 	const emit = () => {
 		for (const listener of listeners) listener()
 	}
-	const save = (next: CaseSnapshot) => {
-		snapshot = { ...next, revision: snapshot.revision + 1, storageError: null }
+	const save = (next: CaseSnapshot, metadataOnly = false) => {
+		snapshot = {
+			...next,
+			revision: metadataOnly ? next.revision : snapshot.revision + 1,
+			storageError: null,
+			...(next.persistence && !metadataOnly
+				? { persistence: { ...next.persistence, status: 'pending' as const } }
+				: {}),
+		}
 		try {
-			storage.setItem(key, JSON.stringify(snapshot))
+			if (!options.requireServerConfirmation || writable)
+				storage.setItem(key, JSON.stringify(snapshot))
 		} catch {
 			snapshot = {
 				...snapshot,
@@ -225,8 +270,280 @@ export function createCaseStore(
 		queue = next.catch(() => undefined)
 		return next
 	}
+	const sync = (patch: Partial<CasePersistence>) =>
+		save(
+			{
+				...snapshot,
+				persistence: {
+					...(snapshot.persistence ?? initialPersistence()),
+					...patch,
+				},
+			},
+			true,
+		)
+	const pendingKey = () => `${key}:pending:${client?.attemptId ?? 'unbound'}`
+	const fail = (cause: unknown) => {
+		const status = cause instanceof CaseSubmissionError ? cause.status : null
+		sync({
+			status: status === 409 ? 'conflict' : status === 0 ? 'offline' : 'error',
+			message:
+				cause instanceof Error
+					? cause.message
+					: 'No se confirmó la recepción del expediente.',
+		})
+	}
+	const adopt = (evidence: CaseEvidence, preserveNewDraft = false) => {
+		const body = evidence.snapshot as unknown as AndinaPayCaseSnapshot
+		const base = preserveNewDraft ? snapshot : { ...snapshot, ...body }
+		save(
+			{
+				...base,
+				persistence: {
+					...(snapshot.persistence ?? initialPersistence()),
+					attemptId: client?.attemptId ?? null,
+					serverRevision: evidence.revision,
+					contentHash: evidence.contentHash,
+					receipts: evidence.receipts,
+					pendingCheckpoint: null,
+					status: preserveNewDraft ? 'pending' : 'synchronized',
+					message: preserveNewDraft
+						? 'Hay cambios más recientes pendientes de envío.'
+						: 'Expediente confirmado en el servidor.',
+				},
+			},
+			true,
+		)
+		if (!preserveNewDraft && body.noticeRead) storage.setItem(noticeKey, '1')
+	}
+	const sendPending = async () => {
+		if (!client || !pending)
+			throw new Error('El expediente aún no se ha conectado con el servidor.')
+		if (!writable)
+			throw new CaseSubmissionError(
+				409,
+				'READ_ONLY',
+				'Este registro está abierto en modo lectura. Continúa aquí desde la bitácora para editarlo.',
+			)
+		const sent = pending
+		sync({
+			status: 'sending',
+			pendingCheckpoint: sent.checkpoint,
+			message: 'Esperando confirmación de recepción.',
+		})
+		try {
+			const evidence = await client.submit(sent)
+			const newer =
+				sent.checkpoint === 'draft' &&
+				fingerprint(payload(snapshot)) !== fingerprint(sent.snapshot)
+			// A lost response may replay a request after another tab advanced: never
+			// overwrite that newer server revision with a speculative local copy.
+			const isLatest =
+				evidence.receipts.at(-1)?.operationId === sent.operationId
+			storage.setItem(pendingKey(), 'null')
+			pending = null
+			adopt(evidence, newer && isLatest)
+		} catch (cause) {
+			fail(cause)
+			throw cause
+		}
+	}
+	const submit = async (
+		checkpoint: CaseCheckpoint,
+		candidate: CaseSnapshot,
+	) => {
+		if (!client?.attemptId)
+			throw new Error(
+				'Conecta el expediente antes de confirmar un producto. Tus borradores se conservan.',
+			)
+		if (snapshot.persistence?.status === 'conflict')
+			throw new Error(
+				'Resuelve la diferencia con la copia del servidor antes de guardar.',
+			)
+		if (pending) await sendPending()
+		pending = {
+			operationId: crypto.randomUUID(),
+			checkpoint,
+			expectedCaseRevision: snapshot.persistence?.serverRevision ?? 0,
+			snapshot: payload(candidate),
+		}
+		try {
+			storage.setItem(pendingKey(), JSON.stringify(pending))
+		} catch {
+			pending = null
+			throw new Error(
+				'No se pudo conservar la solicitud de entrega. Exporta tu copia local antes de reintentar.',
+			)
+		}
+		await sendPending()
+	}
+	const connect = async (
+		nextClient: CaseSubmissionClient,
+		activityAttemptId: string,
+	) => {
+		client = nextClient
+		activityIdForClient = activityAttemptId
+		sync({
+			status: 'initializing',
+			message: 'Consultando el expediente del servidor.',
+		})
+		try {
+			const remote = await client.load()
+			if (
+				snapshot.persistence?.activityAttemptId &&
+				snapshot.persistence.activityAttemptId !== activityAttemptId
+			) {
+				storage.setItem(
+					`${key}:archive:${snapshot.persistence.activityAttemptId}`,
+					JSON.stringify(snapshot),
+				)
+				save(
+					{
+						state: createAndinaPayState(),
+						work: emptyWork(),
+						noticeRead: false,
+						revision: 0,
+						storageError: null,
+						persistence: initialPersistence(),
+					},
+					true,
+				)
+				storage.setItem(noticeKey, '0')
+			}
+			sync({
+				activityAttemptId,
+				attemptId: client.attemptId,
+				finalReceipt: client.finalReceipt,
+			})
+			pending = JSON.parse(
+				storage.getItem(pendingKey()) ?? 'null',
+			) as PendingCaseSubmission | null
+			if (
+				pending &&
+				remote?.receipts.some(
+					(entry) => entry.operationId === pending?.operationId,
+				)
+			) {
+				await sendPending()
+				return
+			}
+			if (remote) {
+				const same =
+					fingerprint(payload(snapshot)) ===
+					fingerprint(remote.snapshot as unknown as AndinaPayCaseSnapshot)
+				const localIsEmpty =
+					snapshot.revision === 0 &&
+					!snapshot.noticeRead &&
+					!snapshot.state.evidence.length &&
+					!snapshot.work.diagnosisDraft
+				if (
+					!same &&
+					!localIsEmpty &&
+					snapshot.persistence?.serverRevision !== remote.revision &&
+					snapshot.persistence?.contentHash !== remote.contentHash
+				) {
+					sync({
+						status: 'conflict',
+						message:
+							'El servidor contiene otra versión del expediente. Exporta tu copia local antes de cargar la versión guardada.',
+					})
+					return
+				}
+				adopt(remote, !same && !localIsEmpty)
+			} else {
+				// Older local-only deliveries are drafts until the server receives
+				// them. Preserve their original copy and all narrative text.
+				if (
+					snapshot.state.sealedDiagnosis ||
+					snapshot.state.artifactSubmitted ||
+					snapshot.state.reportSubmitted
+				) {
+					storage.setItem(`${key}:legacy-backup`, JSON.stringify(snapshot))
+					save({
+						...snapshot,
+						state: {
+							...snapshot.state,
+							sealedDiagnosis: null,
+							artifactSubmitted: false,
+							reportSubmitted: false,
+						},
+						work: {
+							...snapshot.work,
+							diagnosisDraft:
+								snapshot.state.sealedDiagnosis ?? snapshot.work.diagnosisDraft,
+							diagnosisEvidence: [],
+							submittedAt: null,
+							reportAt: null,
+							delivery: null,
+							deliveryHash: null,
+						},
+					})
+				}
+				sync({
+					serverRevision: 0,
+					contentHash: null,
+					status: 'pending',
+					message:
+						'Los borradores se conservan; los productos requieren confirmación del servidor.',
+				})
+			}
+			if (pending) await sendPending()
+		} catch (cause) {
+			fail(cause)
+		}
+	}
 	return {
 		getSnapshot: () => snapshot,
+		setWritable: (value: boolean) => {
+			writable = value
+		},
+		connect: (value: CaseSubmissionClient, activityAttemptId: string) =>
+			serialize(() => connect(value, activityAttemptId)),
+		synchronize: () =>
+			serialize(async () => {
+				if (!client)
+					throw new Error(
+						'Selecciona un curso o reanuda el registro para conectar los entregables.',
+					)
+				if (
+					!client.attemptId ||
+					snapshot.persistence?.status === 'initializing'
+				)
+					await connect(client, activityIdForClient)
+				if (pending) {
+					await sendPending()
+					return
+				}
+				if (
+					!snapshot.state.reportSubmitted &&
+					snapshot.persistence?.status !== 'synchronized'
+				)
+					await submit('draft', snapshot)
+			}),
+		restoreServerCopy: () =>
+			serialize(async () => {
+				if (!client) throw new Error('No hay conexión con el servidor.')
+				const remote = await client.load()
+				if (!remote)
+					throw new Error('No hay una copia del expediente en el servidor.')
+				storage.setItem(
+					`${key}:conflict-backup:${Date.now()}`,
+					JSON.stringify(snapshot),
+				)
+				storage.setItem(pendingKey(), 'null')
+				pending = null
+				adopt(remote)
+			}),
+		confirmFinalReceipt: (receipt: { id: string; contentHash: string }) => {
+			if (snapshot.persistence?.finalReceipt?.id === receipt.id) return
+			if (
+				!snapshot.state.reportSubmitted ||
+				!snapshot.persistence?.receipts.some(
+					(entry) => entry.checkpoint === 'report',
+				)
+			)
+				throw new Error('El informe aún no tiene confirmación del servidor.')
+			sync({ finalReceipt: receipt })
+		},
 		subscribe: (listener: () => void) => {
 			listeners.add(listener)
 			return () => {
@@ -247,6 +564,7 @@ export function createCaseStore(
 			save({ ...snapshot, noticeRead: true })
 		},
 		updateWork: (work: Partial<CaseWork>) => {
+			if (pending && pending.checkpoint !== 'draft') return
 			if (snapshot.state.reportSubmitted) return
 			if (snapshot.state.artifactSubmitted) {
 				if (work.reportDraft !== undefined)
@@ -260,7 +578,23 @@ export function createCaseStore(
 		},
 		run: (command: AndinaPayCommand) =>
 			serialize(async () => {
+				const retriedCheckpoint = options.requireServerConfirmation
+					? pending?.checkpoint
+					: null
+				if (options.requireServerConfirmation && pending) await sendPending()
 				const { state, work } = snapshot
+				if (
+					(retriedCheckpoint === 'diagnosis' &&
+						command.kind === 'submit_diagnosis' &&
+						state.sealedDiagnosis) ||
+					(retriedCheckpoint === 'technical' &&
+						command.kind === 'submit_artifact' &&
+						state.artifactSubmitted) ||
+					(retriedCheckpoint === 'report' &&
+						command.kind === 'submit_report' &&
+						state.reportSubmitted)
+				)
+					return state
 				if (state.reportSubmitted)
 					throw new Error(
 						'El expediente final está cerrado y no puede sobrescribirse.',
@@ -334,6 +668,15 @@ export function createCaseStore(
 								)?.passed ?? false,
 							revision: snapshot.revision + 1,
 							at: new Date().toISOString(),
+							state: {
+								...state,
+								sealedDiagnosis: null,
+								evidence: [],
+								audit: [],
+								checks: [],
+								artifactSubmitted: false,
+								reportSubmitted: false,
+							},
 						},
 					]
 				}
@@ -354,7 +697,20 @@ export function createCaseStore(
 					nextWork.reportDraft = command.text.trim()
 					nextWork.reportAt = new Date().toISOString()
 				}
-				save({ ...snapshot, state: nextState, work: nextWork })
+				const candidate = { ...snapshot, state: nextState, work: nextWork }
+				const checkpoint: CaseCheckpoint | null =
+					command.kind === 'submit_diagnosis'
+						? 'diagnosis'
+						: command.kind === 'submit_artifact'
+							? 'technical'
+							: command.kind === 'submit_report'
+								? 'report'
+								: null
+				if (options.requireServerConfirmation && checkpoint) {
+					await submit(checkpoint, candidate)
+					return snapshot.state
+				}
+				save(candidate)
 				return nextState
 			}),
 		review: () =>
@@ -377,10 +733,14 @@ export function andinaPayStore() {
 	const key = andinaPayStorageKey()
 	let store = stores.get(key)
 	if (!store) {
-		store = createCaseStore(key, {
-			getItem: (storageKey) => localStorage.getItem(storageKey),
-			setItem: (storageKey, value) => localStorage.setItem(storageKey, value),
-		})
+		store = createCaseStore(
+			key,
+			{
+				getItem: (storageKey) => localStorage.getItem(storageKey),
+				setItem: (storageKey, value) => localStorage.setItem(storageKey, value),
+			},
+			{ requireServerConfirmation: true },
+		)
 		stores.set(key, store)
 	}
 	return store
@@ -403,7 +763,11 @@ if (typeof window !== 'undefined') {
 			event.key === null ||
 			event.key === key ||
 			event.key === andinaPayNoticeKey()
-		)
-			stores.get(key)?.reload()
+		) {
+			const store = stores.get(key)
+			// Connected tabs resolve version changes through the server CAS;
+			// replacing an in-memory draft on a storage event would lose edits.
+			if (!store?.getSnapshot().persistence?.activityAttemptId) store?.reload()
+		}
 	})
 }

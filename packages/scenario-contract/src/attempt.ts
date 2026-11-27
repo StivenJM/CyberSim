@@ -1,3 +1,4 @@
+import { type CaseEvidence, validateCaseEvidence } from './caseEvidence.js'
 import { computeScenarioContentHash } from './index.js'
 import {
 	AID_LEVELS,
@@ -26,6 +27,7 @@ export const ATTEMPT_STATUSES = [
 export const ATTEMPT_OPERATION_KINDS = [
 	'create',
 	'save-diagnosis',
+	'save-case-evidence',
 	'save-revision',
 	'run-test',
 	'reveal-aid',
@@ -156,6 +158,7 @@ export interface AttemptRecord {
 	readonly createdAt: string
 	readonly operations: readonly AppliedOperation[]
 	readonly diagnosis?: SealedDiagnosis
+	readonly caseEvidence?: CaseEvidence
 	readonly revisions: readonly AttemptRevision[]
 	readonly tests: readonly AttemptTest[]
 	readonly aids: readonly AidSegment[]
@@ -210,6 +213,7 @@ const ATTEMPT_FIELDS = new Set([
 	'createdAt',
 	'operations',
 	'diagnosis',
+	'caseEvidence',
 	'revisions',
 	'tests',
 	'aids',
@@ -670,6 +674,8 @@ export function validateAttemptRecord(value: unknown): AttemptValidationResult {
 	if (value.diagnosis !== undefined) {
 		validateDiagnosis(value.diagnosis, errors)
 	}
+	if (value.caseEvidence !== undefined)
+		errors.push(...validateCaseEvidence(value.caseEvidence))
 
 	validateDuplicateNumbers(value.revisions, 'revision', 'revisions', errors)
 	const revisionNumbers = new Set<number>()

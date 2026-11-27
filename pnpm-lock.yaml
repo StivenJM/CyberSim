@@ -178,6 +178,9 @@ importers:
       '@cybersim/attempt-ledger':
         specifier: workspace:*
         version: link:../../packages/attempt-ledger
+      '@cybersim/exercises':
+        specifier: workspace:*
+        version: link:../../packages/exercises
       '@cybersim/scenario-contract':
         specifier: workspace:*
         version: link:../../packages/scenario-contract

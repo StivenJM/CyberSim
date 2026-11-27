@@ -175,6 +175,17 @@ export function createActivityRouter(
 	const { service } = options
 
 	router.use(authMiddleware)
+	router.get(
+		'/:attemptId/delivery',
+		requireEstudiante,
+		async (request, response) => {
+			const delivery = await service.getDeliveryForStudent(
+				studentIdOf(request),
+				param(request, 'attemptId'),
+			)
+			response.json({ status: 'ok', delivery })
+		},
+	)
 
 	router.post('/', requireEstudiante, async (request, response) => {
 		const result = await service.createOrResume(

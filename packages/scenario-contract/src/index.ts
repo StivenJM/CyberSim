@@ -264,4 +264,5 @@ export function verifyScenarioContentHash(value: unknown): boolean {
 
 export * from './activity.js'
 export * from './attempt.js'
+export * from './caseEvidence.js'
 export * from './investigated.js'

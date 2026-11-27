@@ -1,0 +1,82 @@
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useEscenario } from '../../../common/contexts/EscenarioContext'
+import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
+import { CaseSubmissionClient } from '../state/CaseSubmissionClient'
+import { andinaPayStore } from '../state/caseProgress'
+
+function CaseConnection() {
+	const registry = useOptionalActivityRegistry()
+	const store = andinaPayStore()
+	const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot)
+	const activityId = registry?.attemptId
+	const modality = registry?.modality
+	const bound = useRef<string | null>(null)
+	const client = useMemo(() => {
+		if (!activityId || !modality) return null
+		const initialToken = localStorage.getItem('authToken')
+		return new CaseSubmissionClient({
+			activityAttemptId: activityId,
+			modality,
+			storage: localStorage,
+			token: () =>
+				localStorage.getItem('authToken') === initialToken
+					? initialToken
+					: null,
+		})
+	}, [activityId, modality])
+	useEffect(() => {
+		store.setWritable(registry?.canWrite ?? false)
+	}, [store, registry?.canWrite])
+	useEffect(() => {
+		if (!client || !activityId || bound.current === activityId) return
+		bound.current = activityId
+		void store.connect(client, activityId)
+	}, [client, store, activityId])
+	useEffect(() => {
+		if (!client || !registry?.canWrite) return
+		const retry = () => {
+			void store.synchronize().catch(() => undefined)
+		}
+		const interval = window.setInterval(retry, 15_000)
+		window.addEventListener('online', retry)
+		return () => {
+			window.clearInterval(interval)
+			window.removeEventListener('online', retry)
+		}
+	}, [client, registry?.canWrite, store])
+	useEffect(() => {
+		if (
+			!client ||
+			!registry?.canWrite ||
+			snapshot.persistence?.status !== 'pending'
+		)
+			return
+		const timer = window.setTimeout(() => {
+			void store.synchronize().catch(() => undefined)
+		}, 1800)
+		return () => window.clearTimeout(timer)
+	}, [
+		client,
+		registry?.canWrite,
+		store,
+		snapshot.revision,
+		snapshot.persistence?.status,
+	])
+	useEffect(() => {
+		if (
+			registry?.delivery &&
+			snapshot.persistence?.receipts.some(
+				(receipt) => receipt.checkpoint === 'report',
+			)
+		)
+			store.confirmFinalReceipt(registry.delivery)
+	}, [registry?.delivery, snapshot.persistence?.receipts, store])
+	return null
+}
+
+export function AndinaPayPersistence() {
+	const { escenario } = useEscenario()
+	return escenario?.exercise?.caseId === 'cwe-321-andinapay' ? (
+		<CaseConnection />
+	) : null
+}

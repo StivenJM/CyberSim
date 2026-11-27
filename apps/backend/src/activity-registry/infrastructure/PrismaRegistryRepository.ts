@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { validateAttemptRecord } from '@cybersim/scenario-contract'
 import { prisma } from '../../auth/infrastructure/db/prisma.js'
 import type { Prisma } from '../../generated/prisma/index.js'
 import { ServiceError } from '../../integrations/config.js'
@@ -428,13 +429,22 @@ export class PrismaRegistryRepository implements RegistryRepository {
 		})
 		if (!row) return null
 		const record = row.record as Record<string, unknown>
+		if (record.caseEvidence) {
+			const validation = validateAttemptRecord(record)
+			if (!validation.ok)
+				throw new ServiceError(
+					'CASE_EVIDENCE_CORRUPT',
+					500,
+					validation.errors.join('; '),
+				)
+		}
 		return {
 			id: row.id_intento,
 			actorPseudonym: row.actor_pseudonym,
 			caseId: row.case_id,
 			status: row.status,
 			hasSealedDiagnosis: Boolean(record.diagnosis),
-			delivered: row.status === 'delivered',
+			delivered: row.status === 'delivered' || Boolean(record.delivery),
 			record,
 		}
 	}

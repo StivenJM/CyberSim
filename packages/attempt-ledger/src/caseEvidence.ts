@@ -1,0 +1,155 @@
+import {
+	type AttemptRecord,
+	type CaseEvidenceReceipt,
+	computeAttemptContentHash,
+	isCaseObject,
+} from '@cybersim/scenario-contract'
+import type { SaveCaseEvidenceCommand } from './commands.js'
+
+type Plan =
+	| {
+			readonly ok: true
+			readonly patch: Partial<AttemptRecord>
+			readonly revisionAfter: number
+	  }
+	| {
+			readonly ok: false
+			readonly code: 'invalid-state' | 'revision-conflict'
+			readonly errors: readonly string[]
+	  }
+
+export function planCaseEvidence(
+	record: AttemptRecord,
+	command: SaveCaseEvidenceCommand,
+	now: string,
+): Plan {
+	const fail = (
+		detail: string,
+		code: 'invalid-state' | 'revision-conflict' = 'invalid-state',
+	): Plan => ({ ok: false, code, errors: [detail] })
+	const previous = record.caseEvidence
+	const revision = previous?.revision ?? 0
+	if (command.expectedCaseRevision !== revision)
+		return fail(
+			'Existe otra revisión del expediente en el servidor.',
+			'revision-conflict',
+		)
+	if (previous?.checkpoints.some((entry) => entry.checkpoint === 'report'))
+		return fail('El expediente final está cerrado.')
+	const kinds = previous?.checkpoints.map((entry) => entry.checkpoint) ?? []
+	if (
+		command.checkpoint !== 'draft' &&
+		command.checkpoint !== ['diagnosis', 'technical', 'report'][kinds.length]
+	)
+		return fail('El producto no corresponde a la siguiente entrega.')
+	if (record.delivery && !kinds.includes('technical'))
+		return fail('La entrega anterior debe conservarse; no puede reemplazarse.')
+	const snapshot = command.snapshot
+	if (
+		!isCaseObject(snapshot) ||
+		!isCaseObject(snapshot.state) ||
+		!isCaseObject(snapshot.work)
+	)
+		return fail('El expediente completo es obligatorio.')
+	const state = snapshot.state
+	const work = snapshot.work
+	const contentHash = computeAttemptContentHash(snapshot)
+	const receipt: CaseEvidenceReceipt = {
+		operationId: command.operationId,
+		checkpoint: command.checkpoint,
+		revision: revision + 1,
+		contentHash,
+		requestHash: command.requestHash,
+		storedAt: now,
+	}
+	const patch: Partial<AttemptRecord> = {
+		caseEvidence: {
+			schemaVersion: 1,
+			revision: revision + 1,
+			snapshot,
+			contentHash,
+			storedAt: now,
+			receipts: [...(previous?.receipts ?? []), receipt],
+			checkpoints:
+				command.checkpoint === 'draft'
+					? (previous?.checkpoints ?? [])
+					: [...(previous?.checkpoints ?? []), { ...receipt, snapshot }],
+		},
+	}
+	let revisionAfter = record.revisions.at(-1)?.revision ?? 0
+	if (command.checkpoint === 'diagnosis') {
+		if (
+			typeof state.sealedDiagnosis !== 'string' ||
+			!state.sealedDiagnosis.trim() ||
+			!Array.isArray(work.diagnosisEvidence)
+		)
+			return fail('El diagnóstico y sus referencias son obligatorios.')
+		if (record.diagnosis && record.diagnosis.claim !== state.sealedDiagnosis)
+			return fail('El diagnóstico inicial ya está sellado.')
+		Object.assign(patch, {
+			diagnosis: record.diagnosis ?? {
+				frontierId: 'AP-F1',
+				claim: state.sealedDiagnosis,
+				citedArtifactIds: work.diagnosisEvidence,
+				sealedAt: now,
+				sealedBeforeMenu: true,
+			},
+		})
+	}
+	if (command.checkpoint === 'technical') {
+		if (
+			!record.diagnosis ||
+			!command.teacherBattery?.tests.length ||
+			command.teacherBattery.tests.some((test) => test.source !== 'teacher')
+		)
+			return fail(
+				'Se requiere diagnóstico y batería independiente del servidor.',
+			)
+		revisionAfter += 1
+		Object.assign(patch, {
+			status: record.status === 'practice' ? 'practice' : 'delivered',
+			revisions: [
+				...record.revisions,
+				{ revision: revisionAfter, savedAt: now, diffHash: contentHash },
+			],
+			tests: [
+				...record.tests,
+				...(command.studentTests ?? []).map((test) => ({
+					...test,
+					source: 'student',
+					expectedRevision: revisionAfter,
+				})),
+				...command.teacherBattery.tests.map((test) => ({
+					...test,
+					source: 'teacher',
+					expectedRevision: revisionAfter,
+				})),
+			],
+			delivery: {
+				deliveredAt: now,
+				revision: revisionAfter,
+				evidenceHash: contentHash,
+				teacherBatteryId: command.teacherBattery.batteryId,
+			},
+		})
+	}
+	if (command.checkpoint === 'report') {
+		if (
+			!record.delivery ||
+			typeof work.reportDraft !== 'string' ||
+			!work.reportDraft.trim()
+		)
+			return fail('Se requiere entrega técnica e informe final.')
+		Object.assign(patch, {
+			explanations: [
+				...record.explanations,
+				{
+					promptId: 'andinapay-report',
+					recordedAt: now,
+					text: work.reportDraft,
+				},
+			],
+		})
+	}
+	return { ok: true, patch, revisionAfter }
+}

@@ -237,6 +237,14 @@ export class ActivityRegistryService {
 		private readonly clock: () => Date = () => new Date(),
 	) {}
 
+	async getDeliveryForStudent(
+		studentId: number | null,
+		attemptId: string,
+	): Promise<ActivityDelivery | null> {
+		await this.getForStudent(studentId, attemptId)
+		return this.repo.getDelivery(attemptId)
+	}
+
 	async createOrResume(
 		studentIdInput: number | null,
 		input: CreateAttemptInput,
@@ -1265,6 +1273,19 @@ export class ActivityRegistryService {
 			: null
 		if (attempt.ledgerAttemptId && !ledger?.delivered) {
 			throw new ServiceError('LEDGER_NOT_DELIVERED', 409)
+		}
+		const caseProducts = ledger?.record.caseEvidence as
+			| { checkpoints?: readonly { checkpoint?: string }[] }
+			| undefined
+		if (
+			caseProducts &&
+			!caseProducts.checkpoints?.some((entry) => entry.checkpoint === 'report')
+		) {
+			throw new ServiceError(
+				'CASE_REPORT_NOT_SUBMITTED',
+				409,
+				'La entrega técnica está guardada; presenta el informe final en Partida antes de cerrar el registro.',
+			)
 		}
 
 		const notes = await this.repo.listNotes(attemptId, true)

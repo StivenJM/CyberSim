@@ -11,9 +11,7 @@ import {
 	decryptEnvelope,
 	diffRevisionsRows,
 	revisionById,
-	verifyAndinaPay,
 } from '@cybersim/exercises'
-import type { ActivityResourceRef } from '@cybersim/scenario-contract'
 import {
 	createContext,
 	type ReactNode,
@@ -25,19 +23,16 @@ import {
 	useState,
 } from 'react'
 
+import { Link } from 'react-router'
+
 import type { TipoLogGeneral } from '../../../../shared/types/EventosEnums'
 import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import {
 	fileRef,
-	generalRef,
 	repositoryRef,
 	testRunRef,
 } from '../../activity-registry/core/resources'
-import {
-	type AndinaPayAttempt,
-	useAndinaPayAttempt,
-} from '../hooks/useAndinaPayAttempt'
 import { useAndinaPayCase } from '../hooks/useAndinaPayCase'
 import { markAndinaPayNoticeRead } from '../state/caseProgress'
 import styles from '../styles/AndinaPay.module.css'
@@ -76,7 +71,6 @@ interface AndinaPayContextValue {
 	readonly applyCommand: (
 		command: AndinaPayCommand,
 	) => Promise<AndinaPayState | null>
-	readonly attempt: AndinaPayAttempt
 }
 
 const AndinaPayContext = createContext<AndinaPayContextValue | undefined>(
@@ -99,26 +93,14 @@ export function AndinaPayProvider({
 	readonly bridge?: AndinaPayBridge
 }) {
 	const { state, store } = useAndinaPayCase()
-	const attempt = useAndinaPayAttempt()
-	const activity = useOptionalActivityRegistry()
-	const linkedLedgerRef = useRef<string | null>(null)
-
-	useEffect(() => {
-		if (!attempt.attemptId || !activity?.attemptId) return
-		const key = `${activity.attemptId}:${attempt.attemptId}`
-		if (linkedLedgerRef.current === key) return
-		linkedLedgerRef.current = key
-		void activity.linkLedgerAttempt(attempt.attemptId)
-	}, [activity, attempt.attemptId])
 
 	const run = useCallback(
 		async (command: AndinaPayCommand) => {
 			if (state.artifactSubmitted) return null
 			const next = await store.run(command)
-			await attempt.saveRevision(next)
 			return next
 		},
-		[store, state.artifactSubmitted, attempt],
+		[store, state.artifactSubmitted],
 	)
 
 	const recordEvidence = useCallback(
@@ -138,9 +120,8 @@ export function AndinaPayProvider({
 			recordEvidence,
 			stepDone,
 			applyCommand: run,
-			attempt,
 		}),
-		[state, recordEvidence, stepDone, run, attempt],
+		[state, recordEvidence, stepDone, run],
 	)
 
 	return (
@@ -1492,290 +1473,16 @@ function BancoView({
 	)
 }
 
-function evidenceRefs(
-	scenario: Parameters<typeof fileRef>[0],
-	evidence: readonly string[],
-): ActivityResourceRef[] {
-	return evidence.map((entry) => {
-		if (entry.startsWith('AP-H')) return repositoryRef(scenario, entry)
-		const test = /^(R\d+)\/([^/]+)\/v\d+$/.exec(entry)
-		if (test) return testRunRef(scenario, test[1], test[2])
-		return fileRef(scenario, entry, 'AP-H3')
-	})
-}
-
-/**
- * Cierre del caso: diagn�stico sellado, pruebas elegidas por el estudiante,
- * explicaci�n posterior y entrega coordinada con el ledger y el registro.
- */
+/** The desktop closes through the same confirmed workflow as Partida. */
 export function AndinaPayCierreWindow() {
-	const ctx = useAndinaPay()
-	const registry = useOptionalActivityRegistry()
-	const { escenario } = useEscenario()
-	const [diagnosisText, setDiagnosisText] = useState(
-		ctx.state.sealedDiagnosis ?? '',
-	)
-	const [confirming, setConfirming] = useState(false)
-	const [reportText, setReportText] = useState('')
-	const [report, setReport] = useState<Awaited<
-		ReturnType<typeof verifyAndinaPay>
-	> | null>(null)
-	const [message, setMessage] = useState<string | null>(null)
-	const [busy, setBusy] = useState(false)
-	const [delivery, setDelivery] = useState<{
-		pendingDrafts: number
-		syncNote: string
-	} | null>(null)
-	const sealed = ctx.state.sealedDiagnosis !== null
-
-	const runTests = async () => {
-		setBusy(true)
-		setMessage(null)
-		const next = await verifyAndinaPay(ctx.state)
-		setReport(next)
-		if (registry && escenario) {
-			for (const check of next.checks) {
-				await registry.record(
-					'test.executed',
-					[testRunRef(escenario, check.id, 'andinapay')],
-					{
-						testId: check.id,
-						source: 'student',
-						outcome: check.passed ? 'pass' : 'fail',
-						detail: check.evidence,
-					},
-					{ outcome: check.passed ? 'success' : 'failure' },
-				)
-			}
-		}
-		await ctx.attempt.recordTests(next)
-		setMessage('Pruebas ejecutadas y registradas como decisi�n del estudiante.')
-		setBusy(false)
-	}
-
-	const sealDiagnosis = async () => {
-		if (!diagnosisText.trim() || !registry) return
-		setBusy(true)
-		setMessage(null)
-		const next = await ctx.applyCommand({
-			kind: 'submit_diagnosis',
-			text: diagnosisText,
-		})
-		if (!next) {
-			setMessage('No se pudo sellar el diagn�stico.')
-			setBusy(false)
-			return
-		}
-		await ctx.attempt.saveDiagnosis(diagnosisText, next.evidence)
-		const refs = escenario ? evidenceRefs(escenario, next.evidence) : []
-		const saved = await registry.saveDiagnosis('initial', diagnosisText, refs, {
-			evidence: next.evidence,
-		})
-		setMessage(
-			saved
-				? 'Diagn�stico presentado. Su versi�n queda conservada en modo lectura.'
-				: 'Diagn�stico sellado; el registro qued� pendiente en este navegador.',
-		)
-		setConfirming(false)
-		setBusy(false)
-	}
-
-	const submitReport = async () => {
-		if (!reportText.trim() || !registry || !escenario) return
-		setBusy(true)
-		setMessage(null)
-		const currentReport = report ?? (await verifyAndinaPay(ctx.state))
-		setReport(currentReport)
-		const artifact = ctx.state.artifactSubmitted
-			? ctx.state
-			: await ctx.applyCommand({ kind: 'submit_artifact' })
-		if (!artifact) {
-			setMessage('No se pudo preparar la entrega t�cnica.')
-			setBusy(false)
-			return
-		}
-		const reported = await ctx.applyCommand({
-			kind: 'submit_report',
-			text: reportText,
-		})
-		if (!reported) {
-			setMessage('No se pudo registrar el informe.')
-			setBusy(false)
-			return
-		}
-		await ctx.attempt.recordExplanation(reportText)
-		await ctx.attempt.deliver(reported, currentReport)
-		await registry.record('explanation.recorded', [generalRef(escenario)], {
-			explanationId: 'andinapay-report',
-		})
-		const preparation = await registry.prepareDelivery()
-		if (preparation) {
-			setDelivery({
-				pendingDrafts: preparation.pendingDrafts,
-				syncNote: preparation.syncNote,
-			})
-		}
-		setMessage(
-			'Informe y entrega registrados. Revisa los borradores pendientes antes de confirmar.',
-		)
-		setBusy(false)
-	}
-
-	const confirmDelivery = async () => {
-		if (!registry) return
-		setBusy(true)
-		setMessage(null)
-		const confirmed = await registry.confirmDelivery()
-		setMessage(
-			confirmed
-				? `Entrega confirmada. Recibo ${confirmed.id}.`
-				: 'No se pudo confirmar la entrega. Revisa el estado y reintenta.',
-		)
-		setBusy(false)
-	}
-
 	return (
 		<div className={styles.panel}>
-			<p className={styles.panelLead}>
-				Cierra el caso cuando hayas investigado. Primero presentas tu
-				diagn�stico; despu�s ejecutas las pruebas que elijas y explicas tu
-				decisi�n. Cada paso queda registrado.
+			<h3>Entregables del caso</h3>
+			<p>
+				En Partida puedes sellar el diagnóstico, conservar la entrega técnica,
+				redactar el informe y obtener el recibo del servidor.
 			</p>
-
-			<section>
-				<h3>Diagn�stico inicial</h3>
-				<textarea
-					className={styles.codeBlock}
-					style={{ width: '100%', minHeight: 120, color: '#111' }}
-					value={diagnosisText}
-					onChange={(event) => setDiagnosisText(event.target.value)}
-					readOnly={sealed}
-					disabled={sealed || confirming}
-					placeholder="Explica qu� ocurri�, qu� evidencia lo sostiene y qu� no puedes confirmar."
-				/>
-				{sealed ? (
-					<p className={styles.small}>
-						Diagn�stico sellado. No se reemplaza; las correcciones se registran
-						aparte.
-					</p>
-				) : null}
-				{confirming ? (
-					<div className={styles.statusCard}>
-						<strong>Revisa antes de presentar</strong>
-						<p className={styles.small}>
-							Esta versi�n quedar� conservada en modo lectura y no podr�
-							reemplazarse.
-						</p>
-						<pre className={styles.codeBlock}>{diagnosisText}</pre>
-						<div className={styles.actions}>
-							<button
-								type="button"
-								className={styles.button}
-								onClick={() => void sealDiagnosis()}
-								disabled={busy}
-							>
-								Confirmar presentaci�n
-							</button>
-							<button
-								type="button"
-								className={styles.button}
-								onClick={() => setConfirming(false)}
-								disabled={busy}
-							>
-								Volver a editar
-							</button>
-						</div>
-					</div>
-				) : (
-					<button
-						type="button"
-						className={styles.button}
-						onClick={() => setConfirming(true)}
-						disabled={sealed || !diagnosisText.trim() || busy}
-						style={{ marginTop: 8 }}
-					>
-						Revisar y presentar diagn�stico
-					</button>
-				)}
-			</section>
-
-			<section style={{ marginTop: 16 }}>
-				<h3>Pruebas</h3>
-				<button
-					type="button"
-					className={styles.button}
-					onClick={() => void runTests()}
-					disabled={busy}
-				>
-					Ejecutar pruebas del caso
-				</button>
-				{report ? (
-					<ul className={styles.small}>
-						{report.checks.map((check) => (
-							<li key={check.id}>
-								{check.passed ? 'OK' : 'Falla'} � {check.id} � {check.evidence}
-							</li>
-						))}
-					</ul>
-				) : null}
-			</section>
-
-			<section style={{ marginTop: 16 }}>
-				<h3>Explicaci�n y entrega</h3>
-				<textarea
-					className={styles.codeBlock}
-					style={{ width: '100%', minHeight: 100, color: '#111' }}
-					value={reportText}
-					onChange={(event) => setReportText(event.target.value)}
-					placeholder="Explica la correcci�n aplicada y su alcance."
-				/>
-				<div className={styles.actions}>
-					<button
-						type="button"
-						className={styles.button}
-						onClick={() => void submitReport()}
-						disabled={busy || !reportText.trim() || !sealed}
-					>
-						Registrar informe y entrega
-					</button>
-					<button
-						type="button"
-						className={styles.button}
-						onClick={() =>
-							void registry?.prepareDelivery().then((preparation) => {
-								if (preparation) {
-									setDelivery({
-										pendingDrafts: preparation.pendingDrafts,
-										syncNote: preparation.syncNote,
-									})
-								}
-							})
-						}
-						disabled={busy}
-					>
-						Revisar entrega
-					</button>
-				</div>
-				{delivery ? (
-					<div className={styles.statusCard}>
-						<strong>Revisi�n de entrega</strong>
-						<p className={styles.small}>{delivery.syncNote}</p>
-						<p className={styles.small}>
-							Borradores pendientes: {delivery.pendingDrafts}
-						</p>
-						<button
-							type="button"
-							className={styles.button}
-							onClick={() => void confirmDelivery()}
-							disabled={busy || delivery.pendingDrafts > 0}
-						>
-							Confirmar entrega
-						</button>
-					</div>
-				) : null}
-			</section>
-
-			{message ? <p className={styles.small}>{message}</p> : null}
+			<Link to="/partida">Abrir Partida y entregables</Link>
 		</div>
 	)
 }

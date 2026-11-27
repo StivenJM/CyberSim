@@ -294,6 +294,16 @@
             "initial_sync": true
           },
           {
+            "action": "sync",
+            "path": "./packages",
+            "target": "/workspace/packages",
+            "ignore": [
+              "node_modules/",
+              "dist/"
+            ],
+            "initial_sync": true
+          },
+          {
             "action": "rebuild",
             "path": "./apps/frontend/package.json"
           },

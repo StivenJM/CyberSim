@@ -27,6 +27,11 @@ import {
 import type { TipoLogGeneral } from '../../../../shared/types/EventosEnums'
 import { useAndinaPayAttempt } from '../hooks/useAndinaPayAttempt'
 import styles from '../styles/AndinaPay.module.css'
+import {
+	VsCodeChevron,
+	VsCodeFileIcon,
+	VsCodeFolderIcon,
+} from './VsCodeFileIcon'
 
 interface StoredExercise {
 	readonly state: AndinaPayState
@@ -259,51 +264,151 @@ export function AndinaPayBancoWindow() {
 	)
 }
 
-const FILE_BADGES: Record<string, { label: string; color: string }> = {
-	ts: { label: 'TS', color: '#3b82f6' },
-	tsx: { label: 'TX', color: '#3b82f6' },
-	json: { label: '{ }', color: '#eab308' },
-	csv: { label: 'CSV', color: '#22c55e' },
-	log: { label: 'LOG', color: '#94a3b8' },
-	txt: { label: 'TXT', color: '#94a3b8' },
-	md: { label: 'MD', color: '#38bdf8' },
-	yml: { label: 'YML', color: '#ef4444' },
-	yaml: { label: 'YML', color: '#ef4444' },
+interface VsTreeNode {
+	readonly kind: 'file' | 'folder'
+	readonly name: string
+	readonly path: string
+	readonly children: readonly VsTreeNode[]
 }
 
-function fileBadge(name: string): { label: string; color: string } {
-	if (name === '.env' || name === '.env.example') {
-		return { label: 'ENV', color: '#eab308' }
+interface MutableFolder {
+	readonly name: string
+	readonly path: string
+	readonly folders: Map<string, MutableFolder>
+	readonly files: Map<string, string>
+}
+
+// VS Code ordena el explorador con las carpetas primero (sortOrder "default") y
+// después por nombre, sin distinguir mayúsculas. Se arma el árbol real de rutas
+// para que `src/routes` sea una hija de `src` y no una fila suelta con barras.
+function foldTree(folder: MutableFolder): readonly VsTreeNode[] {
+	const folders = [...folder.folders.values()]
+		.sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }))
+		.map((child) => ({
+			kind: 'folder' as const,
+			name: child.name,
+			path: child.path,
+			children: foldTree(child),
+		}))
+	const files = [...folder.files.entries()]
+		.sort(([a], [b]) => a.localeCompare(b, 'es', { sensitivity: 'base' }))
+		.map(([name, path]) => ({
+			kind: 'file' as const,
+			name,
+			path,
+			children: [],
+		}))
+	return [...folders, ...files]
+}
+
+function buildTree(paths: readonly string[]): readonly VsTreeNode[] {
+	const root: MutableFolder = {
+		name: '',
+		path: '',
+		folders: new Map(),
+		files: new Map(),
 	}
-	if (name === '.gitignore' || name === '.gitattributes') {
-		return { label: 'GIT', color: '#f97316' }
-	}
-	const dot = name.lastIndexOf('.')
-	const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
-	return (
-		FILE_BADGES[ext] ?? {
-			label: (ext ? ext.slice(0, 3) : 'FILE').toUpperCase(),
-			color: '#94a3b8',
+	for (const path of paths) {
+		const segments = path.split('/')
+		const name = segments.pop() ?? path
+		let cursor = root
+		for (const segment of segments) {
+			const child = cursor.folders.get(segment)
+			if (child) {
+				cursor = child
+				continue
+			}
+			const created: MutableFolder = {
+				name: segment,
+				path: cursor.path ? `${cursor.path}/${segment}` : segment,
+				folders: new Map(),
+				files: new Map(),
+			}
+			cursor.folders.set(segment, created)
+			cursor = created
 		}
-	)
+		cursor.files.set(name, path)
+	}
+	return foldTree(root)
 }
 
-function VsFolder() {
+interface VsCodeTreeProps {
+	readonly nodes: readonly VsTreeNode[]
+	readonly depth: number
+	readonly selected: string
+	readonly collapsed: ReadonlySet<string>
+	readonly onSelect: (path: string) => void
+	readonly onToggle: (path: string) => void
+}
+
+function VsCodeTree({
+	nodes,
+	depth,
+	selected,
+	collapsed,
+	onSelect,
+	onToggle,
+}: VsCodeTreeProps) {
 	return (
-		<svg
-			className={styles.vscodeFolderIcon}
-			width="14"
-			height="14"
-			viewBox="0 0 16 16"
-			fill="none"
-			aria-hidden="true"
-		>
-			<path
-				d="M1.5 3.5h4l1 1.5h7a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5h-12a.5.5 0 0 1-.5-.5v-9a.5.5 0 0 1 .5-.5Z"
-				fill="currentColor"
-				opacity="0.45"
-			/>
-		</svg>
+		<>
+			{nodes.map((node) => {
+				const isFolder = node.kind === 'folder'
+				const isOpen = isFolder && !collapsed.has(node.path)
+				const isSelected = node.path === selected
+				const guides = Array.from({ length: depth }, (_, index) => (
+					<span
+						// biome-ignore lint/suspicious/noArrayIndexKey: las guías de sangría son posicionales.
+						key={`guide-${index}`}
+						className={styles.vscodeIndentGuide}
+						style={{ left: `${12 + index * 8}px` }}
+						aria-hidden="true"
+					/>
+				))
+				return (
+					<div key={node.path} className={styles.vscodeNode}>
+						<button
+							type="button"
+							className={
+								isSelected
+									? `${styles.vscodeRow} ${styles.vscodeRowActive}`
+									: styles.vscodeRow
+							}
+							style={{ paddingLeft: `${4 + depth * 8}px` }}
+							onClick={() =>
+								isFolder ? onToggle(node.path) : onSelect(node.path)
+							}
+							aria-expanded={isFolder ? isOpen : undefined}
+							aria-current={isSelected ? 'true' : undefined}
+							data-vscode-row=""
+							data-depth={depth}
+							data-kind={node.kind}
+							data-path={node.path}
+						>
+							{guides}
+							<span className={styles.vscodeTwistie}>
+								{isFolder ? <VsCodeChevron open={isOpen} /> : null}
+							</span>
+							{isFolder ? (
+								<VsCodeFolderIcon />
+							) : (
+								<VsCodeFileIcon name={node.name} />
+							)}
+							<span className={styles.vscodeLabel}>{node.name}</span>
+						</button>
+						{isOpen ? (
+							<VsCodeTree
+								nodes={node.children}
+								depth={depth + 1}
+								selected={selected}
+								collapsed={collapsed}
+								onSelect={onSelect}
+								onToggle={onToggle}
+							/>
+						) : null}
+					</div>
+				)
+			})}
+		</>
 	)
 }
 
@@ -368,36 +473,13 @@ function ExpedienteView({
 		})
 	}
 
-	const folders = useMemo(() => {
+	const tree = useMemo(() => {
 		const current = revisionById('AP-H3')
-		const entries = [
-			...ANDINAPAY_ARTIFACTS.map((artifact) => ({
-				path: artifact.path,
-				lines: artifact.lines,
-			})),
-			...(current?.files.map((file) => ({
-				path: file.path,
-				lines: file.lines,
-			})) ?? []),
+		const paths = [
+			...ANDINAPAY_ARTIFACTS.map((artifact) => artifact.path),
+			...(current?.files.map((file) => file.path) ?? []),
 		]
-		const groups = new Map<
-			string,
-			{ path: string; lines: readonly string[] }[]
-		>()
-		for (const file of entries) {
-			const folder = file.path.split('/').slice(0, -1).join('/')
-			const bucket = groups.get(folder)
-			if (bucket) {
-				bucket.push(file)
-			} else {
-				groups.set(folder, [file])
-			}
-		}
-		return [...groups.entries()].sort(([a], [b]) => {
-			if (!a) return -1
-			if (!b) return 1
-			return a.localeCompare(b)
-		})
+		return buildTree([...new Set(paths)])
 	}, [])
 
 	const isRevision =
@@ -425,7 +507,7 @@ function ExpedienteView({
 
 	return (
 		<div className={styles.toolShell}>
-			<div className={styles.vscode}>
+			<div className={styles.vscode} data-testid="andinapay-vscode">
 				<aside
 					className={styles.vscodeActivityBar}
 					aria-label="Barra de actividad"
@@ -650,83 +732,35 @@ function ExpedienteView({
 						</span>
 					</div>
 
-					<button
-						type="button"
-						className={styles.vscodeRoot}
-						onClick={() => toggleFolder('__root__')}
-					>
-						<span className={styles.vscodeChevron}>
-							{collapsed.has('__root__') ? '▸' : '▾'}
-						</span>
-						<VsFolder />
-						<span className={styles.vscodeRootName}>EXPEDIENTE-ANDINAPAY</span>
-					</button>
+					<div className={styles.vscodeTreeScroll}>
+						<button
+							type="button"
+							className={styles.vscodeRoot}
+							onClick={() => toggleFolder('__root__')}
+							aria-expanded={!collapsed.has('__root__')}
+						>
+							<span className={styles.vscodeTwistie}>
+								<VsCodeChevron open={!collapsed.has('__root__')} />
+							</span>
+							<VsCodeFolderIcon />
+							<span className={styles.vscodeRootName}>
+								EXPEDIENTE-ANDINAPAY
+							</span>
+						</button>
 
-					{!collapsed.has('__root__') ? (
-						<div className={styles.vscodeTree}>
-							{folders.map(([folder, entries]) => {
-								const isCollapsed = collapsed.has(folder)
-								const fileButtons = entries.map((file) => {
-									const name = file.path.split('/').pop() ?? file.path
-									const badge = fileBadge(name)
-									return (
-										<button
-											key={file.path}
-											type="button"
-											className={
-												selected === file.path
-													? `${styles.vscodeFile} ${styles.vscodeFileActive}`
-													: styles.vscodeFile
-											}
-											aria-current={selected === file.path ? 'true' : undefined}
-											onClick={() => setSelected(file.path)}
-										>
-											<span
-												className={styles.vscodeFileBadge}
-												style={{
-													color: badge.color,
-													borderColor: badge.color,
-												}}
-												aria-hidden="true"
-											>
-												{badge.label}
-											</span>
-											<span className={styles.vscodeFileName}>{name}</span>
-										</button>
-									)
-								})
-
-								if (!folder) {
-									return (
-										<div key="__rootfiles" className={styles.vscodeFileList}>
-											{fileButtons}
-										</div>
-									)
-								}
-
-								return (
-									<div key={folder}>
-										<button
-											type="button"
-											className={styles.vscodeFolderRow}
-											onClick={() => toggleFolder(folder)}
-										>
-											<span className={styles.vscodeChevron}>
-												{isCollapsed ? '▸' : '▾'}
-											</span>
-											<VsFolder />
-											<span className={styles.vscodeFolderName}>{folder}</span>
-										</button>
-										{!isCollapsed ? (
-											<div className={styles.vscodeFolderFiles}>
-												{fileButtons}
-											</div>
-										) : null}
-									</div>
-								)
-							})}
-						</div>
-					) : null}
+						{!collapsed.has('__root__') ? (
+							<div className={styles.vscodeTree}>
+								<VsCodeTree
+									nodes={tree}
+									depth={0}
+									selected={selected}
+									collapsed={collapsed}
+									onSelect={setSelected}
+									onToggle={toggleFolder}
+								/>
+							</div>
+						) : null}
+					</div>
 
 					<p className={styles.vscodeEvidence}>
 						Evidencias citadas: {state.evidence.length}
@@ -736,7 +770,10 @@ function ExpedienteView({
 				<div className={styles.vscodeEditor}>
 					<div className={styles.vscodeTabs}>
 						<span className={styles.vscodeTabActive}>
-							{selected.split('/').pop() ?? selected}
+							<VsCodeFileIcon name={selected.split('/').pop() ?? selected} />
+							<span className={styles.vscodeTabLabel}>
+								{selected.split('/').pop() ?? selected}
+							</span>
 						</span>
 					</div>
 					<p className={styles.vscodeBreadcrumb}>

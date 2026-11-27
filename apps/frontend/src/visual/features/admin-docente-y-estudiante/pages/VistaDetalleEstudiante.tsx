@@ -4,6 +4,7 @@ import Breadcrumb from '../components/Breadcrumb'
 import EscenarioHistorial, {
 	agruparEscenarios,
 } from '../components/EscenarioHistorial'
+import { RegistroActividadSection } from '../components/RegistroActividadSection'
 import { useProgresoEstudiante } from '../hooks/useEstudiantes'
 import styles from '../styles/VistaDetalleEstudiante.module.css'
 
@@ -89,6 +90,10 @@ export default function VistaDetalleEstudiante() {
 					)}
 				</section>
 			)}
+
+			{idEstudiante && Number.isInteger(Number(idEstudiante)) ? (
+				<RegistroActividadSection studentId={Number(idEstudiante)} />
+			) : null}
 		</div>
 	)
 }

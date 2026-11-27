@@ -125,7 +125,6 @@ test('el explorador del expediente calca la geometría y los íconos de VS Code'
 		'file:data/current-index.csv',
 		'file:data/partial-v1.json',
 		'folder:docs',
-		'file:docs/archive-encryption.md',
 		'file:docs/service-notes.md',
 		'folder:incident',
 		'file:incident/notice.txt',

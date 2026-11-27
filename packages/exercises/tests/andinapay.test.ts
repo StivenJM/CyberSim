@@ -18,7 +18,6 @@ import {
 	ANDINAPAY_ARTIFACTS,
 	ANDINAPAY_PROPOSED_CHANGE,
 	ANDINAPAY_REVISIONS,
-	diffRevisions,
 	searchRevision,
 } from '../src/andinapay/repository.js'
 
@@ -107,20 +106,31 @@ describe('andinaPay fixtures', () => {
 const LEAKED_TOKEN = 'andinapay-demo-only-k1-7d13b59f'
 
 describe('andinaPay repository fixtures', () => {
-	it('finds the literal token only in AP-H1 and never in HEAD', () => {
-		expect(searchRevision('AP-H1', LEAKED_TOKEN).length).toBeGreaterThan(0)
-		expect(searchRevision('AP-H2', LEAKED_TOKEN)).toEqual([])
-		expect(searchRevision('AP-H3', LEAKED_TOKEN)).toEqual([])
-		expect(searchRevision('AP-H3', 'os.environ')[0]?.text).toContain(
-			'SETTLEMENT_ARCHIVE_TOKEN',
-		)
+	it('ships the authored FastAPI tree in every revision', () => {
+		for (const revision of ANDINAPAY_REVISIONS) {
+			expect(revision.files).toHaveLength(30)
+			const paths = revision.files.map((file) => file.path)
+			expect(paths).toEqual(
+				expect.arrayContaining([
+					'app/config.py',
+					'app/main.py',
+					'app/api/routes/payments.py',
+					'app/services/payment_service.py',
+					'app/data/settlement_archive.json',
+					'docs/service-notes.md',
+				]),
+			)
+			expect(paths.some((path) => /\.venv|__pycache__/.test(path))).toBe(false)
+		}
 	})
 
-	it('shows the removal of the literal between AP-H1 and AP-H2', () => {
-		const diff = diffRevisions('AP-H1', 'AP-H2')
-		const config = diff.find((entry) => entry.path === 'app/config.py')
-		expect(config?.removed.join('\n')).toContain(LEAKED_TOKEN)
-		expect(config?.added.join('\n')).toContain('os.environ')
+	it('keeps the authored token in the example configuration', () => {
+		expect(searchRevision('AP-H3', LEAKED_TOKEN).length).toBeGreaterThan(0)
+		expect(
+			searchRevision('AP-H3', LEAKED_TOKEN).some(
+				(match) => match.path === 'app/config.py',
+			),
+		).toBe(true)
 	})
 
 	it('keeps the A0 artifacts and the candidate change available', () => {

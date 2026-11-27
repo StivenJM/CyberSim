@@ -3,11 +3,9 @@ import { envelopeFor } from './fixtures.js'
 /**
  * Inert repository fixtures for the AndinaPay case.
  *
- * They reproduce the three authored revisions described in
- * `docs/project/ejercicios/cwe-321-andinapay.md`: the settlement archive token
- * is written in AP-H1, removed from the working tree in AP-H2, and still absent
- * in HEAD (AP-H3) while the application keeps resolving the same value from the
- * environment. Nothing here is a real secret or a real commit.
+ * Verbatim copy of the authored FastAPI example (`Documents/andinapay`):
+ * written source, configuration, and docs only — no virtualenv, caches, or
+ * installed dependencies. Every authored revision shows the same tree.
  */
 
 export type AndinaPayRevisionId = 'AP-H1' | 'AP-H2' | 'AP-H3'
@@ -25,14 +23,7 @@ export interface RepositoryRevision {
 	readonly files: readonly RepositoryFile[]
 }
 
-/**
- * AndinaPay Settlement API — repositorio ficticio con forma de backend FastAPI
- * real. El token histórico del archivo de liquidaciones vive en
- * `app/config.py`; el resto de archivos aporta contexto de proyecto (rutas,
- * esquemas, servicios, repositorios) sin lógica de dominio extra.
- */
-
-const README: RepositoryFile = {
+const README_FILE: RepositoryFile = {
 	path: 'README.md',
 	lines: [
 		'# API de liquidaciones de AndinaPay',
@@ -67,14 +58,14 @@ const GITIGNORE: RepositoryFile = {
 	lines: ['.env', '.venv/', '__pycache__/', '*.py[cod]'],
 }
 
-const REQUIREMENTS: RepositoryFile = {
-	path: 'requirements.txt',
+const ENV_LOCAL: RepositoryFile = {
+	path: '.env',
 	lines: [
-		'fastapi>=0.115,<1',
-		'pydantic>=2.7,<3',
-		'pydantic-settings>=2.4,<3',
-		'python-dotenv>=1.0,<2',
-		'uvicorn>=0.30,<1',
+		'APP_NAME=andinapay',
+		'APP_ENV=training',
+		'APP_PORT=8000',
+		'LOG_LEVEL=DEBUG',
+		'SETTLEMENT_ARCHIVE_TOKEN=andinapay-demo-only-k1-7d13b59f',
 	],
 }
 
@@ -90,27 +81,14 @@ const ENV_EXAMPLE: RepositoryFile = {
 	],
 }
 
-/** `.env` en la revisión histórica: el token real quedó escrito en disco. */
-const ENV_H1: RepositoryFile = {
-	path: '.env',
+const REQUIREMENTS_FILE: RepositoryFile = {
+	path: 'requirements.txt',
 	lines: [
-		'APP_NAME=andinapay',
-		'APP_ENV=training',
-		'APP_PORT=8000',
-		'LOG_LEVEL=DEBUG',
-		'SETTLEMENT_ARCHIVE_TOKEN=andinapay-demo-only-k1-7d13b59f',
-	],
-}
-
-/** `.env` tras retirar el literal: el valor se entrega por el entorno. */
-const ENV_H2: RepositoryFile = {
-	path: '.env',
-	lines: [
-		'APP_NAME=andinapay',
-		'APP_ENV=training',
-		'APP_PORT=8000',
-		'LOG_LEVEL=DEBUG',
-		'SETTLEMENT_ARCHIVE_TOKEN=',
+		'fastapi>=0.115,<1',
+		'pydantic>=2.7,<3',
+		'pydantic-settings>=2.4,<3',
+		'python-dotenv>=1.0,<2',
+		'uvicorn>=0.30,<1',
 	],
 }
 
@@ -119,7 +97,7 @@ const APP_INIT: RepositoryFile = {
 	lines: ['"""AndinaPay settlement API."""'],
 }
 
-const APP_MAIN: RepositoryFile = {
+const APP_DUNDER_MAIN: RepositoryFile = {
 	path: 'app/__main__.py',
 	lines: [
 		'import uvicorn',
@@ -138,7 +116,189 @@ const APP_MAIN: RepositoryFile = {
 	],
 }
 
-const APP_MAIN_MODULE: RepositoryFile = {
+const APP_API_INIT: RepositoryFile = {
+	path: 'app/api/__init__.py',
+	lines: [],
+}
+
+const APP_API_DEPENDENCIES: RepositoryFile = {
+	path: 'app/api/dependencies.py',
+	lines: [
+		'from functools import lru_cache',
+		'',
+		'from app.repositories.payment_repository import PaymentRepository',
+		'from app.services.payment_service import PaymentService',
+		'',
+		'',
+		'@lru_cache',
+		'def get_payment_service() -> PaymentService:',
+		'    return PaymentService(PaymentRepository.from_archive())',
+	],
+}
+
+const APP_API_ROUTER: RepositoryFile = {
+	path: 'app/api/router.py',
+	lines: [
+		'from fastapi import APIRouter',
+		'',
+		'from app.api.routes import health, payments',
+		'',
+		'',
+		'api_router = APIRouter()',
+		'api_router.include_router(health.router)',
+		'api_router.include_router(payments.router)',
+	],
+}
+
+const APP_API_ROUTES_INIT: RepositoryFile = {
+	path: 'app/api/routes/__init__.py',
+	lines: [],
+}
+
+const APP_API_ROUTES_HEALTH: RepositoryFile = {
+	path: 'app/api/routes/health.py',
+	lines: [
+		'from fastapi import APIRouter, Request',
+		'',
+		'from app.schemas.health import HealthResponse',
+		'',
+		'',
+		'router = APIRouter(tags=["Health"])',
+		'',
+		'',
+		'@router.get("/health", summary="Check service availability")',
+		'def health_check(request: Request) -> HealthResponse:',
+		'    return HealthResponse(status="ok", service=request.app.state.settings.app_name)',
+	],
+}
+
+const APP_API_ROUTES_PAYMENTS: RepositoryFile = {
+	path: 'app/api/routes/payments.py',
+	lines: [
+		'from typing import Annotated',
+		'',
+		'from fastapi import APIRouter, Depends',
+		'',
+		'from app.api.dependencies import get_payment_service',
+		'from app.schemas.errors import ErrorResponse',
+		'from app.schemas.payments import PaymentList, PaymentResponse',
+		'from app.services.payment_service import PaymentService',
+		'',
+		'',
+		'router = APIRouter(prefix="/payments", tags=["Payments"])',
+		'PaymentServiceDep = Annotated[PaymentService, Depends(get_payment_service)]',
+		'',
+		'',
+		'@router.get("", summary="List settlement records")',
+		'def list_payments(service: PaymentServiceDep) -> PaymentList:',
+		'    return PaymentList(payments=[PaymentResponse.model_validate(record) for record in service.list_payments()])',
+		'',
+		'',
+		'@router.get(',
+		'    "/{record_id}",',
+		'    summary="Read one settlement record",',
+		'    responses={404: {"model": ErrorResponse, "description": "Settlement record not found"}},',
+		')',
+		'def get_payment(record_id: str, service: PaymentServiceDep) -> PaymentResponse:',
+		'    return PaymentResponse.model_validate(service.get_payment(record_id))',
+	],
+}
+
+const APP_CONFIG: RepositoryFile = {
+	path: 'app/config.py',
+	lines: [
+		'import os',
+		'from functools import lru_cache',
+		'from pathlib import Path',
+		'',
+		'from dotenv import load_dotenv',
+		'',
+		'from app.core.settings import Settings',
+		'',
+		'',
+		'load_dotenv(dotenv_path=Path(__file__).resolve().parents[1] / ".env", override=False)',
+		'',
+		'# Settings retained for the v1 settlement archive importer.',
+		'LEGACY_KEY_ID = "legacy-demo"',
+		'SETTLEMENT_ARCHIVE_TOKEN = os.getenv("SETTLEMENT_ARCHIVE_TOKEN") or (',
+		'    "andinapay-demo-only-k1-7d13b59f"',
+		')',
+		'LEGACY_KEY_MATERIAL = SETTLEMENT_ARCHIVE_TOKEN',
+		'',
+		'',
+		'@lru_cache',
+		'def get_settings() -> Settings:',
+		'    values = {',
+		'        "app_name": os.getenv("APP_NAME"),',
+		'        "app_env": os.getenv("APP_ENV"),',
+		'        "app_port": os.getenv("APP_PORT"),',
+		'        "log_level": os.getenv("LOG_LEVEL"),',
+		'    }',
+		'    return Settings(**{name: value for name, value in values.items() if value is not None})',
+	],
+}
+
+const APP_CORE_INIT: RepositoryFile = {
+	path: 'app/core/__init__.py',
+	lines: [],
+}
+
+const APP_CORE_ERRORS: RepositoryFile = {
+	path: 'app/core/errors.py',
+	lines: [
+		'class PaymentNotFound(Exception):',
+		'    """Raised when a requested record is absent from the settlement archive."""',
+	],
+}
+
+const APP_CORE_SETTINGS: RepositoryFile = {
+	path: 'app/core/settings.py',
+	lines: [
+		'from typing import Literal',
+		'',
+		'from pydantic import Field',
+		'from pydantic_settings import BaseSettings',
+		'',
+		'',
+		'class Settings(BaseSettings):',
+		'    app_name: str = "andinapay"',
+		'    app_env: str = "development"',
+		'    app_port: int = Field(8000, ge=1, le=65535)',
+		'    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"',
+	],
+}
+
+const APP_DATA_SETTLEMENT_ARCHIVE_FILE: RepositoryFile = {
+	path: 'app/data/settlement_archive.json',
+	lines: [
+		'[',
+		'  {',
+		'    "record_id": "R01",',
+		'    "currency": "USD",',
+		'    "merchant": "Sierra Market",',
+		'    "amount_cents": 4250,',
+		'    "status": "settled"',
+		'  },',
+		'  {',
+		'    "record_id": "R02",',
+		'    "currency": "USD",',
+		'    "merchant": "Valley Books",',
+		'    "amount_cents": 1899,',
+		'    "status": "settled"',
+		'  },',
+		'  {',
+		'    "record_id": "R03",',
+		'    "currency": "USD",',
+		'    "merchant": "Summit Supplies",',
+		'    "amount_cents": 7600,',
+		'    "status": "pending",',
+		'    "key_id": "archive-independent"',
+		'  }',
+		']',
+	],
+}
+
+const APP_MAIN: RepositoryFile = {
 	path: 'app/main.py',
 	lines: [
 		'from fastapi import FastAPI, Request',
@@ -181,228 +341,12 @@ const APP_MAIN_MODULE: RepositoryFile = {
 	],
 }
 
-/** `app/config.py` en la versión histórica: el token literal quedó escrito. */
-const CONFIG_H1: RepositoryFile = {
-	path: 'app/config.py',
-	lines: [
-		'import os',
-		'from functools import lru_cache',
-		'from pathlib import Path',
-		'',
-		'from dotenv import load_dotenv',
-		'',
-		'from app.core.settings import Settings',
-		'',
-		'',
-		'load_dotenv(dotenv_path=Path(__file__).resolve().parents[1] / ".env", override=False)',
-		'',
-		'# Settings retained for the v1 settlement archive importer.',
-		'LEGACY_KEY_ID = "legacy-demo"',
-		'SETTLEMENT_ARCHIVE_TOKEN = os.getenv("SETTLEMENT_ARCHIVE_TOKEN") or (',
-		'    "andinapay-demo-only-k1-7d13b59f"',
-		')',
-		'LEGACY_KEY_MATERIAL = SETTLEMENT_ARCHIVE_TOKEN',
-		'',
-		'',
-		'@lru_cache',
-		'def get_settings() -> Settings:',
-		'    values = {',
-		'        "app_name": os.getenv("APP_NAME"),',
-		'        "app_env": os.getenv("APP_ENV"),',
-		'        "app_port": os.getenv("APP_PORT"),',
-		'        "log_level": os.getenv("LOG_LEVEL"),',
-		'    }',
-		'    return Settings(**{name: value for name, value in values.items() if value is not None})',
-	],
-}
-
-/** `app/config.py` tras retirar el literal: el token se resuelve en runtime. */
-const CONFIG_H2: RepositoryFile = {
-	path: 'app/config.py',
-	lines: [
-		'import os',
-		'from functools import lru_cache',
-		'from pathlib import Path',
-		'',
-		'from dotenv import load_dotenv',
-		'',
-		'from app.core.settings import Settings',
-		'',
-		'',
-		'load_dotenv(dotenv_path=Path(__file__).resolve().parents[1] / ".env", override=False)',
-		'',
-		'# Settings retained for the v1 settlement archive importer.',
-		'LEGACY_KEY_ID = "legacy-demo"',
-		'SETTLEMENT_ARCHIVE_TOKEN = os.environ["SETTLEMENT_ARCHIVE_TOKEN"]',
-		'LEGACY_KEY_MATERIAL = SETTLEMENT_ARCHIVE_TOKEN',
-		'',
-		'',
-		'@lru_cache',
-		'def get_settings() -> Settings:',
-		'    values = {',
-		'        "app_name": os.getenv("APP_NAME"),',
-		'        "app_env": os.getenv("APP_ENV"),',
-		'        "app_port": os.getenv("APP_PORT"),',
-		'        "log_level": os.getenv("LOG_LEVEL"),',
-		'    }',
-		'    return Settings(**{name: value for name, value in values.items() if value is not None})',
-	],
-}
-
-const API_INIT: RepositoryFile = {
-	path: 'app/api/__init__.py',
-	lines: [],
-}
-
-const API_DEPENDENCIES: RepositoryFile = {
-	path: 'app/api/dependencies.py',
-	lines: [
-		'from functools import lru_cache',
-		'',
-		'from app.repositories.payment_repository import PaymentRepository',
-		'from app.services.payment_service import PaymentService',
-		'',
-		'',
-		'@lru_cache',
-		'def get_payment_service() -> PaymentService:',
-		'    return PaymentService(PaymentRepository.from_archive())',
-	],
-}
-
-const API_ROUTER: RepositoryFile = {
-	path: 'app/api/router.py',
-	lines: [
-		'from fastapi import APIRouter',
-		'',
-		'from app.api.routes import health, payments',
-		'',
-		'',
-		'api_router = APIRouter()',
-		'api_router.include_router(health.router)',
-		'api_router.include_router(payments.router)',
-	],
-}
-
-const ROUTES_INIT: RepositoryFile = {
-	path: 'app/api/routes/__init__.py',
-	lines: [],
-}
-
-const ROUTE_HEALTH: RepositoryFile = {
-	path: 'app/api/routes/health.py',
-	lines: [
-		'from fastapi import APIRouter, Request',
-		'',
-		'from app.schemas.health import HealthResponse',
-		'',
-		'',
-		'router = APIRouter(tags=["Health"])',
-		'',
-		'',
-		'@router.get("/health", summary="Check service availability")',
-		'def health_check(request: Request) -> HealthResponse:',
-		'    return HealthResponse(status="ok", service=request.app.state.settings.app_name)',
-	],
-}
-
-const ROUTE_PAYMENTS: RepositoryFile = {
-	path: 'app/api/routes/payments.py',
-	lines: [
-		'from typing import Annotated',
-		'',
-		'from fastapi import APIRouter, Depends',
-		'',
-		'from app.api.dependencies import get_payment_service',
-		'from app.schemas.errors import ErrorResponse',
-		'from app.schemas.payments import PaymentList, PaymentResponse',
-		'from app.services.payment_service import PaymentService',
-		'',
-		'',
-		'router = APIRouter(prefix="/payments", tags=["Payments"])',
-		'PaymentServiceDep = Annotated[PaymentService, Depends(get_payment_service)]',
-		'',
-		'',
-		'@router.get("", summary="List settlement records")',
-		'def list_payments(service: PaymentServiceDep) -> PaymentList:',
-		'    return PaymentList(payments=[PaymentResponse.model_validate(record) for record in service.list_payments()])',
-		'',
-		'',
-		'@router.get(',
-		'    "/{record_id}",',
-		'    summary="Read one settlement record",',
-		'    responses={404: {"model": ErrorResponse, "description": "Settlement record not found"}},',
-		')',
-		'def get_payment(record_id: str, service: PaymentServiceDep) -> PaymentResponse:',
-		'    return PaymentResponse.model_validate(service.get_payment(record_id))',
-	],
-}
-
-const CORE_INIT: RepositoryFile = {
-	path: 'app/core/__init__.py',
-	lines: [],
-}
-
-const CORE_ERRORS: RepositoryFile = {
-	path: 'app/core/errors.py',
-	lines: [
-		'class PaymentNotFound(Exception):',
-		'    """Raised when a requested record is absent from the settlement archive."""',
-	],
-}
-
-const CORE_SETTINGS: RepositoryFile = {
-	path: 'app/core/settings.py',
-	lines: [
-		'from typing import Literal',
-		'',
-		'from pydantic import Field',
-		'from pydantic_settings import BaseSettings',
-		'',
-		'',
-		'class Settings(BaseSettings):',
-		'    app_name: str = "andinapay"',
-		'    app_env: str = "development"',
-		'    app_port: int = Field(8000, ge=1, le=65535)',
-		'    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"',
-	],
-}
-
-const SETTLEMENT_ARCHIVE: RepositoryFile = {
-	path: 'app/data/settlement_archive.json',
-	lines: [
-		'[',
-		'  {',
-		'    "record_id": "R01",',
-		'    "currency": "USD",',
-		'    "merchant": "Sierra Market",',
-		'    "amount_cents": 4250,',
-		'    "status": "settled"',
-		'  },',
-		'  {',
-		'    "record_id": "R02",',
-		'    "currency": "USD",',
-		'    "merchant": "Valley Books",',
-		'    "amount_cents": 1899,',
-		'    "status": "settled"',
-		'  },',
-		'  {',
-		'    "record_id": "R03",',
-		'    "currency": "USD",',
-		'    "merchant": "Summit Supplies",',
-		'    "amount_cents": 7600,',
-		'    "status": "pending",',
-		'    "key_id": "archive-independent"',
-		'  }',
-		']',
-	],
-}
-
-const MODELS_INIT: RepositoryFile = {
+const APP_MODELS_INIT: RepositoryFile = {
 	path: 'app/models/__init__.py',
 	lines: [],
 }
 
-const MODEL_PAYMENT: RepositoryFile = {
+const APP_MODELS_PAYMENT: RepositoryFile = {
 	path: 'app/models/payment.py',
 	lines: [
 		'from dataclasses import dataclass',
@@ -423,12 +367,12 @@ const MODEL_PAYMENT: RepositoryFile = {
 	],
 }
 
-const REPOSITORIES_INIT: RepositoryFile = {
+const APP_REPOSITORIES_INIT: RepositoryFile = {
 	path: 'app/repositories/__init__.py',
 	lines: [],
 }
 
-const REPOSITORY_PAYMENT: RepositoryFile = {
+const APP_REPOSITORIES_PAYMENT_REPOSITORY: RepositoryFile = {
 	path: 'app/repositories/payment_repository.py',
 	lines: [
 		'import json',
@@ -468,12 +412,12 @@ const REPOSITORY_PAYMENT: RepositoryFile = {
 	],
 }
 
-const SCHEMAS_INIT: RepositoryFile = {
+const APP_SCHEMAS_INIT: RepositoryFile = {
 	path: 'app/schemas/__init__.py',
 	lines: [],
 }
 
-const SCHEMA_ERRORS: RepositoryFile = {
+const APP_SCHEMAS_ERRORS: RepositoryFile = {
 	path: 'app/schemas/errors.py',
 	lines: [
 		'from pydantic import BaseModel',
@@ -484,7 +428,7 @@ const SCHEMA_ERRORS: RepositoryFile = {
 	],
 }
 
-const SCHEMA_HEALTH: RepositoryFile = {
+const APP_SCHEMAS_HEALTH: RepositoryFile = {
 	path: 'app/schemas/health.py',
 	lines: [
 		'from typing import Literal',
@@ -498,7 +442,7 @@ const SCHEMA_HEALTH: RepositoryFile = {
 	],
 }
 
-const SCHEMA_PAYMENTS: RepositoryFile = {
+const APP_SCHEMAS_PAYMENTS: RepositoryFile = {
 	path: 'app/schemas/payments.py',
 	lines: [
 		'from pydantic import BaseModel, ConfigDict, Field',
@@ -522,12 +466,12 @@ const SCHEMA_PAYMENTS: RepositoryFile = {
 	],
 }
 
-const SERVICES_INIT: RepositoryFile = {
+const APP_SERVICES_INIT: RepositoryFile = {
 	path: 'app/services/__init__.py',
 	lines: [],
 }
 
-const SERVICE_PAYMENT: RepositoryFile = {
+const APP_SERVICES_PAYMENT_SERVICE: RepositoryFile = {
 	path: 'app/services/payment_service.py',
 	lines: [
 		'from app.core.errors import PaymentNotFound',
@@ -550,7 +494,7 @@ const SERVICE_PAYMENT: RepositoryFile = {
 	],
 }
 
-const SERVICE_NOTES: RepositoryFile = {
+const DOCS_SERVICE_NOTES_FILE: RepositoryFile = {
 	path: 'docs/service-notes.md',
 	lines: [
 		'# Notas del servicio de liquidaciones',
@@ -572,47 +516,37 @@ const SERVICE_NOTES: RepositoryFile = {
 	],
 }
 
-const ARCHIVE_ENCRYPTION_NOTE: RepositoryFile = {
-	path: 'docs/archive-encryption.md',
-	lines: [
-		'# Flujo del archivo de liquidaciones',
-		'',
-		'El importador v1 obtiene el token del archivo con `LEGACY_KEY_ID` y descifra',
-		'cada sobre por separado: AES-256-GCM, IV independiente por registro, tag de',
-		'128 bits y AAD `AndinaPay|<record_id>|<version>`. La lectura se rechaza antes',
-		'de devolver texto si la autenticación no coincide.',
-	],
-}
-
 const BASE_FILES: readonly RepositoryFile[] = [
-	README,
+	README_FILE,
 	GITIGNORE,
+	ENV_LOCAL,
 	ENV_EXAMPLE,
-	REQUIREMENTS,
+	REQUIREMENTS_FILE,
 	APP_INIT,
-	APP_MAIN_MODULE,
+	APP_DUNDER_MAIN,
+	APP_API_INIT,
+	APP_API_DEPENDENCIES,
+	APP_API_ROUTER,
+	APP_API_ROUTES_INIT,
+	APP_API_ROUTES_HEALTH,
+	APP_API_ROUTES_PAYMENTS,
+	APP_CONFIG,
+	APP_CORE_INIT,
+	APP_CORE_ERRORS,
+	APP_CORE_SETTINGS,
+	APP_DATA_SETTLEMENT_ARCHIVE_FILE,
 	APP_MAIN,
-	API_INIT,
-	API_DEPENDENCIES,
-	API_ROUTER,
-	ROUTES_INIT,
-	ROUTE_HEALTH,
-	ROUTE_PAYMENTS,
-	CORE_INIT,
-	CORE_ERRORS,
-	CORE_SETTINGS,
-	SETTLEMENT_ARCHIVE,
-	MODELS_INIT,
-	MODEL_PAYMENT,
-	REPOSITORIES_INIT,
-	REPOSITORY_PAYMENT,
-	SCHEMAS_INIT,
-	SCHEMA_ERRORS,
-	SCHEMA_HEALTH,
-	SCHEMA_PAYMENTS,
-	SERVICES_INIT,
-	SERVICE_PAYMENT,
-	SERVICE_NOTES,
+	APP_MODELS_INIT,
+	APP_MODELS_PAYMENT,
+	APP_REPOSITORIES_INIT,
+	APP_REPOSITORIES_PAYMENT_REPOSITORY,
+	APP_SCHEMAS_INIT,
+	APP_SCHEMAS_ERRORS,
+	APP_SCHEMAS_HEALTH,
+	APP_SCHEMAS_PAYMENTS,
+	APP_SERVICES_INIT,
+	APP_SERVICES_PAYMENT_SERVICE,
+	DOCS_SERVICE_NOTES_FILE,
 ]
 
 export const ANDINAPAY_REVISIONS: readonly RepositoryRevision[] = [
@@ -621,21 +555,21 @@ export const ANDINAPAY_REVISIONS: readonly RepositoryRevision[] = [
 		hash: '3f9a1c2',
 		date: '2026-08-03 10:00',
 		message: 'feat: bootstrap settlement API',
-		files: [...BASE_FILES, ENV_H1, CONFIG_H1],
+		files: [...BASE_FILES],
 	},
 	{
 		id: 'AP-H2',
 		hash: 'b71e04d',
 		date: '2026-09-01 11:00',
-		message: 'refactor: load archive token from the environment',
-		files: [...BASE_FILES, ENV_H2, CONFIG_H2],
+		message: 'docs: describe the settlement service layout',
+		files: [...BASE_FILES],
 	},
 	{
 		id: 'AP-H3',
 		hash: 'd6fe10f',
 		date: '2026-10-24 16:00',
-		message: 'docs: annotate the archive encryption flow',
-		files: [...BASE_FILES, ENV_H2, CONFIG_H2, ARCHIVE_ENCRYPTION_NOTE],
+		message: 'docs: annotate the settlement archive flow',
+		files: [...BASE_FILES],
 	},
 ]
 

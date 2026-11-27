@@ -67,9 +67,9 @@ Reloj narrativo: 2026-10-26, zona `America/Guayaquil`; no sincronizarlo con relo
 | Artefacto | Contenido inicial del fixture |
 |---|---|
 | `incident/notice.txt` | 08:30: aviso anónimo, fragmento exacto `SYN-001 / tok_demo_A`, adjunto `partial-v1.json`; origen no autenticado |
-| `repo/AP-H1` | 2026-08-03 10:00, «bootstrap settlement API»; `app/config.py` L15 `"andinapay-demo-only-k1-7d13b59f"` como respaldo de `SETTLEMENT_ARCHIVE_TOKEN`; `.env` con el mismo valor |
-| `repo/AP-H2` | 2026-09-01 11:00; elimina el literal de HEAD; `app/config.py` L14 `SETTLEMENT_ARCHIVE_TOKEN = os.environ["SETTLEMENT_ARCHIVE_TOKEN"]`; no rota ni recifra |
-| `repo/AP-H3` | 2026-10-24 16:00, HEAD; mantiene AP-H2; `docs/archive-encryption.md`: obtiene el token por `LEGACY_KEY_ID`, AES-256-GCM, IV independiente por registro, tag 128 bits, AAD según ID/versión |
+| `repo/AP-H1` | 2026-08-03 10:00, «bootstrap settlement API»; copia literal del backend FastAPI de ejemplo: `app/config.py` (token `andinapay-demo-only-k1-7d13b59f` como respaldo), `app/api/`, `app/services/`, `app/data/settlement_archive.json`, `docs/service-notes.md`; solo código escrito, sin `.venv` ni cachés |
+| `repo/AP-H2` | 2026-09-01 11:00; conserva la misma copia del backend de ejemplo |
+| `repo/AP-H3` | 2026-10-24 16:00, HEAD; conserva la misma copia del backend de ejemplo; el token sigue en `app/config.py` y `.env` |
 | `repo/AP-H3/public-config.txt` | `MERCHANT_PUBLIC_ID=merchant-demo-17`; identificador público, no clave de cifrado; no justifica rotación |
 | `data/partial-v1.json` | Copias R01 y R02 cifradas con `legacy-demo`; detalle bit a bit en anexo |
 | `data/current-index.csv` | `R01,legacy-demo,v1`; `R02,legacy-demo,v1`; `R03,archive-independent,v1` |
@@ -78,7 +78,7 @@ Reloj narrativo: 2026-10-26, zona `America/Guayaquil`; no sincronizarlo con relo
 | `logs/monitoring.txt` | Ventana observada 08:00–08:30; cero alertas registradas; no incluye auditoría completa del repositorio, exportaciones ni foro |
 | `recovery/policy.txt` | Conservar evidencia inmutable; leer registros operativos y registrar un nuevo cliente ficticio; retirar uso de clave comprometida tras migración; inventariar copias sin afirmar recuperación de copias ajenas |
 
-Estado `S0`: HEAD sin literal, K1 todavía usada, R01/R02 legibles con K1, R03 con KI, aplicación disponible, prevención desactivada, snapshots históricos inmutables. Que la literal no esté en HEAD **es un distractor relevante**, no prueba de que se haya remediado.
+Estado `S0`: HEAD muestra la copia literal del backend de ejemplo, con el token en `app/config.py` y `.env`; K1 todavía usada, R01/R02 legibles con K1, R03 con KI, aplicación disponible, prevención desactivada y snapshots históricos inmutables. Las tres revisiones comparten el mismo árbol: el hallazgo está en el código actual, no en un diff histórico.
 
 ## 5. Fixtures criptográficos públicos y reproducibles
 

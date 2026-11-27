@@ -40,6 +40,7 @@ function parseCreate(body: unknown): {
 	readonly caseId: string
 	readonly versions: AttemptVersionSet
 	readonly practice: boolean
+	readonly requestedAttemptId?: string
 } {
 	if (!body || typeof body !== 'object' || Array.isArray(body)) {
 		throw badRequest('INVALID_ATTEMPT')
@@ -55,10 +56,18 @@ function parseCreate(body: unknown): {
 	) {
 		throw badRequest('INVALID_ATTEMPT')
 	}
+	const requestedAttemptId =
+		typeof value.requestedAttemptId === 'string' &&
+		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+			value.requestedAttemptId,
+		)
+			? value.requestedAttemptId
+			: undefined
 	return {
 		caseId: value.caseId,
 		versions: value.versions as unknown as AttemptVersionSet,
 		practice: value.practice === true,
+		requestedAttemptId,
 	}
 }
 
@@ -148,13 +157,32 @@ export function createAttemptRouter(options: AttemptRouterOptions): Router {
 		const input = parseCreate(request.body)
 		const outcome = await options.service.create(
 			{
-				attemptId: newId(),
+				attemptId: input.requestedAttemptId ?? newId(),
 				caseId: input.caseId,
 				actorPseudonym: attemptPseudonym(actorOf(request)),
 				versions: input.versions,
 			},
 			{ practice: input.practice },
 		)
+		if (
+			input.requestedAttemptId &&
+			outcome.status === 'rejected' &&
+			outcome.code === 'revision-conflict'
+		) {
+			const existing = await options.service.read(
+				input.requestedAttemptId,
+				attemptPseudonym(actorOf(request)),
+			)
+			if (existing.status === 'ok') {
+				response.status(200).json({
+					status: 'replayed',
+					record: existing.record,
+					operation: null,
+					exposure: null,
+				})
+				return
+			}
+		}
 		const result = sendOutcome(outcome, 201)
 		response.status(result.status).json(result.body)
 	})

@@ -21,6 +21,7 @@ export class ServiceError extends Error {
 		public code: string,
 		public status = 503,
 		message = code,
+		public details?: unknown,
 	) {
 		super(message)
 	}

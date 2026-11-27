@@ -2,6 +2,9 @@ import 'dotenv/config'
 import { AttemptService } from '@cybersim/attempt-ledger'
 import cors from 'cors'
 import express from 'express'
+import { ActivityRegistryService } from './activity-registry/application/ActivityRegistryService.js'
+import { createActivityRouter } from './activity-registry/infrastructure/ActivityController.js'
+import { PrismaRegistryRepository } from './activity-registry/infrastructure/PrismaRegistryRepository.js'
 import { createAttemptRouter } from './attempt/infrastructure/AttemptController.js'
 import { PrismaAttemptStore } from './attempt/infrastructure/PrismaAttemptStore.js'
 import authRouter from './auth/infrastructure/controllers/AuthController.js'
@@ -22,6 +25,13 @@ import {
 
 const app = express()
 app.use(cors({ origin: process.env.FRONTEND_URL || 'http://localhost:5173' }))
+app.use(
+	'/registro',
+	express.json({ limit: '700kb' }),
+	createActivityRouter({
+		service: new ActivityRegistryService(new PrismaRegistryRepository()),
+	}),
+)
 app.use(express.json({ limit: '32kb' }))
 app.use(express.urlencoded({ extended: false, limit: '32kb' }))
 app.get('/health/live', (_req, res) => res.json({ status: 'alive' }))

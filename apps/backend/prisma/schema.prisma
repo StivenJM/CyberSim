@@ -18,6 +18,7 @@ model curso {
   profesor                       profesor                      @relation(fields: [id_profesor], references: [id_profesor], onDelete: NoAction, onUpdate: NoAction, map: "fk_curso_profesor")
   matricula                      matricula[]
   retroalimentacion_curso        retroalimentacion_curso[]
+  registros_actividad            registro_intento[]
 }
 
 model estudiante {
@@ -32,6 +33,7 @@ model estudiante {
   matricula                       matricula[]
   progreso                        progreso[]
   retroalimentacion_estudiante    retroalimentacion_estudiante[]
+  registros_actividad             registro_intento[]
 }
 
 model matricula {
@@ -52,6 +54,7 @@ model profesor {
   id_usuario_auth          Int?                      @unique
   curso                    curso[]
   usuario_auth             usuario_auth?             @relation(fields: [id_usuario_auth], references: [id_usuario_auth], onDelete: NoAction, onUpdate: NoAction, map: "fk_profesor_usuario_auth")
+  registros_exportados     registro_exportacion[]
 }
 
 model progreso {
@@ -67,6 +70,7 @@ model progreso {
   fecha_creacion DateTime?  @default(now())
   estudiante    estudiante @relation(fields: [id_estudiante], references: [id_estudiante], onDelete: NoAction, onUpdate: NoAction, map: "fk_progreso_estudiante")
   revision_escenario revision_escenario? @relation(fields: [id_revision_escenario], references: [id_revision_escenario], onDelete: SetNull, onUpdate: NoAction, map: "fk_progreso_revision_escenario")
+  registro_actividad registro_intento?
 
   @@index([id_revision_escenario], map: "progreso_revision_escenario_idx")
 }
@@ -137,6 +141,7 @@ model revision_escenario {
   publicado_en DateTime? @db.Timestamptz
   escenario escenario @relation(fields: [id_escenario], references: [id_escenario], onDelete: Cascade, onUpdate: NoAction, map: "fk_revision_escenario")
   progresos progreso[]
+  registros_actividad registro_intento[]
 
   @@unique([id_escenario, numero], map: "revision_escenario_numero_key")
   @@unique([id_escenario, content_hash], map: "revision_escenario_hash_key")
@@ -226,3 +231,221 @@ model intento_evidencia {
 }
 
 
+
+/// Registro de actuaciones de un intento. Es independiente del ledger evaluativo:
+/// `id_intento_ledger` lo vincula cuando el escenario usa `intento_evidencia`.
+model registro_intento {
+  id                       String    @id @db.Uuid
+  id_estudiante            Int
+  id_curso                 Int?
+  slug_escenario           String    @db.VarChar(120)
+  id_revision_escenario    String?   @db.Uuid
+  revision_escenario_numero Int?
+  content_hash_escenario   String?   @db.VarChar(80)
+  case_id                  String?   @db.VarChar(64)
+  id_intento_ledger        String?   @unique @db.VarChar(64)
+  id_progreso              Int?      @unique
+  modalidad                String    @db.VarChar(16)
+  estado                   String    @db.VarChar(24)
+  previous_attempt_id      String?   @db.Uuid
+  creation_key             String    @db.VarChar(128)
+  app_version              String    @db.VarChar(64)
+  instrumentation_version  String    @db.VarChar(64)
+  contract_version         Int
+  storage_version          Int
+  writer_generation        Int       @default(0)
+  writer_session_id        String?   @db.VarChar(64)
+  lease_expires_at         DateTime? @db.Timestamptz(6)
+  created_at               DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime  @updatedAt @db.Timestamptz(6)
+  finalized_at             DateTime? @db.Timestamptz(6)
+  delivered_at             DateTime? @db.Timestamptz(6)
+  abandoned_at             DateTime? @db.Timestamptz(6)
+  estudiante               estudiante @relation(fields: [id_estudiante], references: [id_estudiante], onDelete: NoAction, onUpdate: NoAction, map: "fk_registro_intento_estudiante")
+  curso                    curso?     @relation(fields: [id_curso], references: [id_curso], onDelete: NoAction, onUpdate: NoAction, map: "fk_registro_intento_curso")
+  revision_escenario       revision_escenario? @relation(fields: [id_revision_escenario], references: [id_revision_escenario], onDelete: SetNull, onUpdate: NoAction, map: "fk_registro_intento_revision")
+  progreso                 progreso?  @relation(fields: [id_progreso], references: [id_progreso], onDelete: SetNull, onUpdate: NoAction, map: "fk_registro_intento_progreso")
+  sesiones                 registro_sesion_uso[]
+  eventos                  registro_evento[]
+  notas                    registro_nota[]
+  revisiones_nota          registro_nota_revision[]
+  borradores               registro_borrador[]
+  diagnosticos             registro_diagnostico[]
+  entregas                 registro_entrega?
+  artefactos               registro_artefacto[]
+  operaciones              registro_operacion[]
+  exportaciones            registro_exportacion[]
+
+  @@unique([id_estudiante, creation_key], map: "registro_intento_creacion_key")
+  @@index([id_estudiante, id_curso, created_at], map: "registro_intento_estudiante_curso_idx")
+  @@index([id_curso, estado], map: "registro_intento_curso_estado_idx")
+  @@index([slug_escenario, created_at], map: "registro_intento_escenario_idx")
+}
+
+model registro_sesion_uso {
+  id                String    @id @db.VarChar(64)
+  attempt_id        String    @db.Uuid
+  generation        Int
+  status            String    @db.VarChar(16)
+  opened_at         DateTime  @default(now()) @db.Timestamptz(6)
+  last_seen_at      DateTime  @default(now()) @db.Timestamptz(6)
+  lease_expires_at  DateTime  @db.Timestamptz(6)
+  closed_at         DateTime? @db.Timestamptz(6)
+  client_kind       String?   @db.VarChar(32)
+  user_agent_hash   String?   @db.VarChar(80)
+  attempt           registro_intento @relation(fields: [attempt_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_registro_sesion_intento")
+  eventos           registro_evento[]
+
+  @@unique([attempt_id, generation], map: "registro_sesion_generacion_key")
+  @@index([attempt_id, opened_at], map: "registro_sesion_attempt_idx")
+}
+
+model registro_evento {
+  event_id             String    @id @db.VarChar(64)
+  attempt_id           String    @db.Uuid
+  session_id           String    @db.VarChar(64)
+  client_sequence      Int
+  server_sequence      Int       @unique @default(autoincrement())
+  type                 String    @db.VarChar(64)
+  schema_version       Int
+  resource_refs        Json
+  correlation_id       String?   @db.VarChar(64)
+  occurred_at_client   DateTime  @db.Timestamptz(6)
+  elapsed_monotonic_ms Int?
+  received_at_server   DateTime  @default(now()) @db.Timestamptz(6)
+  actor_role           String    @db.VarChar(16)
+  origin               String    @db.VarChar(24)
+  outcome              String?   @db.VarChar(16)
+  phase_id             String?   @db.VarChar(64)
+  payload              Json
+  late                 Boolean   @default(false)
+  attempt              registro_intento @relation(fields: [attempt_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_registro_evento_intento")
+  session              registro_sesion_uso @relation(fields: [session_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_registro_evento_sesion")
+
+  @@unique([session_id, client_sequence], map: "registro_evento_secuencia_key")
+  @@index([attempt_id, server_sequence], map: "registro_evento_attempt_seq_idx")
+  @@index([attempt_id, occurred_at_client], map: "registro_evento_attempt_time_idx")
+  @@index([event_id], map: "registro_evento_evento_idx")
+}
+
+model registro_nota {
+  id              String    @id @db.Uuid
+  attempt_id      String    @db.Uuid
+  scope_key       String    @db.VarChar(300)
+  title           String?   @db.VarChar(300)
+  state           String    @db.VarChar(16) @default("active")
+  current_revision Int      @default(1)
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @updatedAt @db.Timestamptz(6)
+  archived_at     DateTime? @db.Timestamptz(6)
+  attempt         registro_intento @relation(fields: [attempt_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_registro_nota_intento")
+  revisions       registro_nota_revision[]
+
+  @@index([attempt_id, state, updated_at], map: "registro_nota_attempt_estado_idx")
+}
+
+model registro_nota_revision {
+  id                String    @id @db.Uuid
+  note_id           String    @db.Uuid
+  attempt_id        String    @db.Uuid
+  revision          Int
+  text              String    @db.Text
+  resource_refs     Json
+  author_role       String    @db.VarChar(16)
+  operation_id      String    @db.VarChar(64)
+  client_created_at DateTime? @db.Timestamptz(6)
+  created_at_server DateTime  @default(now()) @db.Timestamptz(6)
+  previous_revision Int?
+  context           Json      @default("{}")
+  note              registro_nota @relation(fields: [note_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_registro_revision_nota")
+  attempt           registro_intento @relation(fields: [attempt_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_registro_revision_intento")
+
+  @@unique([note_id, revision], map: "registro_revision_numero_key")
+  @@unique([attempt_id, operation_id], map: "registro_revision_operacion_key")
+  @@index([attempt_id, created_at_server], map: "registro_revision_attempt_idx")
+}
+
+model registro_borrador {
+  id            String    @id @db.Uuid
+  attempt_id    String    @db.Uuid
+  scope_key     String    @db.VarChar(300)
+  text          String    @db.Text
+  resource_refs Json
+  version       Int       @default(1)
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime  @updatedAt @db.Timestamptz(6)
+  attempt       registro_intento @relation(fields: [attempt_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_registro_borrador_intento")
+
+  @@unique([attempt_id, scope_key], map: "registro_borrador_scope_key")
+}
+
+model registro_diagnostico {
+  id                  String    @id @db.Uuid
+  attempt_id          String    @db.Uuid
+  kind                String    @db.VarChar(16)
+  revision            Int
+  text                String    @db.Text
+  cited_refs          Json
+  context             Json      @default("{}")
+  operation_id        String    @db.VarChar(64)
+  sealed_at_server    DateTime  @default(now()) @db.Timestamptz(6)
+  previous_diagnosis_id String? @db.Uuid
+  attempt             registro_intento @relation(fields: [attempt_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_registro_diagnostico_intento")
+
+  @@unique([attempt_id, kind, revision], map: "registro_diagnostico_revision_key")
+  @@unique([attempt_id, operation_id], map: "registro_diagnostico_operacion_key")
+}
+
+model registro_entrega {
+  id                    String    @id @db.Uuid
+  attempt_id            String    @unique @db.Uuid
+  delivered_at_server   DateTime  @default(now()) @db.Timestamptz(6)
+  snapshot_version      Int
+  snapshot              Json
+  content_hash          String    @db.VarChar(80)
+  cutoff_server_sequence Int
+  receipt               Json
+  limites               Json
+  attempt               registro_intento @relation(fields: [attempt_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_registro_entrega_intento")
+}
+
+model registro_artefacto {
+  id           String    @id @db.Uuid
+  attempt_id   String    @db.Uuid
+  kind         String    @db.VarChar(32)
+  content_hash String    @db.VarChar(80)
+  content      Json
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  attempt      registro_intento @relation(fields: [attempt_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_registro_artefacto_intento")
+
+  @@index([attempt_id, created_at], map: "registro_artefacto_attempt_idx")
+}
+
+model registro_operacion {
+  id            String    @id @db.Uuid
+  attempt_id    String    @db.Uuid
+  operation_id  String    @db.VarChar(64)
+  kind          String    @db.VarChar(32)
+  request_hash  String    @db.VarChar(80)
+  result        Json
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  attempt       registro_intento @relation(fields: [attempt_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_registro_operacion_intento")
+
+  @@unique([attempt_id, operation_id], map: "registro_operacion_id_key")
+  @@index([attempt_id, created_at], map: "registro_operacion_attempt_idx")
+}
+
+model registro_exportacion {
+  id             String    @id @db.Uuid
+  attempt_id     String    @db.Uuid
+  id_profesor    Int
+  export_kind    String    @db.VarChar(16)
+  generated_at   DateTime  @default(now()) @db.Timestamptz(6)
+  cutoff         Json
+  content_hash   String    @db.VarChar(80)
+  attempt        registro_intento @relation(fields: [attempt_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_registro_exportacion_intento")
+  profesor       profesor  @relation(fields: [id_profesor], references: [id_profesor], onDelete: NoAction, onUpdate: NoAction, map: "fk_registro_exportacion_profesor")
+
+  @@index([attempt_id, generated_at], map: "registro_exportacion_attempt_idx")
+  @@index([id_profesor, generated_at], map: "registro_exportacion_profesor_idx")
+}

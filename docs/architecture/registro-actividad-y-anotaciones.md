@@ -242,14 +242,35 @@ sí pueden aparecer cuando el caso lo requiere.
 
 ## Cobertura de instrumentación
 
-Cubierto: escena 3D (selección, menú contextual, Anotar), escritorio (abrir,
-cerrar, cambiar ventana activa), correo de AndinaPay, VS Code simulado,
-repositorio y diffs, banco criptográfico y resultados de prueba, bitácora.
+Cubierto: escena 3D (selección, menú contextual, Anotar, entrada a zona),
+cambio de pantalla, entrada y salida del escritorio, controles semánticos del
+escritorio, correo de AndinaPay, VS Code simulado, repositorio y diffs, banco
+criptográfico y resultados de prueba, bitácora.
 
 No cubierto a propósito: movimiento de cámara, scroll y coordenadas, teclado y
 portapapeles, búsquedas antes de su envío explícito, páginas fuera de CyberSim.
 La ausencia de eventos de una superficie no demuestra que el estudiante no la
 visitó; solo indica que no está instrumentada.
+
+## Integración del registro paralelo (scenario-action-diagnostics)
+
+El worktree `codex-scenario-action-diagnostics-20261127` implementó por separado
+un registro de actividad con su propio contrato, backend `/activity`, proveedor
+React y panel de bitácora. Para no duplicar la captura ni la interfaz, ese
+trabajo se integró como puntos de captura adicionales dentro de este registro
+único:
+
+- `interface.screen.entered` — una vez por intento y ruta navegada.
+- `interface.zone.entered` — al entrar en una zona 3D, con `zoneId` y nombre.
+- `interface.desktop.entered` / `interface.desktop.left` — al entrar y salir del
+  modo escritorio sobre el monitor.
+- `interface.control.activated` — clic en controles semánticos (`button`,
+  `a[href]`, `role=button|tab|menuitem|option|treeitem`, `summary`, `select`,
+  checkboxes y radios), con `controlId` estable y etiqueta visible.
+
+Quedan fuera del alcance de esa captura los controles dentro de la propia interfaz
+del registro (`data-activity-ignore`), y el adaptador `data-activity-id` /
+`data-activity-scope` permite fijar referencias estables en controles nuevos.
 
 ## Migración
 

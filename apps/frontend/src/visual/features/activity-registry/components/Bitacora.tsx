@@ -15,6 +15,11 @@ const EVENT_LABELS: Record<ActivityEventType, string> = {
 	'technical.incident': 'Incidencia técnica',
 	'tab.visibility.changed': 'Visibilidad de la pestaña',
 	'window.focus.changed': 'Foco de la ventana',
+	'interface.screen.entered': 'Pantalla visitada',
+	'interface.zone.entered': 'Zona visitada',
+	'interface.desktop.entered': 'Escritorio abierto',
+	'interface.desktop.left': 'Escritorio cerrado',
+	'interface.control.activated': 'Control activado',
 	'entity.selected': 'Objeto seleccionado',
 	'resource.selected': 'Recurso seleccionado',
 	'entity.context-menu.opened': 'Menú contextual abierto',
@@ -73,6 +78,9 @@ function contentOf(event: {
 		'entityId',
 		'reason',
 		'state',
+		'route',
+		'zoneId',
+		'controlId',
 	]) {
 		const value = payload[key]
 		if (typeof value === 'string' && value) return value

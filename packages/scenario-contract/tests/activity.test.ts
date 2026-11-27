@@ -48,6 +48,55 @@ describe('activity contracts', () => {
 		expect(invalid.errors.join(' ')).toContain('payload.solution')
 	})
 
+	it('records interface navigation and semantic control activation', () => {
+		expect(
+			validateActivityEvent(
+				event({
+					type: 'interface.screen.entered',
+					resourceRefs: [],
+					payload: { route: '/escenarios/andinapay' },
+				}),
+			).ok,
+		).toBe(true)
+		expect(
+			validateActivityEvent(
+				event({
+					type: 'interface.zone.entered',
+					payload: { zoneId: 3, detail: 'Sala de servidores' },
+				}),
+			).ok,
+		).toBe(true)
+		expect(
+			validateActivityEvent(
+				event({
+					type: 'interface.desktop.entered',
+					payload: { deviceId: 7, detail: 'PC analista' },
+				}),
+			).ok,
+		).toBe(true)
+		expect(
+			validateActivityEvent(
+				event({
+					type: 'interface.control.activated',
+					payload: { controlId: 'desktop:deploy', label: 'Desplegar' },
+				}),
+			).ok,
+		).toBe(true)
+		expect(
+			validateActivityEvent(
+				event({ type: 'interface.screen.entered', payload: {} }),
+			).ok,
+		).toBe(false)
+		expect(
+			validateActivityEvent(
+				event({
+					type: 'interface.control.activated',
+					payload: { controlId: 'x', label: 'y', answer: 'secret' },
+				}),
+			).ok,
+		).toBe(false)
+	})
+
 	it('rejects events with a non-UTC clock, bad sequences and oversized payloads', () => {
 		expect(
 			validateActivityEvent(

@@ -171,6 +171,26 @@ export const ACTIVITY_EVENT_CATALOG = {
 		required: ['state'],
 		allowed: ['state', 'detail'],
 	},
+	'interface.screen.entered': {
+		required: ['route'],
+		allowed: ['route', 'detail'],
+	},
+	'interface.zone.entered': {
+		required: ['zoneId'],
+		allowed: ['zoneId', 'detail'],
+	},
+	'interface.desktop.entered': {
+		required: [],
+		allowed: ['deviceId', 'detail'],
+	},
+	'interface.desktop.left': {
+		required: [],
+		allowed: ['deviceId', 'detail'],
+	},
+	'interface.control.activated': {
+		required: ['controlId'],
+		allowed: ['controlId', 'label', 'detail'],
+	},
 	'entity.selected': {
 		required: ['entityId', 'entityType'],
 		allowed: ['entityId', 'entityType', 'detail'],

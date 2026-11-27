@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
 
 import { useActivityRegistry } from '../ActivityRegistryProvider'
 import styles from '../styles/ActivityRegistry.module.css'
@@ -12,6 +13,43 @@ function noticeKey(attemptId: string): string {
 export function ActivityRegistryHost() {
 	const registry = useActivityRegistry()
 	const [showNotice, setShowNotice] = useState(false)
+	const location = useLocation()
+	const record = registry.record
+	const lastScreen = useRef<string | null>(null)
+
+	useEffect(() => {
+		if (!registry.attemptId) return
+		const visit = `${registry.attemptId}:${location.pathname}`
+		if (lastScreen.current === visit) return
+		lastScreen.current = visit
+		void record('interface.screen.entered', [], { route: location.pathname })
+	}, [record, registry.attemptId, location.pathname])
+
+	useEffect(() => {
+		const onClick = (event: MouseEvent) => {
+			if (!(event.target instanceof Element)) return
+			if (event.target.closest('[data-activity-ignore]')) return
+			const control = event.target.closest<HTMLElement>(
+				'button,a[href],[role="button"],[role="tab"],[role="menuitem"],[role="option"],[role="treeitem"],summary,select,input[type="checkbox"],input[type="radio"],[data-activity-id]',
+			)
+			if (!control || control.matches(':disabled,[aria-disabled="true"]'))
+				return
+			const label =
+				control.getAttribute('aria-label') ||
+				control.title ||
+				control.textContent?.trim().replace(/\s+/g, ' ').slice(0, 120) ||
+				control.tagName
+			const scope =
+				control.closest<HTMLElement>('[data-activity-scope]')?.dataset
+					.activityScope ?? location.pathname
+			const controlId =
+				control.dataset.activityId ||
+				`${scope}:${control.id || control.dataset.path || control.dataset.repoRow || label}`
+			void record('interface.control.activated', [], { controlId, label })
+		}
+		document.addEventListener('click', onClick, true)
+		return () => document.removeEventListener('click', onClick, true)
+	}, [record, location.pathname])
 
 	useEffect(() => {
 		if (!registry.attemptId || registry.status !== 'ready') return
@@ -36,7 +74,7 @@ export function ActivityRegistryHost() {
 	}
 
 	return (
-		<>
+		<div data-activity-ignore style={{ display: 'contents' }}>
 			<button
 				type="button"
 				className={styles.bitacoraButton}
@@ -240,6 +278,6 @@ export function ActivityRegistryHost() {
 
 			<AnnotationPanel />
 			<Bitacora />
-		</>
+		</div>
 	)
 }

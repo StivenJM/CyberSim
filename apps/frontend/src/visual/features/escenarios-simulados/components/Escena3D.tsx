@@ -1,6 +1,7 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { useModelsReady } from '../../../common/components/ModelPreloader'
 import { useScreenTransition } from '../../../common/contexts/ScreenTransitionContext'
+import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import {
 	DEFAULT_CONTROLS_CONFIG,
 	DEFAULT_ENVIRONMENT_CONFIG,
@@ -34,6 +35,24 @@ const Escena3D: React.FC = () => {
 		hideZoneToast,
 	} = useECSSceneContext()
 	const { isZooming, desktopMode } = useScreenTransition()
+	const registry = useOptionalActivityRegistry()
+	const record = registry?.record
+	const attemptId = registry?.attemptId
+	const lastZone = useRef<string | null>(null)
+
+	useEffect(() => {
+		if (!record || zonaActual === null) return
+		const visit = `${attemptId ?? ''}:${zonaActual}`
+		if (lastZone.current === visit) return
+		lastZone.current = visit
+		const label =
+			zonasDisponibles.find((zone) => zone.id === zonaActual)?.nombre ??
+			`Zona ${zonaActual}`
+		void record('interface.zone.entered', [], {
+			zoneId: zonaActual,
+			detail: label,
+		})
+	}, [record, attemptId, zonaActual, zonasDisponibles])
 
 	const modelsReady = useModelsReady()
 	const [isReady, setIsReady] = React.useState(false)

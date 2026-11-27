@@ -69,7 +69,7 @@ Reloj narrativo: 2026-10-26, zona `America/Guayaquil`; no sincronizarlo con relo
 | `incident/notice.txt` | 08:30: aviso anónimo, fragmento exacto `SYN-001 / tok_demo_A`, adjunto `partial-v1.json`; origen no autenticado |
 | `repo/AP-H1` | 2026-08-03 10:00, «bootstrap settlement API»; copia literal del backend FastAPI de ejemplo: `app/config.py` (token `andinapay-demo-only-k1-7d13b59f` como respaldo), `app/api/`, `app/services/`, `app/data/settlement_archive.json`, `docs/service-notes.md`; solo código escrito, sin `.venv` ni cachés |
 | `repo/AP-H2` | 2026-09-01 11:00; conserva la misma copia del backend de ejemplo |
-| `repo/AP-H3` | 2026-10-24 16:00, HEAD; conserva la misma copia del backend de ejemplo; el token sigue en `app/config.py` y `.env` |
+| `repo/AP-H3` | 2026-10-24 16:00, HEAD; conserva la misma copia del backend de ejemplo; el token sigue en `app/config.py`. `.env` existe solo en el checkout local (ignorado por git) y nunca aparece en el repositorio |
 | `repo/AP-H3/public-config.txt` | `MERCHANT_PUBLIC_ID=merchant-demo-17`; identificador público, no clave de cifrado; no justifica rotación |
 | `data/partial-v1.json` | Copias R01 y R02 cifradas con `legacy-demo`; detalle bit a bit en anexo |
 | `data/current-index.csv` | `R01,legacy-demo,v1`; `R02,legacy-demo,v1`; `R03,archive-independent,v1` |

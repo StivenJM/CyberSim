@@ -1,5 +1,6 @@
 import {
 	ANDINAPAY_ARTIFACTS,
+	ANDINAPAY_CHECKOUT_FILES,
 	ANDINAPAY_ENVELOPES,
 	ANDINAPAY_KEYS,
 	ANDINAPAY_REVISIONS,
@@ -416,7 +417,9 @@ export function materialLines(reference: string): readonly string[] {
 	const artifact = ANDINAPAY_ARTIFACTS.find((entry) => entry.path === reference)
 	if (artifact) return artifact.lines
 	const current = revisionById('AP-H3')
-	const file = current?.files.find((entry) => entry.path === reference)
+	const file =
+		current?.files.find((entry) => entry.path === reference) ??
+		ANDINAPAY_CHECKOUT_FILES.find((entry) => entry.path === reference)
 	if (file) return file.lines
 	const revision = revisionById(reference as AndinaPayRevisionId)
 	if (revision) {
@@ -474,7 +477,10 @@ function ExpedienteView({
 
 	const tree = useMemo(() => {
 		const current = revisionById('AP-H3')
-		const paths = current?.files.map((file) => file.path) ?? []
+		const paths = [
+			...(current?.files.map((file) => file.path) ?? []),
+			...ANDINAPAY_CHECKOUT_FILES.map((file) => file.path),
+		]
 		return buildTree([...new Set(paths)])
 	}, [])
 

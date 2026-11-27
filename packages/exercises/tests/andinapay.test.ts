@@ -16,6 +16,7 @@ import {
 } from '../src/andinapay/model.js'
 import {
 	ANDINAPAY_ARTIFACTS,
+	ANDINAPAY_CHECKOUT_FILES,
 	ANDINAPAY_PROPOSED_CHANGE,
 	ANDINAPAY_REVISIONS,
 	searchRevision,
@@ -108,7 +109,7 @@ const LEAKED_TOKEN = 'andinapay-demo-only-k1-7d13b59f'
 describe('andinaPay repository fixtures', () => {
 	it('ships the authored FastAPI tree in every revision', () => {
 		for (const revision of ANDINAPAY_REVISIONS) {
-			expect(revision.files).toHaveLength(30)
+			expect(revision.files).toHaveLength(29)
 			const paths = revision.files.map((file) => file.path)
 			expect(paths).toEqual(
 				expect.arrayContaining([
@@ -121,7 +122,10 @@ describe('andinaPay repository fixtures', () => {
 				]),
 			)
 			expect(paths.some((path) => /\.venv|__pycache__/.test(path))).toBe(false)
+			expect(paths).not.toContain('.env')
+			expect(paths).toContain('.env.example')
 		}
+		expect(ANDINAPAY_CHECKOUT_FILES.map((file) => file.path)).toEqual(['.env'])
 	})
 
 	it('keeps the authored token in the example configuration', () => {

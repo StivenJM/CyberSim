@@ -519,7 +519,6 @@ const DOCS_SERVICE_NOTES_FILE: RepositoryFile = {
 const BASE_FILES: readonly RepositoryFile[] = [
 	README_FILE,
 	GITIGNORE,
-	ENV_LOCAL,
 	ENV_EXAMPLE,
 	REQUIREMENTS_FILE,
 	APP_INIT,
@@ -548,6 +547,12 @@ const BASE_FILES: readonly RepositoryFile[] = [
 	APP_SERVICES_PAYMENT_SERVICE,
 	DOCS_SERVICE_NOTES_FILE,
 ]
+
+/**
+ * Files that exist only in the local checkout. `.env` is gitignored, so it is
+ * never part of a revision or of the simulated GitHub repository.
+ */
+export const ANDINAPAY_CHECKOUT_FILES: readonly RepositoryFile[] = [ENV_LOCAL]
 
 export const ANDINAPAY_REVISIONS: readonly RepositoryRevision[] = [
 	{

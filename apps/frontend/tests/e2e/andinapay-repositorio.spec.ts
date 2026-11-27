@@ -65,11 +65,11 @@ test('el repositorio anida el proyecto y muestra el código real', {
 			'docs/service-notes.md',
 			'README.md',
 			'requirements.txt',
-			'.env',
 			'.env.example',
 			'.gitignore',
 		]),
 	)
+	expect(paths).not.toContain('.env')
 	expect(paths).not.toContain('src/server.ts')
 	expect(paths).not.toContain('package.json')
 	expect(paths).not.toContain('tsconfig.json')

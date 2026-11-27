@@ -103,6 +103,14 @@ Ejemplos de AndinaPay:
 - revisión: `andinapay:repository:AP-H1`;
 - prueba: `andinapay:test:<record>/<key>/v1:<key>`.
 
+Elementos de escritorio y redes usan las mismas referencias desde cualquier
+vista, de modo que una nota abierta en la escena 3D continúa en Redes o en el
+escritorio:
+
+- icono de aplicación: `desktop:tool:<toolId>` (`resourceKind = tool`);
+- estación de trabajo: `scene:device:<entidadId>`;
+- router, servidor, switch, VPN, zona o Internet: `scene:entity:<entidadId>`.
+
 Los fragmentos conservan archivo, revisión y líneas. Si el archivo cambia, una
 nota anterior sigue apuntando a su versión original. El servidor valida las
 referencias contra la revisión del escenario declarada al crear el intento.
@@ -243,7 +251,9 @@ sí pueden aparecer cuando el caso lo requiere.
 ## Cobertura de instrumentación
 
 Cubierto: escena 3D (selección, menú contextual, Anotar, entrada a zona),
-cambio de pantalla, entrada y salida del escritorio, controles semánticos del
+cambio de pantalla, entrada y salida del escritorio, iconos del escritorio
+(menú contextual con Anotar), topología de redes (nodos, zonas e Internet con
+menú contextual y Anotar en el panel del dispositivo), controles semánticos del
 escritorio, correo de AndinaPay, VS Code simulado, repositorio y diffs, banco
 criptográfico y resultados de prueba, bitácora.
 

@@ -20,6 +20,8 @@ export interface ZonaTopologia {
 
 export interface Topologia {
 	zonas: ZonaTopologia[]
+	/** Entidad ECS de la red Internet global, para anotaciones estables. */
+	internetEntidadId?: Entidad
 }
 
 export interface LayoutConfig {
@@ -49,6 +51,7 @@ function calcularPosicionesZona(
 	zona: ZonaTopologia,
 	xOffset: number,
 	config: LayoutConfig,
+	internetEntidadId?: Entidad,
 ): { nodes: TopologiaNode[]; groupWidth: number } {
 	const nodes: TopologiaNode[] = []
 	const routers = zona.nodos.filter(
@@ -69,7 +72,7 @@ function calcularPosicionesZona(
 		id: `group-${zona.id}`,
 		type: 'group',
 		position: { x: xOffset, y: 50 },
-		data: { label: zona.nombre },
+		data: { label: zona.nombre, entidadId: zona.entidadZona },
 		style: {
 			width: groupWidth,
 			height: config.groupHeight,
@@ -141,7 +144,14 @@ function calcularPosicionesZona(
 			x: xOffset + groupWidth / 2 - 20,
 			y: config.bottomY + 150,
 		},
-		data: { label: 'Internet', tipo: 'Internet', conectado: true },
+		data: {
+			label: 'Internet',
+			tipo: 'Internet',
+			conectado: true,
+			...(internetEntidadId !== undefined
+				? { entidadId: internetEntidadId }
+				: {}),
+		},
 		draggable: false,
 		selectable: false,
 	})
@@ -165,6 +175,7 @@ export function generarNodos(
 			zona,
 			xOffset,
 			layoutConfig,
+			topologia.internetEntidadId,
 		)
 		allNodes.push(...nodes)
 		xOffset += groupWidth + layoutConfig.espaciadoZonas

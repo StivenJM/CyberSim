@@ -120,6 +120,11 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	const [iconoSeleccionado, setIconoSeleccionado] = useState<VentanaId | null>(
 		null,
 	)
+	const [menuIcono, setMenuIcono] = useState<{
+		id: VentanaId
+		x: number
+		y: number
+	} | null>(null)
 	const [ordenZ, setOrdenZ] = useState<VentanaId[]>([])
 	const [snapPreviewZone, setSnapPreviewZone] = useState<SnapZone>(null)
 	const ultimoClick = useRef<{ id: VentanaId; time: number } | null>(null)
@@ -359,6 +364,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 
 	const handleClickIcono = (e: React.MouseEvent, id: VentanaId) => {
 		e.stopPropagation()
+		setMenuIcono(null)
 		const ahora = Date.now()
 		if (
 			ultimoClick.current &&
@@ -372,6 +378,44 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 			ultimoClick.current = { id, time: ahora }
 		}
 	}
+
+	const handleContextMenuIcono = (e: React.MouseEvent<HTMLDivElement>) => {
+		const target = (e.target as HTMLElement).closest<HTMLElement>(
+			'[data-app-id]',
+		)
+		const id = target?.dataset.appId as VentanaId | undefined
+		if (!id || !ventanasConfig.some((entry) => entry.id === id)) return
+		e.preventDefault()
+		e.stopPropagation()
+		setIconoSeleccionado(id)
+		setMenuIcono({ id, x: e.clientX, y: e.clientY })
+	}
+
+	const anotarIcono = (id: VentanaId) => {
+		setMenuIcono(null)
+		if (!registry || !escenario) return
+		const config = ventanasConfig.find((entry) => entry.id === id)
+		if (!config) return
+		const ref = toolRef(escenario, id, config.titulo)
+		void registry.openAnnotation([ref], `Anotación · ${config.titulo}`)
+	}
+
+	useEffect(() => {
+		if (!menuIcono) return
+		const cerrarFuera = (event: PointerEvent) => {
+			const target = event.target as HTMLElement | null
+			if (!target?.closest('[data-menu-icono]')) setMenuIcono(null)
+		}
+		const cerrarConEscape = (event: KeyboardEvent) => {
+			if (event.key === 'Escape') setMenuIcono(null)
+		}
+		document.addEventListener('pointerdown', cerrarFuera)
+		document.addEventListener('keydown', cerrarConEscape)
+		return () => {
+			document.removeEventListener('pointerdown', cerrarFuera)
+			document.removeEventListener('keydown', cerrarConEscape)
+		}
+	}, [menuIcono])
 
 	useEffect(() => {
 		if (dispositivos.length === 0) return
@@ -468,14 +512,20 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 						{/* biome-ignore lint/a11y/noStaticElementInteractions: This pointer surface delegates keyboard interaction to its child controls. */}
 						<div
 							className={styles.areaEscritorio}
-							onClick={() => setIconoSeleccionado(null)}
+							onClick={() => {
+								setIconoSeleccionado(null)
+								setMenuIcono(null)
+							}}
 							role="presentation"
 						>
+							{/* biome-ignore lint/a11y/noStaticElementInteractions: The icon buttons inside remain the keyboard controls; this container only delegates context menus to them. */}
 							<div
 								className={`${styles.iconosEscritorio} ${osCategory === 'linux' ? styles.iconosEscritorioLinux : ''}`}
+								onContextMenu={handleContextMenuIcono}
 							>
 								<button
 									className={`${styles.iconoApp} ${iconoSeleccionado === 'estePC' ? styles.iconoAppSeleccionado : ''}`}
+									data-app-id="estePC"
 									onClick={(e) => handleClickIcono(e, 'estePC')}
 								>
 									<div className={styles.iconoAppImagen}>
@@ -485,6 +535,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 								</button>
 								<button
 									className={`${styles.iconoApp} ${iconoSeleccionado === 'archivos' ? styles.iconoAppSeleccionado : ''}`}
+									data-app-id="archivos"
 									onClick={(e) => handleClickIcono(e, 'archivos')}
 								>
 									<div className={styles.iconoAppImagen}>
@@ -494,6 +545,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 								</button>
 								<button
 									className={`${styles.iconoApp} ${iconoSeleccionado === 'apps' ? styles.iconoAppSeleccionado : ''}`}
+									data-app-id="apps"
 									onClick={(e) => handleClickIcono(e, 'apps')}
 								>
 									<div className={styles.iconoAppImagen}>
@@ -503,6 +555,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 								</button>
 								<button
 									className={`${styles.iconoApp} ${iconoSeleccionado === 'configuracion' ? styles.iconoAppSeleccionado : ''}`}
+									data-app-id="configuracion"
 									onClick={(e) => handleClickIcono(e, 'configuracion')}
 								>
 									<div className={styles.iconoAppImagen}>
@@ -513,6 +566,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 								{appInstalada('FirmaChecker') && (
 									<button
 										className={`${styles.iconoApp} ${iconoSeleccionado === 'firmaChecker' ? styles.iconoAppSeleccionado : ''}`}
+										data-app-id="firmaChecker"
 										onClick={(e) => handleClickIcono(e, 'firmaChecker')}
 									>
 										<div
@@ -526,6 +580,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 								)}
 								<button
 									className={`${styles.iconoApp} ${iconoSeleccionado === 'vpn' ? styles.iconoAppSeleccionado : ''}`}
+									data-app-id="vpn"
 									onClick={(e) => handleClickIcono(e, 'vpn')}
 								>
 									<div className={styles.iconoAppImagen}>
@@ -536,6 +591,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 								{appInstalada('Net-Scan Viz') && (
 									<button
 										className={`${styles.iconoApp} ${iconoSeleccionado === 'netScanViz' ? styles.iconoAppSeleccionado : ''}`}
+										data-app-id="netScanViz"
 										onClick={(e) => handleClickIcono(e, 'netScanViz')}
 									>
 										<div className={styles.iconoAppImagen}>
@@ -547,6 +603,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 								{appInstalada('Company Social-Searcher') && (
 									<button
 										className={`${styles.iconoApp} ${iconoSeleccionado === 'socialSearcher' ? styles.iconoAppSeleccionado : ''}`}
+										data-app-id="socialSearcher"
 										onClick={(e) => handleClickIcono(e, 'socialSearcher')}
 									>
 										<div
@@ -563,6 +620,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 								{appInstalada('Phish-Matic') && (
 									<button
 										className={`${styles.iconoApp} ${iconoSeleccionado === 'phishMatic' ? styles.iconoAppSeleccionado : ''}`}
+										data-app-id="phishMatic"
 										onClick={(e) => handleClickIcono(e, 'phishMatic')}
 									>
 										<div
@@ -576,6 +634,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 								)}
 								<button
 									className={`${styles.iconoApp} ${iconoSeleccionado === 'consola' ? styles.iconoAppSeleccionado : ''}`}
+									data-app-id="consola"
 									onClick={(e) => handleClickIcono(e, 'consola')}
 								>
 									<div className={styles.iconoAppImagen}>
@@ -588,6 +647,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 										<button
 											type="button"
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'andinapayCorreo' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="andinapayCorreo"
 											onClick={(e) => handleClickIcono(e, 'andinapayCorreo')}
 										>
 											<div className={styles.iconoAppImagen}>
@@ -597,6 +657,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 										</button>
 										<button
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'andinapayExpediente' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="andinapayExpediente"
 											onClick={(e) =>
 												handleClickIcono(e, 'andinapayExpediente')
 											}
@@ -615,6 +676,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 										</button>
 										<button
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'andinapayRepositorio' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="andinapayRepositorio"
 											onClick={(e) =>
 												handleClickIcono(e, 'andinapayRepositorio')
 											}
@@ -631,6 +693,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 										</button>
 										<button
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'andinapayBanco' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="andinapayBanco"
 											onClick={(e) => handleClickIcono(e, 'andinapayBanco')}
 										>
 											<div className={styles.iconoAppImagen}>
@@ -640,6 +703,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 										</button>
 										<button
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'andinapayCierre' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="andinapayCierre"
 											onClick={(e) => handleClickIcono(e, 'andinapayCierre')}
 										>
 											<div className={styles.iconoAppImagen}>
@@ -686,6 +750,22 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 								/>
 							)}
 						</div>
+						{menuIcono && registry && escenario ? (
+							<div
+								className={styles.menuContextual}
+								data-menu-icono
+								role="menu"
+								style={{ top: menuIcono.y, left: menuIcono.x }}
+							>
+								<button
+									type="button"
+									role="menuitem"
+									onClick={() => anotarIcono(menuIcono.id)}
+								>
+									Anotar
+								</button>
+							</div>
+						) : null}
 						<div
 							className={`${styles.barraTareas} ${getTaskbarThemeClass(osCategory)}`}
 						>

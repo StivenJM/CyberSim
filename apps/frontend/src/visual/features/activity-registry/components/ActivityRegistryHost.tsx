@@ -223,6 +223,21 @@ export function ActivityRegistryHost() {
 				</div>
 			) : null}
 
+			{registry.readOnly ? (
+				<div
+					className={`${styles.banner} ${styles.bannerError}`}
+					style={{
+						position: 'fixed',
+						left: 16,
+						bottom: 80,
+						zIndex: 61,
+						maxWidth: 360,
+					}}
+				>
+					Este intento ya está cerrado. La bitácora es de solo lectura.
+				</div>
+			) : null}
+
 			<AnnotationPanel />
 			<Bitacora />
 		</>

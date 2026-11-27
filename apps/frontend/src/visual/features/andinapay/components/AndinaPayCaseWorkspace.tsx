@@ -1655,7 +1655,9 @@ export function AndinaPayCierreWindow() {
 		setMessage(null)
 		const currentReport = report ?? (await verifyAndinaPay(ctx.state))
 		setReport(currentReport)
-		const artifact = await ctx.applyCommand({ kind: 'submit_artifact' })
+		const artifact = ctx.state.artifactSubmitted
+			? ctx.state
+			: await ctx.applyCommand({ kind: 'submit_artifact' })
 		if (!artifact) {
 			setMessage('No se pudo preparar la entrega t�cnica.')
 			setBusy(false)

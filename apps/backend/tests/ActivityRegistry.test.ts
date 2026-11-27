@@ -403,6 +403,41 @@ describe('ActivityRegistryService', () => {
 		expect(context.repo.snapshot().exports).toHaveLength(1)
 	})
 
+	it('takes over a session explicitly and fences the previous writer', async () => {
+		const { service, attemptId } = await prepared()
+		const forced = await service.openSession(1, attemptId, {
+			sessionId: 'session-2',
+			force: true,
+		})
+		expect(forced.session.generation).toBe(2)
+		await expect(
+			service.heartbeat(1, attemptId, {
+				sessionId: 'session-1',
+				generation: 1,
+			}),
+		).rejects.toMatchObject({ code: 'STALE_WRITER_SESSION' })
+	})
+
+	it('never exposes a personal practice through the teacher export', async () => {
+		const context = setup()
+		context.repo.addStudent({ id: 2, codigoUnico: 2, nombre: 'Práctica' }, [])
+		const practice = await context.service.createOrResume(
+			2,
+			createInput({
+				creationKey: 'practice-key',
+				courseId: undefined,
+				modality: 'practice',
+				caseLedgerAttemptId: undefined,
+			}),
+		)
+		await context.service.openSession(2, practice.attempt.id, {
+			sessionId: 'practice-session',
+		})
+		await expect(
+			context.service.exportForTeacher(7, practice.attempt.id),
+		).rejects.toMatchObject({ code: 'FORBIDDEN_PERSONAL_PRACTICE' })
+	})
+
 	it('keeps drafts separate from saved notes and resolves them before delivery', async () => {
 		const { service, attemptId } = await prepared()
 		const draft = await service.putDraft(1, attemptId, 'general', {

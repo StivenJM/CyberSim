@@ -151,6 +151,7 @@ export interface ActivityRegistry {
 	readonly annotation: AnnotationSession | null
 	readonly bitacoraOpen: boolean
 	readonly canWrite: boolean
+	readonly readOnly: boolean
 	readonly record: (
 		type: ActivityEventType,
 		refs: readonly ActivityResourceRef[],
@@ -312,6 +313,7 @@ export function ActivityRegistryProvider({
 	const [annotation, setAnnotation] = useState<AnnotationSession | null>(null)
 	const [bitacoraOpen, setBitacoraOpen] = useState(false)
 	const [retryToken, setRetryToken] = useState(0)
+	const [readOnly, setReadOnly] = useState(false)
 
 	const storageRef = useRef<ActivityStorage | null>(null)
 	const attemptRef = useRef<string | null>(null)
@@ -323,6 +325,7 @@ export function ActivityRegistryProvider({
 	const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const remoteDraftTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const backoffRef = useRef(0)
+	const savingNoteRef = useRef(false)
 	const annotationRef = useRef<AnnotationSession | null>(null)
 	annotationRef.current = annotation
 
@@ -330,6 +333,7 @@ export function ActivityRegistryProvider({
 	const canWrite =
 		status === 'ready' &&
 		attempt !== null &&
+		!readOnly &&
 		!requiresWriterRecovery &&
 		(attempt.modality === 'practice' || storageDurable)
 
@@ -734,7 +738,11 @@ export function ActivityRegistryProvider({
 
 		const create = async (courseId?: number) => {
 			const response = (await registryRequest<{
-				attempt: { id: string; modality: 'evaluation' | 'practice' }
+				attempt: {
+					id: string
+					modality: 'evaluation' | 'practice'
+					status?: string
+				}
 				replayed: boolean
 			}>('/', {
 				body: {
@@ -750,21 +758,37 @@ export function ActivityRegistryProvider({
 					storageVersion: 1,
 				},
 			})) as {
-				attempt: { id: string; modality: 'evaluation' | 'practice' }
+				attempt: {
+					id: string
+					modality: 'evaluation' | 'practice'
+					status?: string
+				}
 				replayed: boolean
 			}
 			return response.attempt
 		}
 
 		try {
-			let created: { id: string; modality: 'evaluation' | 'practice' }
+			let created: {
+				id: string
+				modality: 'evaluation' | 'practice'
+				status?: string
+			}
 			try {
 				created = savedAttempt
 					? (
 							(await registryRequest<{
-								attempt: { id: string; modality: 'evaluation' | 'practice' }
+								attempt: {
+									id: string
+									modality: 'evaluation' | 'practice'
+									status?: string
+								}
 							}>(`/${savedAttempt}`)) as {
-								attempt: { id: string; modality: 'evaluation' | 'practice' }
+								attempt: {
+									id: string
+									modality: 'evaluation' | 'practice'
+									status?: string
+								}
 							}
 						).attempt
 					: await create(initialCourseId)
@@ -805,6 +829,19 @@ export function ActivityRegistryProvider({
 				modality: created.modality,
 				manual: false,
 			})
+			const terminal =
+				created.status === 'delivered' || created.status === 'abandoned'
+			setReadOnly(terminal)
+			if (terminal) {
+				setStatus('ready')
+				await Promise.all([
+					fetchNotes(created.id),
+					refreshActivity(),
+					refreshDiagnosis(),
+				])
+				await refreshPending()
+				return
+			}
 			const sessionId =
 				sessionStorage.getItem(`cybersim:registro:session:${created.id}`) ??
 				randomId()
@@ -970,7 +1007,6 @@ export function ActivityRegistryProvider({
 						(entry) => entry.scopeKey === scopeKey,
 					)
 					if (remote) {
-						remoteDraft = remote
 						if (
 							Date.parse(remote.updatedAt) >
 								(latest ? Date.parse(latest.createdAtServer) : 0) &&
@@ -1061,6 +1097,7 @@ export function ActivityRegistryProvider({
 		const id = attemptRef.current
 		const storage = storageRef.current
 		if (!current || !id || !storage) return
+		if (savingNoteRef.current) return
 		if (current.editorState === 'saving') return
 		if (current.text.length > 10_000) {
 			setAnnotation({
@@ -1095,6 +1132,7 @@ export function ActivityRegistryProvider({
 			body,
 			createdAt: new Date().toISOString(),
 		}
+		savingNoteRef.current = true
 		await storage.putOperation(operation)
 		await storage.putDraft({
 			key: `${id}:${current.scopeKey}`,
@@ -1146,6 +1184,8 @@ export function ActivityRegistryProvider({
 			})
 			setSyncState(storage.durable ? 'pending' : 'blocked')
 			scheduleFlush(4_000)
+		} finally {
+			savingNoteRef.current = false
 		}
 	}, [applyNote, refreshPending, scheduleFlush, sendOperation])
 
@@ -1456,6 +1496,7 @@ export function ActivityRegistryProvider({
 			annotation,
 			bitacoraOpen,
 			canWrite,
+			readOnly,
 			record,
 			openAnnotation,
 			openGeneralAnnotation,
@@ -1516,6 +1557,7 @@ export function ActivityRegistryProvider({
 			restoreNote,
 			addAnnotationReference,
 			retry,
+			readOnly,
 			saveAnnotation,
 			saveDiagnosis,
 			scenarioMeta?.slug,

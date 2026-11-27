@@ -1421,13 +1421,11 @@ export class ActivityRegistryService {
 			}
 		} else {
 			exportKind = 'in-progress'
-			const cutoff = await this.repo.maxEventSequence(attemptId)
 			document = await this.buildExportDocument({
 				attempt,
 				exportKind,
 				exportId: randomUUID(),
 				generatedAt: timestamp,
-				cutoffOverride: cutoff,
 				deliveryReceipt: null,
 			})
 		}
@@ -1496,7 +1494,7 @@ export class ActivityRegistryService {
 		readonly exportKind: 'in-progress' | 'delivered'
 		readonly exportId: string
 		readonly generatedAt: string
-		readonly cutoffOverride: number
+		readonly cutoffOverride?: number
 		readonly deliveryReceipt: ActivityDelivery | null
 	}): Promise<Readonly<Record<string, unknown>>> {
 		const { attempt } = options
@@ -1512,7 +1510,8 @@ export class ActivityRegistryService {
 		// que ya estuviera persistida cuando se tomó la lectura.
 		const events = await this.allEvents(attempt.id)
 		const delivery = options.deliveryReceipt
-		const cutoffSequence = options.cutoffOverride
+		const cutoffSequence =
+			options.cutoffOverride ?? (await this.repo.maxEventSequence(attempt.id))
 		const includedEvents = events.filter(
 			(event) => event.serverSequence <= cutoffSequence,
 		)

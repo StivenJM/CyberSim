@@ -440,16 +440,24 @@ export class PrismaRegistryRepository implements RegistryRepository {
 		slug: string,
 		revisionId?: string,
 	): Promise<ScenarioRevisionInfo | null> {
+		const isUuid = Boolean(
+			revisionId &&
+				/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+					revisionId,
+				),
+		)
 		const row = await prisma.revision_escenario.findFirst({
 			where: {
 				escenario: { slug },
 				...(revisionId
-					? {
-							OR: [
-								{ id_revision_escenario: revisionId },
-								{ content_hash: revisionId },
-							],
-						}
+					? isUuid
+						? {
+								OR: [
+									{ id_revision_escenario: revisionId },
+									{ content_hash: revisionId },
+								],
+							}
+						: { content_hash: revisionId }
 					: {}),
 			},
 			orderBy: { numero: 'desc' },

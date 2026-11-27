@@ -323,15 +323,14 @@ export function useAndinaPayAttempt(): AndinaPayAttempt {
 	)
 
 	const deliver = useCallback(
-		async (state: AndinaPayState, report: ExerciseReport) => {
-			await recordTests(report)
+		async (state: AndinaPayState, _report: ExerciseReport) => {
 			await command({
 				kind: 'deliver',
 				evidenceHash: await hashState(state),
 				teacherBattery: { batteryId: 'server-battery-pending', tests: [] },
 			})
 		},
-		[command, recordTests],
+		[command],
 	)
 
 	const recordExplanation = useCallback(

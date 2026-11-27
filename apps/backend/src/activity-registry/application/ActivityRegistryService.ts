@@ -240,6 +240,7 @@ export class ActivityRegistryService {
 	async createOrResume(
 		studentIdInput: number | null,
 		input: CreateAttemptInput,
+		actorAuthUserId: number,
 	): Promise<CreatedAttempt> {
 		const studentId = assertStudent(studentIdInput)
 		this.validateCreate(input)
@@ -284,7 +285,7 @@ export class ActivityRegistryService {
 		if (input.caseLedgerAttemptId) {
 			ledger = await this.repo.findLedgerAttempt(input.caseLedgerAttemptId)
 			if (!ledger) throw new ServiceError('LEDGER_NOT_FOUND', 404)
-			if (ledger.actorPseudonym !== attemptPseudonym(studentId)) {
+			if (ledger.actorPseudonym !== attemptPseudonym(actorAuthUserId)) {
 				throw new ServiceError('FORBIDDEN', 403)
 			}
 			if (input.caseId && ledger.caseId !== input.caseId) {
@@ -425,6 +426,7 @@ export class ActivityRegistryService {
 		studentIdInput: number | null,
 		attemptId: string,
 		ledgerAttemptId: string,
+		actorAuthUserId: number,
 	): Promise<ActivityAttempt> {
 		const studentId = assertStudent(studentIdInput)
 		const attempt = await this.getForStudent(studentId, attemptId)
@@ -437,7 +439,7 @@ export class ActivityRegistryService {
 		}
 		const ledger = await this.repo.findLedgerAttempt(ledgerAttemptId)
 		if (!ledger) throw new ServiceError('LEDGER_NOT_FOUND', 404)
-		if (ledger.actorPseudonym !== attemptPseudonym(studentId)) {
+		if (ledger.actorPseudonym !== attemptPseudonym(actorAuthUserId)) {
 			throw new ServiceError('FORBIDDEN', 403)
 		}
 		if (attempt.caseId && attempt.caseId !== ledger.caseId) {
@@ -462,7 +464,11 @@ export class ActivityRegistryService {
 		studentIdInput: number | null,
 		attemptId: string,
 		input: OpenSessionInput,
-	): Promise<{ attempt: ActivityAttempt; session: ActivitySession }> {
+	): Promise<{
+		attempt: ActivityAttempt
+		session: ActivitySession
+		lastClientSequence: number
+	}> {
 		const studentId = assertStudent(studentIdInput)
 		const attempt = await this.getForStudent(studentId, attemptId)
 		this.assertWritableAttempt(attempt)
@@ -476,7 +482,13 @@ export class ActivityRegistryService {
 				throw new ServiceError('SESSION_OWNED_BY_OTHER_ATTEMPT', 409)
 			}
 			if (existingSession.status === 'active') {
-				return { attempt, session: existingSession }
+				return {
+					attempt,
+					session: existingSession,
+					lastClientSequence: await this.repo.maxClientSequence(
+						existingSession.id,
+					),
+				}
 			}
 			throw new ServiceError('SESSION_CLOSED', 409)
 		}
@@ -528,7 +540,7 @@ export class ActivityRegistryService {
 			nextStatus: 'active',
 			force: input.force,
 		})
-		return { attempt: updated, session }
+		return { attempt: updated, session, lastClientSequence: 0 }
 	}
 
 	async heartbeat(

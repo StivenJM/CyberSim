@@ -113,6 +113,14 @@ function studentIdOf(request: Request): number {
 	return id
 }
 
+function authUserIdOf(request: Request): number {
+	const id = request.user?.id_usuario_auth
+	if (id === undefined) {
+		throw new ServiceError('INVALID_TOKEN', 401)
+	}
+	return id
+}
+
 function teacherIdOf(request: Request): number {
 	const id = request.user?.id_profesor
 	if (request.user?.role !== 'profesor' || id === undefined) {
@@ -172,6 +180,7 @@ export function createActivityRouter(
 		const result = await service.createOrResume(
 			studentIdOf(request),
 			parseCreate(request.body),
+			authUserIdOf(request),
 		)
 		response.status(result.replayed ? 200 : 201).json({
 			status: 'ok',
@@ -286,6 +295,7 @@ export function createActivityRouter(
 					required: true,
 					max: 64,
 				}) as string,
+				authUserIdOf(request),
 			)
 			response.json({ status: 'ok', attempt })
 		},

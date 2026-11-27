@@ -74,6 +74,7 @@ export interface RegistryRepository {
 
 	createSession(session: ActivitySession): Promise<ActivitySession>
 	getSession(sessionId: string): Promise<ActivitySession | null>
+	maxClientSequence(sessionId: string): Promise<number>
 	getLatestSession(attemptId: string): Promise<ActivitySession | null>
 	updateSession(
 		sessionId: string,

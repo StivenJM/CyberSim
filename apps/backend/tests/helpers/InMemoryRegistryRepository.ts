@@ -258,6 +258,15 @@ export class InMemoryRegistryRepository implements RegistryRepository {
 		return session ? clone(session) : null
 	}
 
+	async maxClientSequence(sessionId: string): Promise<number> {
+		return [...this.events.values()]
+			.filter(
+				(event) =>
+					event.sessionId === sessionId && event.clientSequence < 2_000_000_000,
+			)
+			.reduce((max, event) => Math.max(max, event.clientSequence), 0)
+	}
+
 	async getLatestSession(attemptId: string): Promise<ActivitySession | null> {
 		const sessions = [...this.sessions.values()]
 			.filter((session) => session.attemptId === attemptId)

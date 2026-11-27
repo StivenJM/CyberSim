@@ -21,7 +21,7 @@ import { useEscenario } from '../../common/contexts'
 import {
 	authToken,
 	downloadRegistryExport,
-	type RegistryApiError,
+	RegistryApiError,
 	registryRequest,
 	saveBlob,
 } from './core/api'
@@ -86,13 +86,60 @@ export interface ActivityDelivery {
 }
 
 function isApiError(cause: unknown): cause is RegistryApiError {
-	return isApiError(cause)
+	return cause instanceof RegistryApiError
 }
 
 const SESSION_LEASE_HEARTBEAT_MS = 30_000
 const FLUSH_DEBOUNCE_MS = 1_200
 const DRAFT_DEBOUNCE_MS = 450
 const REMOTE_DRAFT_DEBOUNCE_MS = 2_500
+
+function sequenceStorageKey(sessionId: string): string {
+	return `cybersim:registro:seq:${sessionId}`
+}
+
+function readClientSequence(sessionId: string): number {
+	try {
+		const value = Number(localStorage.getItem(sequenceStorageKey(sessionId)))
+		return Number.isSafeInteger(value) && value > 0 ? value : 0
+	} catch {
+		return 0
+	}
+}
+
+function writeClientSequence(sessionId: string, value: number): void {
+	try {
+		localStorage.setItem(sequenceStorageKey(sessionId), String(value))
+	} catch {
+		// The in-memory counter still keeps the session consistent.
+	}
+}
+
+/**
+ * `clientSequence` must be unique inside a session. The counter is persisted so
+ * a reload of the same writer session never reuses a sequence already stored.
+ */
+function bumpClientSequence(
+	sequenceRef: { current: number },
+	sessionId: string,
+): number {
+	const value = sequenceRef.current++
+	writeClientSequence(sessionId, sequenceRef.current)
+	return value
+}
+
+async function initialClientSequence(
+	storage: ActivityStorage,
+	attemptId: string,
+	sessionId: string,
+	floor = 0,
+): Promise<number> {
+	const events = await storage.listEvents(attemptId)
+	const maxQueued = events
+		.filter((entry) => entry.event.sessionId === sessionId)
+		.reduce((max, entry) => Math.max(max, entry.event.clientSequence), -1)
+	return Math.max(floor + 1, readClientSequence(sessionId), maxQueued + 1)
+}
 
 export type RegistryStatus =
 	| 'initializing'
@@ -319,6 +366,7 @@ export function ActivityRegistryProvider({
 	const attemptRef = useRef<string | null>(null)
 	const sessionRef = useRef<{ id: string; generation: number } | null>(null)
 	const sequenceRef = useRef(0)
+	const sequenceFloorRef = useRef(0)
 	const startedRef = useRef(false)
 	const flushingRef = useRef(false)
 	const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -466,15 +514,44 @@ export function ActivityRegistryProvider({
 					bytes += size
 				}
 				if (batch.length > 0) {
+					const current = sessionRef.current
+					if (!current) {
+						throw new StopFlushError(
+							'blocked',
+							'La sesión de registro no está abierta. Recarga para continuar.',
+						)
+					}
+					// Events queued by a previous session keep their own sequence, so
+					// they are stamped with the current writer before sending.
+					const outgoing: StoredEvent[] = []
+					for (const entry of batch) {
+						if (
+							entry.event.sessionId === current.id &&
+							entry.event.clientSequence > sequenceFloorRef.current
+						) {
+							outgoing.push(entry)
+							continue
+						}
+						const restamped: StoredEvent = {
+							...entry,
+							event: {
+								...entry.event,
+								sessionId: current.id,
+								clientSequence: bumpClientSequence(sequenceRef, current.id),
+							},
+						}
+						await storage.putEvent(restamped)
+						outgoing.push(restamped)
+					}
 					try {
 						const response = (await registryRequest<{
 							accepted: string[]
 							rejected: { eventId: string; errors: string[] }[]
 						}>(`/${id}/events`, {
 							body: {
-								sessionId: sessionRef.current?.id,
-								generation: sessionRef.current?.generation,
-								events: batch.map((entry) => entry.event),
+								sessionId: current.id,
+								generation: current.generation,
+								events: outgoing.map((entry) => entry.event),
 							},
 						})) as {
 							accepted: string[]
@@ -482,7 +559,7 @@ export function ActivityRegistryProvider({
 						}
 						await storage.deleteEvents(response.accepted)
 						for (const rejected of response.rejected) {
-							const entry = batch.find(
+							const entry = outgoing.find(
 								(item) => item.event.eventId === rejected.eventId,
 							)
 							if (entry) {
@@ -598,7 +675,7 @@ export function ActivityRegistryProvider({
 			const event: ActivityEventInput = {
 				eventId: randomId(),
 				sessionId: session.id,
-				clientSequence: sequenceRef.current++,
+				clientSequence: bumpClientSequence(sequenceRef, session.id),
 				type,
 				schemaVersion: ACTIVITY_SCHEMA_VERSION,
 				resourceRefs: refs,
@@ -853,14 +930,24 @@ export function ActivityRegistryProvider({
 			try {
 				const opened = (await registryRequest<{
 					session: { id: string; generation: number }
+					lastClientSequence?: number
 				}>(`/${created.id}/sessions`, {
 					body: { sessionId, clientKind: 'web' },
-				})) as { session: { id: string; generation: number } }
+				})) as {
+					session: { id: string; generation: number }
+					lastClientSequence?: number
+				}
 				sessionRef.current = {
 					id: opened.session.id,
 					generation: opened.session.generation,
 				}
-				sequenceRef.current = 0
+				sequenceFloorRef.current = opened.lastClientSequence ?? 0
+				sequenceRef.current = await initialClientSequence(
+					storage,
+					created.id,
+					opened.session.id,
+					sequenceFloorRef.current,
+				)
 				setStatus('ready')
 				await Promise.all([
 					fetchNotes(created.id),
@@ -1421,14 +1508,26 @@ export function ActivityRegistryProvider({
 	const continueHere = useCallback(async () => {
 		const id = attemptRef.current
 		const session = sessionRef.current
-		if (!id || !session) return
+		const storage = storageRef.current
+		if (!id || !session || !storage) return
 		try {
 			const opened = (await registryRequest<{
 				session: { id: string; generation: number }
+				lastClientSequence?: number
 			}>(`/${id}/sessions`, {
 				body: { sessionId: session.id, clientKind: 'web', force: true },
-			})) as { session: { id: string; generation: number } }
+			})) as {
+				session: { id: string; generation: number }
+				lastClientSequence?: number
+			}
 			sessionRef.current = opened.session
+			sequenceFloorRef.current = opened.lastClientSequence ?? 0
+			sequenceRef.current = await initialClientSequence(
+				storage,
+				id,
+				opened.session.id,
+				sequenceFloorRef.current,
+			)
 			setRequiresWriterRecovery(false)
 			setStatus('ready')
 			await flush()

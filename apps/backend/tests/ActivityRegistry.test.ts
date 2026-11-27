@@ -90,7 +90,7 @@ function event(overrides: Record<string, unknown> = {}) {
 
 async function prepared() {
 	const context = setup()
-	const created = await context.service.createOrResume(1, createInput())
+	const created = await context.service.createOrResume(1, createInput(), 1)
 	const opened = await context.service.openSession(1, created.attempt.id, {
 		sessionId: 'session-1',
 	})
@@ -100,8 +100,8 @@ async function prepared() {
 describe('ActivityRegistryService', () => {
 	it('creates idempotently and never trusts a client owner', async () => {
 		const { service } = setup()
-		const first = await service.createOrResume(1, createInput())
-		const second = await service.createOrResume(1, createInput())
+		const first = await service.createOrResume(1, createInput(), 1)
+		const second = await service.createOrResume(1, createInput(), 1)
 		expect(first.replayed).toBe(false)
 		expect(second.replayed).toBe(true)
 		expect(second.attempt.id).toBe(first.attempt.id)
@@ -112,11 +112,12 @@ describe('ActivityRegistryService', () => {
 	it('requires a course selection for multiple enrolments', async () => {
 		const { service } = setup({ courses: 2 })
 		await expect(
-			service.createOrResume(1, createInput({ courseId: undefined })),
+			service.createOrResume(1, createInput({ courseId: undefined }), 1),
 		).rejects.toMatchObject({ code: 'COURSE_SELECTION_REQUIRED' })
 		const chosen = await service.createOrResume(
 			1,
 			createInput({ courseId: 11, creationKey: 'k2' }),
+			1,
 		)
 		expect(chosen.attempt.courseId).toBe(11)
 	})
@@ -132,6 +133,7 @@ describe('ActivityRegistryService', () => {
 					creationKey: 'k3',
 					caseLedgerAttemptId: undefined,
 				}),
+				2,
 			),
 		).rejects.toMatchObject({ code: 'COURSE_REQUIRED_FOR_EVALUATION' })
 		const practice = await repo.service.createOrResume(
@@ -142,6 +144,7 @@ describe('ActivityRegistryService', () => {
 				modality: 'practice',
 				caseLedgerAttemptId: undefined,
 			}),
+			2,
 		)
 		expect(practice.attempt.modality).toBe('practice')
 		expect(practice.attempt.courseId).toBeNull()
@@ -166,8 +169,31 @@ describe('ActivityRegistryService', () => {
 					caseLedgerAttemptId: 'ledger-other',
 					creationKey: 'other-ledger',
 				}),
+				1,
 			),
 		).rejects.toMatchObject({ code: 'FORBIDDEN' })
+	})
+
+	it('links a ledger owned by the auth account even when its id differs from the student id', async () => {
+		const context = setup()
+		context.repo.addLedger({
+			id: 'ledger-auth',
+			actorPseudonym: attemptPseudonym(2),
+			caseId: 'cwe-321-andinapay',
+			status: 'in-progress',
+			hasSealedDiagnosis: false,
+			delivered: false,
+			record: {},
+		})
+		const created = await context.service.createOrResume(
+			1,
+			createInput({
+				caseLedgerAttemptId: 'ledger-auth',
+				creationKey: 'auth-ledger',
+			}),
+			2,
+		)
+		expect(created.attempt.ledgerAttemptId).toBe('ledger-auth')
 	})
 
 	it('enforces a single writer and fences a superseded session', async () => {
@@ -191,6 +217,20 @@ describe('ActivityRegistryService', () => {
 				generation: 1,
 			}),
 		).rejects.toMatchObject({ code: 'STALE_WRITER_SESSION' })
+	})
+
+	it('reports the last client sequence when the writer session is reopened', async () => {
+		const { service, attemptId } = await prepared()
+		await service.appendEvents(1, attemptId, {
+			sessionId: 'session-1',
+			generation: 1,
+			events: [event({ eventId: 'evt-seq', clientSequence: 9 })],
+		})
+		const reopened = await service.openSession(1, attemptId, {
+			sessionId: 'session-1',
+		})
+		expect(reopened.session.id).toBe('session-1')
+		expect(reopened.lastClientSequence).toBe(9)
 	})
 
 	it('accepts valid events, rejects server-derived ones and dedupes by id', async () => {
@@ -312,7 +352,7 @@ describe('ActivityRegistryService', () => {
 
 	it('blocks delivery until the linked ledger is delivered, then freezes a snapshot', async () => {
 		const context = setup()
-		const created = await context.service.createOrResume(1, createInput())
+		const created = await context.service.createOrResume(1, createInput(), 1)
 		await context.service.openSession(1, created.attempt.id, {
 			sessionId: 'session-1',
 		})
@@ -382,7 +422,7 @@ describe('ActivityRegistryService', () => {
 
 	it('authorizes the teacher through the historical course relationship', async () => {
 		const context = setup()
-		const created = await context.service.createOrResume(1, createInput())
+		const created = await context.service.createOrResume(1, createInput(), 1)
 		await context.service.openSession(1, created.attempt.id, {
 			sessionId: 'session-1',
 		})
@@ -429,6 +469,7 @@ describe('ActivityRegistryService', () => {
 				modality: 'practice',
 				caseLedgerAttemptId: undefined,
 			}),
+			2,
 		)
 		await context.service.openSession(2, practice.attempt.id, {
 			sessionId: 'practice-session',

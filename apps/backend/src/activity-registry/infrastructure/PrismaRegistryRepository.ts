@@ -26,6 +26,9 @@ import type {
 
 type Json = Prisma.JsonValue
 
+// Server-derived events reserve this base so client sequences stay below it.
+const SERVER_EVENT_SEQUENCE_BASE = 2_000_000_000
+
 function json(value: unknown): Prisma.InputJsonValue {
 	return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue
 }
@@ -703,6 +706,17 @@ export class PrismaRegistryRepository implements RegistryRepository {
 			where: { id: sessionId },
 		})
 		return row ? mapSession(row) : null
+	}
+
+	async maxClientSequence(sessionId: string): Promise<number> {
+		const result = await prisma.registro_evento.aggregate({
+			where: {
+				session_id: sessionId,
+				client_sequence: { lt: SERVER_EVENT_SEQUENCE_BASE },
+			},
+			_max: { client_sequence: true },
+		})
+		return result._max.client_sequence ?? 0
 	}
 
 	async getLatestSession(attemptId: string): Promise<ActivitySession | null> {

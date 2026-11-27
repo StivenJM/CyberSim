@@ -1,7 +1,7 @@
 .bitacoraButton {
 	position: fixed;
-	left: 16px;
-	bottom: 18px;
+	right: 16px;
+	bottom: 48px;
 	z-index: 60;
 	display: inline-flex;
 	align-items: center;
@@ -426,7 +426,7 @@
 		width: 100%;
 	}
 	.bitacoraButton {
-		left: 10px;
-		bottom: 10px;
+		right: 10px;
+		bottom: 44px;
 	}
 }

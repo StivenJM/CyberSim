@@ -90,7 +90,7 @@ export function ActivityRegistryHost() {
 			{registry.status === 'initializing' ? (
 				<p
 					className={styles.statusLine}
-					style={{ position: 'fixed', left: 16, bottom: 56, zIndex: 60 }}
+					style={{ position: 'fixed', right: 16, bottom: 100, zIndex: 60 }}
 				>
 					<span className={styles.dotPending} /> Preparando registro…
 				</p>
@@ -101,8 +101,8 @@ export function ActivityRegistryHost() {
 					className={styles.bannerError}
 					style={{
 						position: 'fixed',
-						left: 16,
-						bottom: 80,
+						right: 16,
+						bottom: 100,
 						zIndex: 61,
 						maxWidth: 360,
 					}}
@@ -266,8 +266,8 @@ export function ActivityRegistryHost() {
 					className={`${styles.banner} ${styles.bannerError}`}
 					style={{
 						position: 'fixed',
-						left: 16,
-						bottom: 80,
+						right: 16,
+						bottom: 172,
 						zIndex: 61,
 						maxWidth: 360,
 					}}

@@ -444,7 +444,7 @@ function ExpedienteView({
 	readonly onStepDone?: () => void
 }) {
 	const [selected, setSelected] = useState(
-		requestedMaterial?.reference ?? 'incident/notice.txt',
+		requestedMaterial?.reference ?? 'app/main.py',
 	)
 	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
 	const lines = materialLines(selected)
@@ -475,10 +475,7 @@ function ExpedienteView({
 
 	const tree = useMemo(() => {
 		const current = revisionById('AP-H3')
-		const paths = [
-			...ANDINAPAY_ARTIFACTS.map((artifact) => artifact.path),
-			...(current?.files.map((file) => file.path) ?? []),
-		]
+		const paths = current?.files.map((file) => file.path) ?? []
 		return buildTree([...new Set(paths)])
 	}, [])
 
@@ -745,9 +742,7 @@ function ExpedienteView({
 								<VsCodeChevron open={!collapsed.has('__root__')} />
 							</span>
 							<VsCodeFolderIcon />
-							<span className={styles.vscodeRootName}>
-								EXPEDIENTE-ANDINAPAY
-							</span>
+							<span className={styles.vscodeRootName}>API_ANDINAPAY</span>
 						</button>
 
 						{!collapsed.has('__root__') ? (
@@ -779,7 +774,7 @@ function ExpedienteView({
 						</span>
 					</div>
 					<p className={styles.vscodeBreadcrumb}>
-						EXPEDIENTE-ANDINAPAY <span aria-hidden="true">›</span>{' '}
+						API_ANDINAPAY <span aria-hidden="true">›</span>{' '}
 						{selected.split('/').join(' › ')}
 					</p>
 					<section
@@ -887,7 +882,7 @@ function RepositorioView() {
 					/>
 					<span className={styles.ideRepoOwner}>andinapay</span>
 					<span className={styles.ideRepoSlash}>/</span>
-					<span className={styles.ideRepoName}>api</span>
+					<span className={styles.ideRepoName}>API_ANDINAPAY</span>
 					<span className={styles.ideRepoVisibility}>Private</span>
 				</header>
 				<nav
@@ -1121,7 +1116,7 @@ function RepositorioView() {
 							</span>
 						</div>
 						<p className={styles.ideBreadcrumb}>
-							andinapay / {selected?.path.split('/').join(' / ')}
+							API_ANDINAPAY / {selected?.path.split('/').join(' / ')}
 						</p>
 						<section
 							className={styles.ideCode}

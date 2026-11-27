@@ -321,7 +321,7 @@
 	flex-direction: column;
 	gap: 0.35rem;
 	min-height: 0;
-	overflow: hidden;
+	overflow: visible;
 	padding: 0.6rem;
 	background: #0d1117;
 	border-right: 1px solid #30363d;
@@ -417,8 +417,9 @@
 	z-index: 30;
 	display: grid;
 	gap: 0.1rem;
-	min-width: 15rem;
-	max-width: 19rem;
+	width: max-content;
+	min-width: 16rem;
+	max-width: 27rem;
 	padding: 0.35rem;
 	border: 1px solid #30363d;
 	border-radius: 0.4rem;

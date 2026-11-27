@@ -38,6 +38,22 @@ test('el repositorio muestra el diff del arreglo en app/config.py', {
 		page.getByText('fix: remove hardcoded settlement archive credential'),
 	).toBeVisible()
 
+	const rama = page.getByRole('button', { name: 'main' }).first()
+	await rama.click()
+	await expect(
+		page.getByRole('option', {
+			name: /fix: remove hardcoded settlement archive credential/,
+		}),
+	).toBeVisible()
+	await expect(
+		page.getByRole('option', { name: /feat: bootstrap settlement API/ }),
+	).toBeVisible()
+	await page.screenshot({
+		path: 'test-results/andinapay-repositorio/repo-history.png',
+		fullPage: false,
+	})
+	await rama.click()
+
 	const filas = await page.evaluate(() =>
 		[...document.querySelectorAll<HTMLElement>('[data-repo-row]')].map(
 			(fila) => ({

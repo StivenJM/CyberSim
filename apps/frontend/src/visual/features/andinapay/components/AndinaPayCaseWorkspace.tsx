@@ -1046,9 +1046,7 @@ function RepositorioView() {
 								aria-haspopup="listbox"
 								aria-expanded={branchOpen}
 							>
-								<span className={styles.ideBranchCurrent}>
-									{revision === 'AP-H3' ? 'main' : revision.replace('AP-', 'H')}
-								</span>
+								<span className={styles.ideBranchCurrent}>main</span>
 								<svg
 									width="10"
 									height="10"
@@ -1124,9 +1122,7 @@ function RepositorioView() {
 									<p className={styles.ideBranchGroup}>Historial</p>
 									{[...ANDINAPAY_REVISIONS]
 										.reverse()
-										.filter(
-											(entry) => entry.id !== 'AP-H3' && entry.id !== 'AP-H1',
-										)
+										.filter((entry) => entry.id !== 'AP-H1')
 										.map((entry) => (
 											<button
 												key={entry.id}
@@ -1240,9 +1236,7 @@ function RepositorioView() {
 							)}
 						</section>
 						<div className={styles.ideStatusbar}>
-							<span>
-								{revision === 'AP-H3' ? 'main' : revision.replace('AP-', 'H')}
-							</span>
+							<span>main</span>
 							<span>
 								{shortId} · {current?.date}
 							</span>

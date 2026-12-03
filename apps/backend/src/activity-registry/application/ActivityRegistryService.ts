@@ -201,8 +201,8 @@ function hashRequest(value: unknown): string {
 function eventFingerprint(event: ActivityEvent): string {
 	return computeActivityHash({
 		eventId: event.eventId,
-		sessionId: event.sessionId,
-		clientSequence: event.clientSequence,
+		attemptId: event.attemptId,
+		// Reconnecting can re-stamp the writer and sequence before an acknowledgement arrives.
 		type: event.type,
 		schemaVersion: event.schemaVersion,
 		resourceRefs: event.resourceRefs,
@@ -257,11 +257,13 @@ export class ActivityRegistryService {
 			input.creationKey,
 		)
 		if (existing) {
-			if (
-				existing.scenarioSlug !== input.scenarioSlug ||
-				existing.modality !== input.modality
-			) {
+			if (existing.scenarioSlug !== input.scenarioSlug) {
 				throw new ServiceError('CREATION_CONFLICT', 409)
+			}
+			if (existing.modality !== input.modality) {
+				throw new ServiceError('CREATION_CONFLICT', 409, 'CREATION_CONFLICT', {
+					existingAttemptId: existing.id,
+				})
 			}
 			return {
 				attempt: existing,
@@ -489,10 +491,28 @@ export class ActivityRegistryService {
 			if (existingSession.attemptId !== attemptId) {
 				throw new ServiceError('SESSION_OWNED_BY_OTHER_ATTEMPT', 409)
 			}
-			if (existingSession.status === 'active') {
+			if (
+				existingSession.status === 'active' &&
+				attempt.writerSessionId === existingSession.id &&
+				attempt.writerGeneration === existingSession.generation
+			) {
+				const resumed = isExpired(attempt.leaseExpiresAt, this.clock)
+					? await this.heartbeat(studentId, attemptId, {
+							sessionId: existingSession.id,
+							generation: existingSession.generation,
+						})
+					: attempt
 				return {
-					attempt,
-					session: existingSession,
+					attempt: resumed,
+					session:
+						resumed === attempt
+							? existingSession
+							: {
+									...existingSession,
+									leaseExpiresAt:
+										resumed.leaseExpiresAt ?? existingSession.leaseExpiresAt,
+									lastSeenAt: nowIso(this.clock),
+								},
 					lastClientSequence: await this.repo.maxClientSequence(
 						existingSession.id,
 					),

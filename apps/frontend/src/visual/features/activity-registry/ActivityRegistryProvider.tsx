@@ -815,11 +815,7 @@ export function ActivityRegistryProvider({
 
 		const create = async (courseId?: number) => {
 			const response = (await registryRequest<{
-				attempt: {
-					id: string
-					modality: 'evaluation' | 'practice'
-					status?: string
-				}
+				attempt: AttemptView
 				replayed: boolean
 			}>('/', {
 				body: {
@@ -830,44 +826,33 @@ export function ActivityRegistryProvider({
 					caseId: scenarioMeta.caseId,
 					modality,
 					courseId,
+		type AttemptView = {
+			id: string
+			modality: 'evaluation' | 'practice'
+			status?: string
+		}
+		const getAttempt = async (id: string) =>
+			(
+				await registryRequest<{ attempt: AttemptView }>(
+					`/${encodeURIComponent(id)}`,
+				)
+			).attempt
 					appVersion: '5.0.0',
 					instrumentationVersion: 'activity-instrumentation-1',
 					storageVersion: 1,
 				},
 			})) as {
-				attempt: {
-					id: string
-					modality: 'evaluation' | 'practice'
-					status?: string
-				}
+				attempt: AttemptView
 				replayed: boolean
 			}
 			return response.attempt
 		}
 
 		try {
-			let created: {
-				id: string
-				modality: 'evaluation' | 'practice'
-				status?: string
-			}
+			let created: AttemptView
 			try {
 				created = savedAttempt
-					? (
-							(await registryRequest<{
-								attempt: {
-									id: string
-									modality: 'evaluation' | 'practice'
-									status?: string
-								}
-							}>(`/${savedAttempt}`)) as {
-								attempt: {
-									id: string
-									modality: 'evaluation' | 'practice'
-									status?: string
-								}
-							}
-						).attempt
+					? await getAttempt(savedAttempt)
 					: await create(initialCourseId)
 			} catch (cause) {
 				if (isApiError(cause) && cause.status === 404 && savedAttempt) {
@@ -879,8 +864,20 @@ export function ActivityRegistryProvider({
 					} catch {
 						// The reference stays in memory if storage is blocked.
 					}
-				}
-				if (
+					created = await create(initialCourseId)
+				} else if (
+					!savedAttempt &&
+					!storedModality &&
+					isApiError(cause) &&
+					cause.status === 409 &&
+					cause.code === 'CREATION_CONFLICT'
+				) {
+					const existingId = (
+						cause.details as { existingAttemptId?: unknown } | undefined
+					)?.existingAttemptId
+					if (typeof existingId !== 'string' || !existingId) throw cause
+					created = await getAttempt(existingId)
+				} else if (
 					isApiError(cause) &&
 					cause.status === 409 &&
 					(cause.code === 'COURSE_SELECTION_REQUIRED' ||
@@ -893,8 +890,6 @@ export function ActivityRegistryProvider({
 					setStatus('course-selection')
 					return
 				}
-				if (!savedAttempt) throw cause
-				created = await create(initialCourseId)
 			}
 			attemptRef.current = created.id
 			writeStored(
@@ -909,6 +904,8 @@ export function ActivityRegistryProvider({
 			const terminal =
 				created.status === 'delivered' || created.status === 'abandoned'
 			setReadOnly(terminal)
+				} else {
+					throw cause
 			if (terminal) {
 				setStatus('ready')
 				await Promise.all([
@@ -918,24 +915,37 @@ export function ActivityRegistryProvider({
 				])
 				await refreshPending()
 				return
-			}
-			const sessionId =
-				sessionStorage.getItem(`cybersim:registro:session:${created.id}`) ??
-				randomId()
-			sessionStorage.setItem(
-				`cybersim:registro:session:${created.id}`,
-				sessionId,
+			writeStored(
+				storageKey(studentId, `modality:${scenarioMeta.slug}`),
+				created.modality,
 			)
-			sessionRef.current = { id: sessionId, generation: 0 }
-			try {
-				const opened = (await registryRequest<{
+			}
+			const sessionKey = `cybersim:registro:session:${created.id}`
+			const openSession = async (sessionId: string) => {
+				sessionStorage.setItem(sessionKey, sessionId)
+				sessionRef.current = { id: sessionId, generation: 0 }
+				return registryRequest<{
 					session: { id: string; generation: number }
 					lastClientSequence?: number
 				}>(`/${created.id}/sessions`, {
 					body: { sessionId, clientKind: 'web' },
-				})) as {
-					session: { id: string; generation: number }
-					lastClientSequence?: number
+				})
+			}
+			try {
+				let opened: Awaited<ReturnType<typeof openSession>>
+				try {
+					opened = await openSession(
+						sessionStorage.getItem(sessionKey) ?? randomId(),
+					)
+				} catch (cause) {
+					if (
+						!isApiError(cause) ||
+						cause.status !== 409 ||
+						(cause.code !== 'SESSION_CLOSED' &&
+							cause.code !== 'STALE_WRITER_SESSION')
+					)
+						throw cause
+					opened = await openSession(randomId())
 				}
 				sessionRef.current = {
 					id: opened.session.id,

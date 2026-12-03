@@ -264,6 +264,124 @@ describe('ActivityRegistryService', () => {
 		expect(conflict.rejected[0].errors[0]).toContain('different content')
 	})
 
+	it('acknowledges an unchanged event re-stamped after a lost response without rewriting it', async () => {
+		const { service, repo, attemptId, advance } = await prepared()
+		const original = event({ clientSequence: 2 })
+		await service.appendEvents(1, attemptId, {
+			sessionId: 'session-1',
+			generation: 1,
+			events: [original],
+		})
+		const stored = await repo.findEventsByIds(['evt-1'])
+		const sameSession = await service.appendEvents(1, attemptId, {
+			sessionId: 'session-1',
+			generation: 1,
+			events: [{ ...original, clientSequence: 3 }],
+		})
+		expect(sameSession).toMatchObject({ accepted: ['evt-1'], rejected: [] })
+		advance(3 * 86_400_000)
+		const { session } = await service.openSession(1, attemptId, {
+			sessionId: 'returned-days-later',
+		})
+		const newSession = await service.appendEvents(1, attemptId, {
+			sessionId: session.id,
+			generation: session.generation,
+			events: [{ ...original, sessionId: session.id, clientSequence: 1 }],
+		})
+		expect(newSession).toMatchObject({
+			accepted: ['evt-1'],
+			rejected: [],
+			late: false,
+		})
+		expect(await repo.findEventsByIds(['evt-1'])).toEqual(stored)
+	})
+
+	it('does not acknowledge an event ID owned by another attempt', async () => {
+		const { service, repo, attemptId } = await prepared()
+		await service.appendEvents(1, attemptId, {
+			sessionId: 'session-1',
+			generation: 1,
+			events: [event()],
+		})
+		const stored = await repo.findEventsByIds(['evt-1'])
+		const next = await service.createOrResume(
+			1,
+			createInput({
+				creationKey: 'other-practice',
+				modality: 'practice',
+				caseLedgerAttemptId: undefined,
+				courseId: undefined,
+			}),
+			1,
+		)
+		const { session } = await service.openSession(1, next.attempt.id, {
+			sessionId: 'different-attempt',
+		})
+		const replay = await service.appendEvents(1, next.attempt.id, {
+			sessionId: session.id,
+			generation: session.generation,
+			events: [event({ sessionId: session.id })],
+		})
+		expect(replay.accepted).toEqual([])
+		expect(replay.rejected[0].errors).toEqual([
+			'eventId: reused with different content',
+		])
+		expect(await repo.findEventsByIds(['evt-1'])).toEqual(stored)
+	})
+
+	it('renews the same writer when reopening an attempt after days away', async () => {
+		const { service, attemptId, advance, now } = await prepared()
+		advance(3 * 86_400_000)
+		const reopened = await service.openSession(1, attemptId, {
+			sessionId: 'session-1',
+		})
+		expect(reopened.session.id).toBe('session-1')
+		expect(Date.parse(reopened.session.leaseExpiresAt)).toBeGreaterThan(
+			now().getTime(),
+		)
+		const result = await service.appendEvents(1, attemptId, {
+			sessionId: 'session-1',
+			generation: reopened.session.generation,
+			events: [event()],
+		})
+		expect(result).toMatchObject({
+			accepted: ['evt-1'],
+			rejected: [],
+			late: false,
+		})
+	})
+
+	it('identifies the existing same-scenario attempt when the browser defaults to the wrong modality', async () => {
+		const { service } = setup()
+		const input = createInput({
+			modality: 'practice',
+			caseLedgerAttemptId: undefined,
+			courseId: undefined,
+		})
+		const first = await service.createOrResume(1, input, 1)
+		await expect(
+			service.createOrResume(1, { ...input, modality: 'evaluation' }, 1),
+		).rejects.toMatchObject({
+			code: 'CREATION_CONFLICT',
+			status: 409,
+			details: { existingAttemptId: first.attempt.id },
+		})
+		await expect(
+			service.createOrResume(
+				1,
+				{ ...input, scenarioSlug: 'unrelated-case' },
+				1,
+			),
+		).rejects.toMatchObject({
+			code: 'CREATION_CONFLICT',
+			status: 409,
+			details: undefined,
+		})
+		expect(await service.getForStudent(1, first.attempt.id)).toMatchObject({
+			modality: 'practice',
+		})
+	})
+
 	it('saves notes, appends immutable revisions and survives double clicks', async () => {
 		const { service, attemptId } = await prepared()
 		const note = await service.saveNote(1, attemptId, {

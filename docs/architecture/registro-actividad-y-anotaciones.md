@@ -172,12 +172,23 @@ local, muestra un aviso persistente y bloquea el guardado en evaluación hasta
 resolverlo.
 
 ## Concurrencia
+Un reenvío con el mismo identificador, intento y contenido se confirma sin
+duplicarlo, aunque haya cambiado la sesión escritora o la secuencia del envío.
+El registro original no se modifica. Los cambios de contenido y las colisiones
+entre intentos siguen rechazándose.
+
 
 - Un solo escritor activo por intento mediante una sesión de escritura con
   generación (`fencing`) y vencimiento de 90 s, renovada por heartbeat.
 - Otra pestaña recibe `WRITER_CONFLICT` y la interfaz muestra “Este intento está
   abierto en otra sesión” con “Continuar aquí”. La toma de control es explícita
   (`force`) e incrementa la generación.
+En un navegador sin configuración local, el servidor permite recuperar el
+intento existente del mismo escenario incluso si su modalidad no coincide con
+la predeterminada del navegador. Se recuperan solo los datos confirmados. Al
+reanudar, una sesión propia caducada renueva su plazo; una sesión local ya
+cerrada usa un identificador nuevo, sin desplazar a otro escritor activo.
+
 - Las notas usan `expectedRevision`; un cambio concurrente devuelve `409` y no
   sobrescribe.
 - Los eventos observacionales de una sesión sustituida se aceptan como tardíos

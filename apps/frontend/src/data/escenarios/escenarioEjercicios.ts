@@ -114,6 +114,17 @@ const ANDINAPAY_AVISO_INFO = {
 	val: {},
 }
 
+const BIBLIOTECAVIVA_EVENTOS = [
+	{
+		nombreEvento: 'Aviso recibido',
+		tipoEvento: TipoEvento.VERIFICACION_ACCION_JUGADOR,
+		tiempoNotificacion: 5,
+		tiempoEnOcurrir: 999999,
+		descripcion: 'Nuevo mensaje de la biblioteca',
+		fase: 1,
+	},
+]
+
 const ANDINAPAY_EVENTOS = [
 	{
 		nombreEvento: 'Aviso recibido',
@@ -329,7 +340,11 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 		descripcion: seed.descripcion,
 		presupuestoInicial: 0,
 		ataques: [],
-		eventos: isAndinaPay ? [...ANDINAPAY_EVENTOS] : [],
+		eventos: isAndinaPay
+			? [...ANDINAPAY_EVENTOS]
+			: isBibliotecaViva
+				? [...BIBLIOTECAVIVA_EVENTOS]
+				: [],
 		accionesEsperadas: [],
 		fases: seed.fases.map((nombre, index) => ({
 			id: index + 1,

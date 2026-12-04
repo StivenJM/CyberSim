@@ -49,11 +49,11 @@ test('sigue el aviso hasta el portal y reproduce la exposición del reporte', {
 		page.getByRole('button', { name: 'Ir a la oficina' }),
 	).toBeVisible()
 
-	await page.getByRole('button', { name: 'Ir a la oficina' }).click()
-	await expect(
-		page.getByText('Nuevo mensaje de la biblioteca', { exact: true }),
-	).toBeVisible({ timeout: 30_000 })
-	await page.getByRole('button', { name: 'Abrir Correo' }).click()
+	const notice = page.getByRole('article', {
+		name: 'Nuevo mensaje de la biblioteca',
+	})
+	await expect(notice).toBeVisible({ timeout: 30_000 })
+	await notice.getByRole('button', { name: 'Abrir Correo' }).click()
 
 	await expect(
 		page.getByText('Bandeja de entrada', { exact: true }),

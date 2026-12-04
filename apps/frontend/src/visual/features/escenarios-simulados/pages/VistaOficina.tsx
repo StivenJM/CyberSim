@@ -5,7 +5,6 @@ import { useEscenario } from '../../../common/contexts'
 import { useScreenTransition } from '../../../common/contexts/ScreenTransitionContext'
 import { scenarioRevisionId } from '../../activity-registry/core/resources'
 import { andinaPayStore } from '../../andinapay/state/caseProgress'
-import { BibliotecaVivaNotice } from '../../bibliotecaviva/components/BibliotecaVivaNotice'
 import { isBibliotecaVivaBriefingAcknowledged } from '../../bibliotecaviva/state/briefing'
 import { bibliotecaVivaStore } from '../../bibliotecaviva/state/caseProgress'
 import {
@@ -112,9 +111,6 @@ function VistaOficina() {
 				<TarjetaEntidadSeleccionada visible={!!dispositivoSeleccionado} />
 			)}
 			{!desktopMode && <TarjetaZonaActual visible={true} />}
-			{escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva' ? (
-				<BibliotecaVivaNotice />
-			) : null}
 			<MonitorDesktopOverlay machineName={dispositivoSeleccionado?.nombre} />
 		</div>
 	)

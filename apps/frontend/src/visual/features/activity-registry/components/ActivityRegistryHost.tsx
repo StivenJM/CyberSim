@@ -3,6 +3,7 @@ import { useLocation } from 'react-router'
 
 import { useActivityRegistry } from '../ActivityRegistryProvider'
 import styles from '../styles/ActivityRegistry.module.css'
+import { AnnotationModeControl } from './AnnotationModeControl'
 import { AnnotationPanel } from './AnnotationPanel'
 import { Bitacora } from './Bitacora'
 
@@ -96,7 +97,9 @@ export function ActivityRegistryHost() {
 				</p>
 			) : null}
 
-			{registry.error && registry.status !== 'other-session' ? (
+			{registry.error &&
+			registry.status !== 'other-session' &&
+			registry.status !== 'auth-required' ? (
 				<div
 					className={styles.bannerError}
 					style={{
@@ -119,7 +122,7 @@ export function ActivityRegistryHost() {
 				</div>
 			) : null}
 
-			{showNotice ? (
+			{showNotice && registry.status !== 'auth-required' ? (
 				<div
 					className={styles.gates}
 					role="dialog"
@@ -139,7 +142,10 @@ export function ActivityRegistryHost() {
 							<li>
 								Las notas guardadas y sus revisiones forman parte del registro.
 							</li>
-							<li>Archivar una nota no borra sus versiones anteriores.</li>
+							<li>
+								Al guardar una anotación, se envía al servidor y queda
+								registrada.
+							</li>
 							<li>
 								Las horas indican cuándo se registró la actuación o declaración.
 							</li>
@@ -228,8 +234,8 @@ export function ActivityRegistryHost() {
 					<div className={styles.gateCard}>
 						<h2 className={styles.drawerTitle}>Vuelve a iniciar sesión</h2>
 						<p>
-							Tu sesión caducó. La cola local se conserva y se reenviará con la
-							misma cuenta cuando vuelvas a entrar.
+							No pudimos validar tu sesión. La cola local se conserva. Vuelve a
+							entrar con la misma cuenta para reanudar la sincronización.
 						</p>
 						<div className={styles.gateActions}>
 							<a className={styles.primaryButton} href="/login">
@@ -276,6 +282,7 @@ export function ActivityRegistryHost() {
 				</div>
 			) : null}
 
+			<AnnotationModeControl />
 			<AnnotationPanel />
 			<Bitacora />
 		</div>

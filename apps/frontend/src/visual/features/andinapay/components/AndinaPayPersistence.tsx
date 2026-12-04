@@ -10,6 +10,7 @@ function CaseConnection() {
 	const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot)
 	const activityId = registry?.attemptId
 	const modality = registry?.modality
+	const requireSignIn = registry?.requireSignIn
 	const bound = useRef<string | null>(null)
 	const client = useMemo(() => {
 		if (!activityId || !modality) return null
@@ -18,12 +19,13 @@ function CaseConnection() {
 			activityAttemptId: activityId,
 			modality,
 			storage: localStorage,
+			onAuthenticationRequired: requireSignIn,
 			token: () =>
 				localStorage.getItem('authToken') === initialToken
 					? initialToken
 					: null,
 		})
-	}, [activityId, modality])
+	}, [activityId, modality, requireSignIn])
 	useEffect(() => {
 		store.setWritable(registry?.canWrite ?? false)
 	}, [store, registry?.canWrite])

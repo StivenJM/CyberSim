@@ -207,6 +207,29 @@
 	overflow-wrap: anywhere;
 }
 
+.sampleTableScroll {
+	max-width: 100%;
+	overflow-x: auto;
+}
+
+.sampleTable {
+	border-collapse: collapse;
+	text-align: left;
+	font-variant-numeric: tabular-nums;
+}
+
+.sampleTable caption {
+	margin-bottom: 6px;
+	text-align: left;
+}
+
+.sampleTable th,
+.sampleTable td {
+	padding: 8px 12px;
+	border-bottom: 1px solid #55575f;
+	white-space: nowrap;
+}
+
 .back {
 	padding: 6px 0;
 	border: 0;

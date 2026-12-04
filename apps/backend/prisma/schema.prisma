@@ -350,6 +350,7 @@ model registro_nota_revision {
   attempt_id        String    @db.Uuid
   revision          Int
   text              String    @db.Text
+  note_type         String    @default("observation") @db.VarChar(16)
   resource_refs     Json
   author_role       String    @db.VarChar(16)
   operation_id      String    @db.VarChar(64)
@@ -370,6 +371,7 @@ model registro_borrador {
   attempt_id    String    @db.Uuid
   scope_key     String    @db.VarChar(300)
   text          String    @db.Text
+  note_type     String    @default("observation") @db.VarChar(16)
   resource_refs Json
   version       Int       @default(1)
   created_at    DateTime  @default(now()) @db.Timestamptz(6)

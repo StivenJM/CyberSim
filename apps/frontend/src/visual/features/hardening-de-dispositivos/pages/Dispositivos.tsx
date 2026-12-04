@@ -1,4 +1,4 @@
-import { ClipboardCheck, Mail } from 'lucide-react'
+import { Mail, Server } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { TipoDispositivo } from '../../../../shared/types/DeviceEnums'
 import type { Dispositivo } from '../../../../shared/types/EscenarioTypes'
@@ -19,7 +19,7 @@ import { useOptionalActivityRegistry } from '../../activity-registry/ActivityReg
 import { toolRef } from '../../activity-registry/core/resources'
 import {
 	AndinaPayBancoWindow,
-	AndinaPayCierreWindow,
+	AndinaPayDespliegueWindow,
 	AndinaPayExpedienteWindow,
 	AndinaPayProvider,
 	AndinaPayRepositorioWindow,
@@ -91,7 +91,7 @@ type VentanaId =
 	| 'andinapayExpediente'
 	| 'andinapayRepositorio'
 	| 'andinapayBanco'
-	| 'andinapayCierre'
+	| 'andinapayDespliegue'
 
 interface VentanaConfig {
 	id: VentanaId
@@ -120,11 +120,6 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	const [iconoSeleccionado, setIconoSeleccionado] = useState<VentanaId | null>(
 		null,
 	)
-	const [menuIcono, setMenuIcono] = useState<{
-		id: VentanaId
-		x: number
-		y: number
-	} | null>(null)
 	const [ordenZ, setOrdenZ] = useState<VentanaId[]>([])
 	const [snapPreviewZone, setSnapPreviewZone] = useState<SnapZone>(null)
 	const ultimoClick = useRef<{ id: VentanaId; time: number } | null>(null)
@@ -263,16 +258,16 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 			},
 			{
 				id: 'andinapayBanco',
-				titulo: 'Banco criptográfico',
+				titulo: 'Variables de entorno',
 				icono: <ShieldCheckIcon size={14} />,
 				contenido: <AndinaPayBancoWindow />,
 				posicionInicial: { x: 110, y: 70 },
 			},
 			{
-				id: 'andinapayCierre',
-				titulo: 'Cierre del caso',
-				icono: <ClipboardCheck size={14} />,
-				contenido: <AndinaPayCierreWindow />,
+				id: 'andinapayDespliegue',
+				titulo: 'Despliegue',
+				icono: <Server size={14} />,
+				contenido: <AndinaPayDespliegueWindow />,
 				posicionInicial: { x: 140, y: 90 },
 			},
 		)
@@ -364,7 +359,6 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 
 	const handleClickIcono = (e: React.MouseEvent, id: VentanaId) => {
 		e.stopPropagation()
-		setMenuIcono(null)
 		const ahora = Date.now()
 		if (
 			ultimoClick.current &&
@@ -379,43 +373,30 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		}
 	}
 
-	const handleContextMenuIcono = (e: React.MouseEvent<HTMLDivElement>) => {
-		const target = (e.target as HTMLElement).closest<HTMLElement>(
-			'[data-app-id]',
+	const handleAnnotationCapture = (event: React.MouseEvent<HTMLElement>) => {
+		if (!registry?.annotationMode || !escenario) return
+		const target = event.target as HTMLElement
+		const appElement = target.closest<HTMLElement>('[data-app-id]')
+		const windowElement = target.closest<HTMLElement>(
+			'[data-annotation-window]',
 		)
-		const id = target?.dataset.appId as VentanaId | undefined
-		if (!id || !ventanasConfig.some((entry) => entry.id === id)) return
-		e.preventDefault()
-		e.stopPropagation()
-		setIconoSeleccionado(id)
-		setMenuIcono({ id, x: e.clientX, y: e.clientY })
-	}
-
-	const anotarIcono = (id: VentanaId) => {
-		setMenuIcono(null)
-		if (!registry || !escenario) return
+		const element = appElement ?? windowElement
+		if (!element) return
+		const control = target.closest(
+			'button,a[href],input,select,textarea,[role="button"],[role="tab"],[role="menuitem"]',
+		)
+		if (control && control !== element && !appElement) return
+		const id = (appElement?.dataset.appId ??
+			windowElement?.dataset.annotationWindow) as VentanaId | undefined
 		const config = ventanasConfig.find((entry) => entry.id === id)
 		if (!config) return
-		const ref = toolRef(escenario, id, config.titulo)
-		void registry.openAnnotation([ref], `Anotación · ${config.titulo}`)
+		event.preventDefault()
+		event.stopPropagation()
+		void registry.openAnnotation(
+			[toolRef(escenario, config.id, config.titulo)],
+			`Anotación · ${config.titulo}`,
+		)
 	}
-
-	useEffect(() => {
-		if (!menuIcono) return
-		const cerrarFuera = (event: PointerEvent) => {
-			const target = event.target as HTMLElement | null
-			if (!target?.closest('[data-menu-icono]')) setMenuIcono(null)
-		}
-		const cerrarConEscape = (event: KeyboardEvent) => {
-			if (event.key === 'Escape') setMenuIcono(null)
-		}
-		document.addEventListener('pointerdown', cerrarFuera)
-		document.addEventListener('keydown', cerrarConEscape)
-		return () => {
-			document.removeEventListener('pointerdown', cerrarFuera)
-			document.removeEventListener('keydown', cerrarConEscape)
-		}
-	}, [menuIcono])
 
 	useEffect(() => {
 		if (dispositivos.length === 0) return
@@ -503,6 +484,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 
 					<div
 						className={`${styles.escritorio} ${getDesktopThemeClass(osCategory, dispositivoSeleccionado?.tipo)}`}
+						data-annotation-mode={registry?.annotationMode ? 'true' : undefined}
 					>
 						{!embedded && (
 							<div className={styles.nombreMaquina}>
@@ -512,16 +494,14 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 						{/* biome-ignore lint/a11y/noStaticElementInteractions: This pointer surface delegates keyboard interaction to its child controls. */}
 						<div
 							className={styles.areaEscritorio}
+							onClickCapture={handleAnnotationCapture}
 							onClick={() => {
 								setIconoSeleccionado(null)
-								setMenuIcono(null)
 							}}
 							role="presentation"
 						>
-							{/* biome-ignore lint/a11y/noStaticElementInteractions: The icon buttons inside remain the keyboard controls; this container only delegates context menus to them. */}
 							<div
 								className={`${styles.iconosEscritorio} ${osCategory === 'linux' ? styles.iconosEscritorioLinux : ''}`}
-								onContextMenu={handleContextMenuIcono}
 							>
 								<button
 									className={`${styles.iconoApp} ${iconoSeleccionado === 'estePC' ? styles.iconoAppSeleccionado : ''}`}
@@ -699,17 +679,19 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											<div className={styles.iconoAppImagen}>
 												<ShieldCheckIcon size={48} />
 											</div>
-											<span className={styles.iconoAppNombre}>Banco</span>
+											<span className={styles.iconoAppNombre}>Variables</span>
 										</button>
 										<button
-											className={`${styles.iconoApp} ${iconoSeleccionado === 'andinapayCierre' ? styles.iconoAppSeleccionado : ''}`}
-											data-app-id="andinapayCierre"
-											onClick={(e) => handleClickIcono(e, 'andinapayCierre')}
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'andinapayDespliegue' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="andinapayDespliegue"
+											onClick={(e) =>
+												handleClickIcono(e, 'andinapayDespliegue')
+											}
 										>
 											<div className={styles.iconoAppImagen}>
-												<ClipboardCheck size={48} color="#c4d0df" />
+												<Server size={48} color="#c4d0df" />
 											</div>
-											<span className={styles.iconoAppNombre}>Cierre</span>
+											<span className={styles.iconoAppNombre}>Despliegue</span>
 										</button>
 									</>
 								) : null}
@@ -732,6 +714,9 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 										initialMaximized
 										zIndex={10 + ordenZ.indexOf(id)}
 										hidden={minimizada}
+										annotationTargetId={
+											registry?.annotationMode ? id : undefined
+										}
 									>
 										{config.contenido}
 									</VentanaOS>
@@ -750,22 +735,6 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 								/>
 							)}
 						</div>
-						{menuIcono && registry && escenario ? (
-							<div
-								className={styles.menuContextual}
-								data-menu-icono
-								role="menu"
-								style={{ top: menuIcono.y, left: menuIcono.x }}
-							>
-								<button
-									type="button"
-									role="menuitem"
-									onClick={() => anotarIcono(menuIcono.id)}
-								>
-									Anotar
-								</button>
-							</div>
-						) : null}
 						<div
 							className={`${styles.barraTareas} ${getTaskbarThemeClass(osCategory)}`}
 						>

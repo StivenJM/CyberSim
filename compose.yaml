@@ -199,6 +199,29 @@
             "initial_sync": true
           },
           {
+            "action": "sync+restart",
+            "path": "./packages",
+            "target": "/workspace/packages",
+            "ignore": [
+              "node_modules/",
+              "dist/",
+              "**/package.json"
+            ],
+            "initial_sync": true
+          },
+          {
+            "action": "rebuild",
+            "path": "./packages/scenario-contract/package.json"
+          },
+          {
+            "action": "rebuild",
+            "path": "./packages/attempt-ledger/package.json"
+          },
+          {
+            "action": "rebuild",
+            "path": "./packages/exercises/package.json"
+          },
+          {
             "action": "rebuild",
             "path": "./apps/backend/prisma"
           },
@@ -276,7 +299,7 @@
       ],
       "depends_on": {
         "backend": {
-          "condition": "service_started"
+          "condition": "service_healthy"
         }
       },
       "mem_limit": "512m",

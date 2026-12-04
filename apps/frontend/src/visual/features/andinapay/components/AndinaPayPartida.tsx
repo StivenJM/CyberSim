@@ -1,8 +1,14 @@
-import {
+﻿import {
 	ANDINAPAY_CHECKS,
 	type AndinaPayCommand,
-	sha256Hex,
+	type AndinaPayDeliverableKind,
+	type AndinaPayDeliverables,
+	diagnosisSelectionReady,
+	diagnosisWithoutNotes,
+	selectionNotes,
+	selectionText,
 } from '@cybersim/exercises'
+import type { ActivityNoteType } from '@cybersim/scenario-contract'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
@@ -13,13 +19,14 @@ import {
 	phaseRequirements,
 } from '../state/caseProgress'
 import styles from '../styles/AndinaPayPartida.module.css'
+import { DeliverableNotesPanel } from './DeliverableNotesPanel'
 
 const TEST_NAMES: Record<string, string> = {
 	B1: 'Lectura de registros de la aplicación',
 	B2: 'Escritura y lectura de una operación nueva',
 	Q1: 'Acceso a la copia operativa',
 	Q2: 'Custodia y escritura operativa',
-	Q3: 'Permisos y referencias de la aplicación',
+	Q3: 'Permisos y configuración de claves',
 	C1: 'Contraste con la copia histórica',
 	C2: 'Contraste con un registro independiente',
 	C3: 'Integridad de los datos cifrados',
@@ -61,7 +68,7 @@ function TextField({
 
 export default function AndinaPayPartida() {
 	const snapshot = useAndinaPayCase()
-	const { state, work, store, storageError } = snapshot
+	const { state, work, store } = snapshot
 	const current = phaseIndex(snapshot)
 	const [selected, setSelected] = useState(current)
 	const [operationBusy, setBusy] = useState(false)
@@ -95,8 +102,56 @@ export default function AndinaPayPartida() {
 	}, [current])
 	const phase = ANDINAPAY_PHASES[selected]
 	const frozen = state.artifactSubmitted
+	const recoveryCommitted =
+		state.writerKey === 'recovery-v2' &&
+		state.retiredKeys.includes('legacy-demo')
+	const serviceReady =
+		state.serviceStatus === 'running' &&
+		(!recoveryCommitted || state.serviceKey === 'recovery-v2')
 	const canWork = selected <= current
 	const update = store.updateWork
+	const notes = registry?.notes ?? []
+	const updateDeliverable = (
+		kind: AndinaPayDeliverableKind,
+		selection: Parameters<typeof selectionText>[0],
+	) => {
+		const text = selectionText(selection)
+		if (kind !== 'diagnosis' && selection && 'notes' in selection) return
+		setError('')
+		setMessage('')
+		const deliverableDrafts: AndinaPayDeliverables =
+			kind === 'diagnosis'
+				? { ...work.deliverableDrafts, diagnosis: selection }
+				: { ...work.deliverableDrafts, [kind]: selection }
+		const patch: {
+			deliverableDrafts: typeof work.deliverableDrafts
+			diagnosisDraft?: string
+			decision?: string
+			interventionReady?: boolean
+			interpretation?: string
+			reportDraft?: string
+		} = { deliverableDrafts }
+		if (kind === 'diagnosis') {
+			patch.diagnosisDraft = text
+			setConfirmDiagnosis(false)
+		}
+		if (kind === 'decision') {
+			patch.decision = text
+			patch.interventionReady = false
+		}
+		if (kind === 'interpretation') patch.interpretation = text
+		if (kind === 'report') patch.reportDraft = text
+		update(patch)
+	}
+	const deliverableAllowedTypes: Record<
+		AndinaPayDeliverableKind,
+		readonly ActivityNoteType[]
+	> = {
+		diagnosis: ['observation'],
+		decision: ['action'],
+		interpretation: ['observation', 'action'],
+		report: ['observation', 'action'],
+	}
 	const perform = async (action: () => Promise<unknown>, success: string) => {
 		setBusy(true)
 		setError('')
@@ -118,32 +173,6 @@ export default function AndinaPayPartida() {
 		perform(async () => {
 			await store.run(command)
 		}, success)
-	const exportCase = () =>
-		perform(async () => {
-			const copy = store.getSnapshot()
-			const content = JSON.stringify({
-				version: 'andinapay-partida-1',
-				attemptId: snapshot.persistence?.attemptId ?? null,
-				...copy,
-			})
-			const hash = await sha256Hex(content)
-			const blob = new Blob(
-				[
-					JSON.stringify(
-						{ hash: `sha256:${hash}`, expediente: JSON.parse(content) },
-						null,
-						2,
-					),
-				],
-				{ type: 'application/json' },
-			)
-			const url = URL.createObjectURL(blob)
-			const link = document.createElement('a')
-			link.href = url
-			link.download = 'andinapay-expediente.json'
-			link.click()
-			setTimeout(() => URL.revokeObjectURL(url), 1000)
-		}, 'Expediente exportado con su versión y huella SHA-256.')
 	const requirements = phaseRequirements(snapshot)
 	const doneCount = requirements[selected].filter(([, done]) => done).length
 	const complete =
@@ -158,30 +187,25 @@ export default function AndinaPayPartida() {
 				<h1>Un aviso por investigar</h1>
 				<p>
 					AndinaPay es una fintech quiteña de doce personas que ayuda a pequeños
-					comercios a cobrar con tarjeta. Su plataforma almacena identificadores
-					y tokens de pago cifrados. Soporte ha reenviado un aviso con una
-					muestra de datos y un archivo que se presenta como una copia de la
-					aplicación. Todavía no se ha establecido quién obtuvo ese material ni
-					por qué medio.
+					comercios a cobrar con tarjeta. Su plataforma almacena los números de
+					tarjeta que usan sus clientes, por razones de seguridad estos números
+					quedan cifrados al almacenarlos. Soporte ha reenviado un aviso con una
+					muestra que se han filtrado tarjetas de los clientes. Todavía no se ha
+					establecido cómo es que lograron obtener esos datos.
 				</p>
 				<p>
 					Te incorporas como analista de respuesta a incidentes. Gerencia
-					necesita un diagnóstico sustentado, una intervención en el entorno
-					simulado y pruebas que permitan valorar su alcance. Distingue lo
-					demostrado de lo que sigue por investigar.
+					necesita un diagnóstico y una intervención ante este problema.
 				</p>
 				<details>
 					<summary>Recursos y condiciones del caso</summary>
 					<p>
-						En el PC Analista dispones de Correo, Visual Studio Code,
-						Repositorio y Banco criptográfico. Consulta y contrasta las fuentes
-						en el orden que decidas; conserva las referencias que respalden tus
-						conclusiones.
-					</p>
-					<p>
-						Los datos y las personas son sintéticos. No necesitas contactar a
-						nadie ni utilizar servicios externos. Las fases organizan los
-						productos de evaluación; no prescriben una ruta de clics.
+						En el PC Analista dispones de Correo, Visual Studio Code (en este
+						entorno simulado no puedes editar el código, es de solo lectura),
+						Repositorio y Banco criptográfico. Explora los archivos y
+						herramientas en el orden que decidas. Para anotar, selecciona un
+						elemento, escribe tu comentario y guárdalo; la nota queda asociada a
+						ese elemento.
 					</p>
 				</details>
 			</header>
@@ -194,66 +218,68 @@ export default function AndinaPayPartida() {
 							: `En curso: fase ${current + 1} de ${ANDINAPAY_PHASES.length} · ${ANDINAPAY_PHASES[current].name}`}
 					</p>
 				</div>
-				<button type="button" onClick={exportCase} disabled={operationBusy}>
-					Exportar expediente
-				</button>
 			</div>
-			<section
-				className={styles.notice}
-				aria-label="Estado de los entregables"
-				aria-live="polite"
-			>
-				<strong>
-					{snapshot.persistence?.status === 'synchronized'
-						? 'Copia confirmada en el servidor'
-						: snapshot.persistence?.status === 'sending'
-							? 'Esperando confirmación del servidor'
-							: snapshot.persistence?.status === 'conflict'
-								? 'Hay otra versión del expediente'
-								: 'Expediente pendiente de sincronizar'}
-				</strong>
-				<p>
-					{snapshot.persistence?.message ??
-						'Conecta el registro del caso para confirmar los productos. Los borradores se conservan en este navegador.'}
-				</p>
-				{waitingConfirmation && (
-					<p>
-						Se conserva la versión exacta que intentaste presentar. Reintenta
-						para comprobar si fue recibida antes de editarla.
-					</p>
-				)}
-				<button
-					type="button"
-					disabled={operationBusy}
-					onClick={() =>
-						perform(
-							() => store.synchronize(),
-							'Sincronización comprobada. Los productos con recibo están guardados en el servidor.',
-						)
-					}
+			{snapshot.persistence &&
+			snapshot.persistence.status !== 'synchronized' &&
+			snapshot.persistence.status !== 'initializing' ? (
+				<section
+					className={styles.notice}
+					aria-label="Estado de los entregables"
+					aria-live="polite"
 				>
-					Reintentar sincronización
-				</button>
-				{snapshot.persistence?.status === 'conflict' && (
+					<strong>
+						{snapshot.persistence.status === 'sending' ||
+						snapshot.persistence.status === 'pending'
+							? 'Guardando los productos'
+							: snapshot.persistence.status === 'conflict'
+								? 'Hay otra versión del expediente'
+								: snapshot.persistence.status === 'offline'
+									? 'Sin conexión; se conserva tu trabajo'
+									: 'No se confirmó la recepción'}
+					</strong>
+					<p>
+						{snapshot.persistence.message ??
+							'Se conserva tu trabajo en este navegador.'}
+					</p>
+					{waitingConfirmation && (
+						<p>
+							Se conserva la versión exacta que intentaste presentar. Reintenta
+							para comprobar si fue recibida antes de editarla.
+						</p>
+					)}
 					<button
 						type="button"
 						disabled={operationBusy}
 						onClick={() =>
 							perform(
-								() => store.restoreServerCopy(),
-								'Se conservó una copia local de respaldo y se recuperó el expediente del servidor.',
+								() => store.synchronize(),
+								'Sincronización comprobada. Los productos con recibo están guardados en el servidor.',
 							)
 						}
 					>
-						Conservar respaldo local y cargar versión del servidor
+						Reintentar sincronización
 					</button>
-				)}
-				{registry?.status === 'other-session' && (
-					<button type="button" onClick={() => void registry.continueHere()}>
-						Continuar este registro aquí
-					</button>
-				)}
-			</section>
+					{snapshot.persistence?.status === 'conflict' && (
+						<button
+							type="button"
+							disabled={operationBusy}
+							onClick={() =>
+								perform(
+									() => store.restoreServerCopy(),
+									'Se conservó una copia local de respaldo y se recuperó el expediente del servidor.',
+								)
+							}
+						>
+							Conservar respaldo local y cargar versión del servidor
+						</button>
+					)}
+					{registry?.status === 'other-session' && (
+						<button type="button" onClick={() => void registry.continueHere()}>
+							Continuar este registro aquí
+						</button>
+					)}
+				</section>
+			) : null}
 			<nav aria-label="Fases de AndinaPay" className={styles.phases}>
 				{ANDINAPAY_PHASES.map((entry, index) => (
 					<button
@@ -328,7 +354,7 @@ export default function AndinaPayPartida() {
 					</ul>
 					<p className={styles.muted}>
 						{doneCount} de {requirements[selected].length} requisitos
-						registrados. El registro de un producto no acredita su calidad.
+						registrados.
 					</p>
 					{!canWork && (
 						<p className={styles.notice}>
@@ -345,30 +371,52 @@ export default function AndinaPayPartida() {
 								Ir al puesto de trabajo
 							</Link>
 							<p className={styles.muted}>
-								Lee el aviso en Correo o Visual Studio Code y añade las fuentes
-								pertinentes desde las herramientas del caso. El avance se
-								actualiza al conservarlas.
+								Lee el aviso del incidente en Correo. Puedes escribir notas
+								sobre los elementos que selecciones mientras investigas.
 							</p>
 						</div>
 					)}
 					{selected === 1 && canWork && (
 						<div className={styles.form}>
-							<TextField
-								id="ap-diagnosis"
-								label="Tu diagnóstico inicial"
-								hint="Explica el mecanismo que propones, las observaciones que lo sostienen, el alcance y lo que aún desconoces. Cita las referencias del expediente."
-								value={state.sealedDiagnosis ?? work.diagnosisDraft}
-								onChange={(diagnosisDraft) => update({ diagnosisDraft })}
-								disabled={Boolean(state.sealedDiagnosis) || busy}
-							/>
-							{state.sealedDiagnosis ? (
-								<p className={styles.notice}>
-									Diagnóstico conservado antes de la intervención. Su contenido
-									queda pendiente de revisión docente; puedes revisar tus
-									conclusiones en el informe final.
-								</p>
+							{state.sealedDiagnosis !== null ? (
+								<div className={styles.deliverablePreview}>
+									<p className={styles.label}>Diagnóstico presentado</p>
+									<p className={styles.previewText}>
+										{(work.deliverables.diagnosis
+											? selectionText(work.deliverables.diagnosis)
+											: state.sealedDiagnosis) ||
+											'Presentado sin notas ni comentario adicional.'}
+									</p>
+									{work.deliverables.diagnosis ? (
+										<p className={styles.meta}>
+											{diagnosisWithoutNotes(work.deliverables.diagnosis)
+												? 'Presentado sin notas seleccionadas.'
+												: `${selectionNotes(work.deliverables.diagnosis).length} notas de Observaciones presentadas.`}
+										</p>
+									) : null}
+								</div>
 							) : (
 								<>
+									<DeliverableNotesPanel
+										kind="diagnosis"
+										allowedTypes={deliverableAllowedTypes.diagnosis}
+										notes={notes}
+										selection={work.deliverableDrafts.diagnosis}
+										initialText={work.diagnosisDraft}
+										onChange={(selection) =>
+											updateDeliverable('diagnosis', selection)
+										}
+										onCreateNote={() => void registry?.openGeneralAnnotation()}
+										disabled={busy}
+									/>
+									{!work.deliverableDrafts.diagnosis &&
+									work.diagnosisDraft.trim() ? (
+										<p className={styles.notice}>
+											Hay un borrador anterior conservado en el comentario
+											adicional. Selecciona notas o indica que no usarás
+											ninguna.
+										</p>
+									) : null}
 									<label className={styles.checkbox}>
 										<input
 											type="checkbox"
@@ -383,7 +431,12 @@ export default function AndinaPayPartida() {
 									<button
 										type="button"
 										disabled={
-											busy || !work.diagnosisDraft.trim() || !confirmDiagnosis
+											busy ||
+											!diagnosisSelectionReady(
+												work.deliverableDrafts.diagnosis,
+											) ||
+											work.diagnosisDraft.length > 5000 ||
+											!confirmDiagnosis
 										}
 										onClick={() =>
 											perform(async () => {
@@ -391,10 +444,22 @@ export default function AndinaPayPartida() {
 													kind: 'submit_diagnosis',
 													text: work.diagnosisDraft,
 												})
-											}, 'Diagnóstico sellado. La explicación queda pendiente de valoración docente.')
+												if (registry) {
+													const selection = work.deliverableDrafts.diagnosis
+													const refs = selectionNotes(selection).flatMap(
+														(copy) => copy.resourceRefs,
+													)
+													await registry.saveDiagnosis(
+														'initial',
+														work.diagnosisDraft,
+														refs,
+														{ omitNotes: diagnosisWithoutNotes(selection) },
+													)
+												}
+											}, 'Diagnóstico presentado. La explicación queda pendiente de valoración docente.')
 										}
 									>
-										Sellar diagnóstico inicial
+										Presentar diagnóstico
 									</button>
 								</>
 							)}
@@ -402,16 +467,47 @@ export default function AndinaPayPartida() {
 					)}
 					{selected === 2 && canWork && (
 						<div className={styles.form}>
-							<TextField
-								id="ap-decision"
-								label="Decisión y justificación"
-								hint="Describe qué propones cambiar, por qué lo priorizas y qué alternativa consideraste. Si decides conservar un control, justifica esa decisión."
-								value={work.decision}
-								onChange={(decision) =>
-									update({ decision, interventionReady: false })
-								}
-								disabled={frozen || busy}
-							/>
+							{frozen ? (
+								<div className={styles.deliverablePreview}>
+									<p className={styles.label}>Justificación conservada</p>
+									<p className={styles.previewText}>
+										{work.deliverables.decision
+											? selectionText(work.deliverables.decision)
+											: work.decision}
+									</p>
+									<p className={styles.meta}>
+										{work.deliverables.decision
+											? `Revisión ${work.deliverables.decision.principal.revision} · `
+											: ''}
+										la ejecución real se comprueba en la configuración y el
+										registro técnico.
+									</p>
+								</div>
+							) : (
+								<DeliverableNotesPanel
+									kind="decision"
+									allowedTypes={deliverableAllowedTypes.decision}
+									notes={notes}
+									selection={work.deliverableDrafts.decision}
+									onChange={(selection) =>
+										updateDeliverable('decision', selection)
+									}
+									onCreateNote={() => void registry?.openGeneralAnnotation()}
+									disabled={frozen || busy}
+								/>
+							)}
+							{!work.deliverableDrafts.decision && work.decision.trim() ? (
+								<p className={styles.notice}>
+									Hay una justificación anterior conservada. Puedes usarla o
+									reemplazarla por una nota de Acciones.
+								</p>
+							) : null}
+							<p className={styles.muted}>
+								La etiqueta «Acciones» describe tu propuesta o lo que hiciste;
+								no demuestra por sí sola que el cambio se haya ejecutado. La
+								ejecución real se comprueba con el estado técnico del simulador
+								y su registro.
+							</p>
 							<fieldset
 								disabled={frozen || busy || !work.decision.trim()}
 								className={styles.controls}
@@ -440,7 +536,7 @@ export default function AndinaPayPartida() {
 								</div>
 								<div className={styles.controlRow}>
 									<label>
-										Fuente operativa
+										Ubicación de la clave
 										<select
 											value={source}
 											onChange={(event) =>
@@ -460,11 +556,11 @@ export default function AndinaPayPartida() {
 										onClick={() =>
 											run(
 												{ kind: 'set_key_source', source },
-												'Fuente de clave actualizada. Faltan las comprobaciones.',
+												'Ubicación de la clave actualizada. Faltan las comprobaciones.',
 											)
 										}
 									>
-										Aplicar fuente
+										Aplicar ubicación
 									</button>
 								</div>
 								<div className={styles.controlRow}>
@@ -596,7 +692,7 @@ export default function AndinaPayPartida() {
 								<dl className={styles.configuration}>
 									<dt>Escritor</dt>
 									<dd>{state.writerKey}</dd>
-									<dt>Fuente</dt>
+									<dt>Ubicación de la clave</dt>
 									<dd>{state.keySource ?? 'Sin configurar'}</dd>
 									<dt>Registros</dt>
 									<dd>
@@ -612,10 +708,22 @@ export default function AndinaPayPartida() {
 									<dd>{state.retiredKeys.join(', ') || 'Ninguna'}</dd>
 								</dl>
 							</details>
+							{!frozen && !serviceReady ? (
+								<p role="status" className={styles.notice}>
+									{state.serviceStatus !== 'running'
+										? 'El servicio de aplicación está detenido. Inícialo desde Despliegue para continuar.'
+										: 'El servicio aún usa la clave anterior. Abre Despliegue y reinícialo para que tome la clave nueva.'}
+								</p>
+							) : null}
 							{!frozen && (
 								<button
 									type="button"
-									disabled={busy || !work.decision.trim()}
+									disabled={
+										busy ||
+										!work.decision.trim() ||
+										work.decision.length > 5000 ||
+										!serviceReady
+									}
 									onClick={() => update({ interventionReady: true })}
 								>
 									Pasar a verificación
@@ -686,14 +794,39 @@ export default function AndinaPayPartida() {
 									</div>
 								</>
 							)}
-							<TextField
-								id="ap-interpretation"
-								label="Interpretación de tus pruebas"
-								hint="Relaciona resultados esperados y obtenidos. Explica qué respaldan y qué límites conservan; un fallo del entorno debe registrarse como incidencia."
-								value={work.interpretation}
-								onChange={(interpretation) => update({ interpretation })}
-								disabled={frozen || busy}
-							/>
+							{frozen ? (
+								<div className={styles.deliverablePreview}>
+									<p className={styles.label}>Interpretación conservada</p>
+									<p className={styles.previewText}>
+										{work.deliverables.interpretation
+											? selectionText(work.deliverables.interpretation)
+											: work.interpretation}
+									</p>
+									<p className={styles.meta}>
+										La batería automática y tus pruebas se conservan por
+										separado de esta explicación.
+									</p>
+								</div>
+							) : (
+								<DeliverableNotesPanel
+									kind="interpretation"
+									allowedTypes={deliverableAllowedTypes.interpretation}
+									notes={notes}
+									selection={work.deliverableDrafts.interpretation}
+									onChange={(selection) =>
+										updateDeliverable('interpretation', selection)
+									}
+									onCreateNote={() => void registry?.openGeneralAnnotation()}
+									disabled={frozen || busy}
+								/>
+							)}
+							{!work.deliverableDrafts.interpretation &&
+							work.interpretation.trim() ? (
+								<p className={styles.notice}>
+									Hay una interpretación anterior conservada. Puedes presentarla
+									o reemplazarla por una nota.
+								</p>
+							) : null}
 							{!frozen && (
 								<div className={styles.actions}>
 									<button
@@ -765,8 +898,9 @@ export default function AndinaPayPartida() {
 												setConfirmDelivery(event.target.checked)
 											}
 										/>
-										Congelar la configuración, las fuentes y mis pruebas como
-										entrega técnica. Ya no podré modificarlas.
+										Conservar la configuración, las notas seleccionadas y mis
+										pruebas como entrega técnica. Ya no podré modificar esta
+										entrega.
 									</label>
 									<button
 										type="button"
@@ -775,7 +909,9 @@ export default function AndinaPayPartida() {
 											!confirmDelivery ||
 											!work.review ||
 											!state.checks.length ||
-											!work.interpretation.trim()
+											!work.interpretation.trim() ||
+											work.interpretation.length > 5000 ||
+											work.decision.length > 5000
 										}
 										onClick={() =>
 											perform(async () => {
@@ -801,25 +937,55 @@ export default function AndinaPayPartida() {
 								La entrega técnica está congelada. El informe se vincula a esa
 								configuración y a sus resultados.
 							</p>
-							<TextField
-								id="ap-report"
-								label="Informe de alcance y cierre"
-								hint="Incluye hallazgo y evidencia, mecanismo, datos afectados, decisión y alternativas, verificación, exposición que permanece y hechos desconocidos. Explica también las propiedades que no lograste cumplir."
-								value={work.reportDraft}
-								onChange={(reportDraft) => update({ reportDraft })}
-								disabled={state.reportSubmitted || busy}
-							/>
+							{state.reportSubmitted ? (
+								<div className={styles.deliverablePreview}>
+									<p className={styles.label}>Informe presentado</p>
+									<p className={styles.previewText}>
+										{work.deliverables.report
+											? selectionText(work.deliverables.report)
+											: work.reportDraft}
+									</p>
+									<p className={styles.meta}>
+										Entregado. La valoración queda pendiente de revisión
+										docente.
+									</p>
+								</div>
+							) : (
+								<DeliverableNotesPanel
+									kind="report"
+									allowedTypes={deliverableAllowedTypes.report}
+									notes={notes}
+									selection={work.deliverableDrafts.report}
+									onChange={(selection) =>
+										updateDeliverable('report', selection)
+									}
+									onCreateNote={() => void registry?.openGeneralAnnotation()}
+									disabled={busy}
+								/>
+							)}
+							{!state.reportSubmitted &&
+							!work.deliverableDrafts.report &&
+							work.reportDraft.trim() ? (
+								<p className={styles.notice}>
+									Hay un informe anterior conservado. Puedes presentarlo o
+									reemplazarlo por una selección de notas.
+								</p>
+							) : null}
 							{!state.reportSubmitted && (
 								<button
 									type="button"
-									disabled={busy || !work.reportDraft.trim()}
+									disabled={
+										busy ||
+										!work.reportDraft.trim() ||
+										work.reportDraft.length > 5000
+									}
 									onClick={() =>
 										perform(async () => {
 											await store.run({
 												kind: 'submit_report',
 												text: work.reportDraft,
 											})
-										}, 'Informe conservado junto a la entrega técnica. Revisión docente pendiente.')
+										}, 'Informe presentado junto a la entrega técnica. Revisión docente pendiente.')
 									}
 								>
 									Entregar informe final
@@ -867,146 +1033,6 @@ export default function AndinaPayPartida() {
 						</p>
 					)}
 				</section>
-				<aside className={styles.sidebar} aria-label="Expediente del intento">
-					<h2>Tu expediente</h2>
-					<p className={styles.muted}>
-						Los borradores pendientes se conservan en este navegador. Los
-						productos confirmados tienen una copia recuperable en el servidor.
-						También puedes exportar el expediente completo.
-					</p>
-					<dl>
-						<dt>Fuentes conservadas</dt>
-						<dd>{state.evidence.length}</dd>
-						<dt>Diagnóstico</dt>
-						<dd>
-							{state.sealedDiagnosis
-								? 'Sellado · Revisión docente pendiente'
-								: 'Sin entregar'}
-						</dd>
-						<dt>Pruebas propias</dt>
-						<dd>
-							{state.checks.length
-								? `${state.checks.filter((check) => check.passed).length} de ${state.checks.length} cumplen la propiedad`
-								: 'Sin ejecutar'}
-						</dd>
-						<dt>Identificador de intento</dt>
-						<dd>
-							{snapshot.persistence?.attemptId ?? 'Pendiente de conexión'}
-						</dd>
-						<dt>Revisión del expediente en el servidor</dt>
-						<dd>{snapshot.persistence?.serverRevision ?? 0}</dd>
-						<dt>Entrega técnica</dt>
-						<dd>{frozen ? 'Congelada' : 'En preparación'}</dd>
-						<dt>Comprobación automática</dt>
-						<dd>
-							{work.review
-								? work.review.checks.every((check) => check.passed)
-									? 'Propiedades comprobadas'
-									: `${work.review.checks.filter((check) => !check.passed).length} propiedades sin cumplir`
-								: 'Pendiente'}
-						</dd>
-						<dt>Informe</dt>
-						<dd>
-							{state.reportSubmitted
-								? 'Entregado · Revisión docente pendiente'
-								: 'Sin entregar'}
-						</dd>
-					</dl>
-					{snapshot.persistence?.receipts.some(
-						(entry) => entry.checkpoint !== 'draft',
-					) && (
-						<details>
-							<summary>Recibos de los productos</summary>
-							<ul>
-								{snapshot.persistence.receipts
-									.filter((entry) => entry.checkpoint !== 'draft')
-									.map((receipt) => (
-										<li key={receipt.operationId}>
-											<strong>
-												{receipt.checkpoint === 'diagnosis'
-													? 'Diagnóstico inicial'
-													: receipt.checkpoint === 'technical'
-														? 'Entrega técnica'
-														: 'Informe final'}
-											</strong>{' '}
-											· Revisión {receipt.revision}
-											<br />
-											<time dateTime={receipt.storedAt}>
-												{new Date(receipt.storedAt).toLocaleString('es-EC', {
-													timeZone: 'America/Guayaquil',
-												})}
-											</time>
-											<br />
-											<small style={{ overflowWrap: 'anywhere' }}>
-												{receipt.contentHash}
-											</small>
-										</li>
-									))}
-							</ul>
-						</details>
-					)}
-					{snapshot.persistence?.finalReceipt && (
-						<p className={styles.notice}>
-							Recibo final: {snapshot.persistence.finalReceipt.id}
-						</p>
-					)}
-					{state.evidence.length > 0 && (
-						<details>
-							<summary>Ver referencias conservadas</summary>
-							<ul>
-								{state.evidence.map((reference) => (
-									<li key={reference}>{reference}</li>
-								))}
-							</ul>
-						</details>
-					)}
-					{work.submittedAt && (
-						<p className={styles.muted}>
-							Entrega técnica:{' '}
-							<time dateTime={work.submittedAt}>
-								{new Date(work.submittedAt).toLocaleString('es-EC', {
-									timeZone: 'America/Guayaquil',
-								})}
-							</time>
-						</p>
-					)}
-					{work.delivery && (
-						<p className={styles.muted}>
-							Entrega identificada: revisión {work.delivery.revision}. Su copia
-							y huella se incluyen al exportar el expediente.
-						</p>
-					)}
-					{work.testHistory.length > 0 && (
-						<details>
-							<summary>
-								Historial de pruebas ({work.testHistory.length})
-							</summary>
-							<ul>
-								{work.testHistory.map((test) => (
-									<li key={`${test.revision}:${test.checkId}`}>
-										{test.checkId} · Revisión {test.revision} ·{' '}
-										{test.passed ? 'Se cumple' : 'No se cumple'}
-										<br />
-										Esperado: {test.expected}
-									</li>
-								))}
-							</ul>
-						</details>
-					)}
-					{(snapshot.persistence?.status === 'error'
-						? snapshot.persistence.message
-						: null) && (
-						<p role="status" className={styles.notice}>
-							El registro remoto no confirmó todas las operaciones. Se conserva
-							la copia de este navegador; exporta el expediente.
-						</p>
-					)}
-					{storageError && (
-						<p role="alert" className={styles.error}>
-							{storageError}
-						</p>
-					)}
-				</aside>
 			</div>
 		</main>
 	)

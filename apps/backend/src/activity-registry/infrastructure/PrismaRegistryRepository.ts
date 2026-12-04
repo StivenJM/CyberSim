@@ -183,6 +183,7 @@ type NoteRow = {
 		note_id: string
 		revision: number
 		text: string
+		note_type: string
 		resource_refs: Json
 		author_role: string
 		operation_id: string
@@ -209,6 +210,9 @@ function mapNote(row: NoteRow): ActivityNote {
 			noteId: revision.note_id,
 			revision: revision.revision,
 			text: revision.text,
+			noteType: (revision.note_type ?? 'observation') as
+				| 'observation'
+				| 'action',
 			resourceRefs:
 				revision.resource_refs as unknown as ActivityNote['revisions'][number]['resourceRefs'],
 			authorRole: revision.author_role as 'student',
@@ -226,6 +230,7 @@ function mapDraft(row: {
 	attempt_id: string
 	scope_key: string
 	text: string
+	note_type: string
 	resource_refs: Json
 	version: number
 	created_at: Date
@@ -236,6 +241,7 @@ function mapDraft(row: {
 		attemptId: row.attempt_id,
 		scopeKey: row.scope_key,
 		text: row.text,
+		noteType: (row.note_type ?? 'observation') as 'observation' | 'action',
 		resourceRefs: row.resource_refs as unknown as ActivityDraft['resourceRefs'],
 		version: row.version,
 		createdAt: row.created_at.toISOString(),
@@ -984,6 +990,7 @@ export class PrismaRegistryRepository implements RegistryRepository {
 						attempt_id: input.note.attemptId,
 						revision: input.revision.revision,
 						text: input.revision.text,
+						note_type: input.revision.noteType,
 						resource_refs: json(input.revision.resourceRefs),
 						author_role: input.revision.authorRole,
 						operation_id: input.revision.operationId,
@@ -1087,11 +1094,13 @@ export class PrismaRegistryRepository implements RegistryRepository {
 				attempt_id: draft.attemptId,
 				scope_key: draft.scopeKey,
 				text: draft.text,
+				note_type: draft.noteType,
 				resource_refs: json(draft.resourceRefs),
 				version: 1,
 			},
 			update: {
 				text: draft.text,
+				note_type: draft.noteType,
 				resource_refs: json(draft.resourceRefs),
 				version: { increment: 1 },
 			},

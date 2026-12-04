@@ -53,12 +53,6 @@ function refDeNodo(escenario: Escenario, node: TopologiaNode) {
 		: sceneEntityRef(escenario, entidadId, label)
 }
 
-interface MenuNodo {
-	readonly x: number
-	readonly y: number
-	readonly node: TopologiaNode
-}
-
 function abrirAnotacionDeNodo(
 	escenario: Escenario | null,
 	registry: ActivityRegistry | null,
@@ -80,7 +74,10 @@ function DeviceNode({ data }: NodeProps<DeviceFlowNode>) {
 	const redes = data.redes || []
 
 	return (
-		<div className={styles.deviceNodeContainer}>
+		<div
+			className={styles.deviceNodeContainer}
+			data-node-annotatable={data.entidadId !== undefined ? 'true' : undefined}
+		>
 			{/* Handlers para routers */}
 			{isRouter && (
 				<>
@@ -162,7 +159,10 @@ function DeviceNode({ data }: NodeProps<DeviceFlowNode>) {
 // zonas
 function GroupNode({ data }: NodeProps<GroupFlowNode>) {
 	return (
-		<div className={styles.groupNode}>
+		<div
+			className={styles.groupNode}
+			data-node-annotatable={data.entidadId !== undefined ? 'true' : undefined}
+		>
 			<div className={styles.groupLabel}>{data.label}</div>
 		</div>
 	)
@@ -187,7 +187,6 @@ export default function VistaTopologicaFlow() {
 	const [entidadSeleccionada, setEntidadSeleccionada] = useState<number | null>(
 		null,
 	)
-	const [menuNodo, setMenuNodo] = useState<MenuNodo | null>(null)
 	const { toggleLogsPanel, closeDevicePanelRef } = useECSSceneContext()
 
 	useEffect(() => {
@@ -203,7 +202,12 @@ export default function VistaTopologicaFlow() {
 	}, [closeDevicePanelRef])
 
 	const handleNodeClick = (_event: React.MouseEvent, node: TopologiaNode) => {
-		setMenuNodo(null)
+		if (registry?.annotationMode && escenario) {
+			if (refDeNodo(escenario, node)) {
+				abrirAnotacionDeNodo(escenario, registry, node)
+				return
+			}
+		}
 		if (
 			node.type === 'device' &&
 			node.data.tipo !== 'Internet' &&
@@ -216,30 +220,15 @@ export default function VistaTopologicaFlow() {
 		}
 	}
 
-	const handleNodeContextMenu = (
-		event: React.MouseEvent,
-		node: TopologiaNode,
-	) => {
-		setMenuNodo(null)
-		if (!escenario || !registry) return
-		if (!refDeNodo(escenario, node)) return
-		event.preventDefault()
-		setMenuNodo({ x: event.clientX, y: event.clientY, node })
-	}
-
 	const handleCerrarPanel = () => {
 		setEntidadSeleccionada(null)
 	}
 
-	const handleAnotarNodo = () => {
-		if (!menuNodo) return
-		const { node } = menuNodo
-		setMenuNodo(null)
-		abrirAnotacionDeNodo(escenario, registry, node)
-	}
-
 	return (
-		<div className={styles.container}>
+		<div
+			className={`${styles.container} ${registry?.annotationMode ? styles.annotationMode : ''}`}
+			data-annotation-mode={registry?.annotationMode ? 'true' : undefined}
+		>
 			<PanelLateralTopologia
 				entidadId={entidadSeleccionada}
 				ecsManager={ecsManager}
@@ -250,8 +239,7 @@ export default function VistaTopologicaFlow() {
 				edges={edges}
 				nodeTypes={nodeTypes}
 				onNodeClick={handleNodeClick}
-				onNodeContextMenu={handleNodeContextMenu}
-				onPaneClick={() => setMenuNodo(null)}
+				onPaneClick={() => setEntidadSeleccionada(null)}
 				fitView
 				fitViewOptions={{ padding: 0.1, maxZoom: 1 }}
 				minZoom={0.3}
@@ -262,17 +250,6 @@ export default function VistaTopologicaFlow() {
 				preventScrolling={true}
 				proOptions={{ hideAttribution: true }}
 			></ReactFlow>
-			{menuNodo ? (
-				<div
-					className={styles.menuContextual}
-					role="menu"
-					style={{ top: menuNodo.y, left: menuNodo.x }}
-				>
-					<button type="button" role="menuitem" onClick={handleAnotarNodo}>
-						Anotar
-					</button>
-				</div>
-			) : null}
 		</div>
 	)
 }
@@ -293,8 +270,6 @@ function PanelLateralTopologia({
 		ecsManager,
 	)
 	const { redController } = useECSSceneContext()
-	const { escenario } = useEscenario()
-	const registry = useOptionalActivityRegistry()
 	const [isOpen, setIsOpen] = useState(false)
 	const [lastDispositivo, setLastDispositivo] = useState(dispositivo)
 
@@ -355,32 +330,6 @@ function PanelLateralTopologia({
 						<h3>{displayDispositivo.nombre}</h3>
 					</div>
 					<p className={styles.tipoDispo}>{displayDispositivo.tipo}</p>
-					{registry && escenario && entidadId !== null ? (
-						<button
-							type="button"
-							className={styles.botonAnotar}
-							disabled={!registry.canWrite}
-							onClick={() => {
-								const ref =
-									displayDispositivo.tipo === TipoDispositivo.WORKSTATION
-										? deviceRef(escenario, entidadId, displayDispositivo.nombre)
-										: sceneEntityRef(
-												escenario,
-												entidadId,
-												displayDispositivo.nombre,
-											)
-								void registry.record('entity.action.chosen', [ref], {
-									actionId: 'annotate',
-								})
-								void registry.openAnnotation(
-									[ref],
-									`Anotación · ${displayDispositivo.nombre}`,
-								)
-							}}
-						>
-							Anotar
-						</button>
-					) : null}
 					<p>{esZonaInteractiva ? 'Conectar redes' : 'Redes (solo lectura)'}</p>
 					<div className={styles.redChipContainer}>
 						{displayRedes.map((red) => (

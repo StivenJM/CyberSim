@@ -106,9 +106,12 @@ test('conserva borradores, contrasta una entrega con fallos y cierra sin simular
 			.first(),
 	).toBeVisible()
 	await page
-		.getByLabel('Congelar la configuración, las fuentes y mis pruebas', {
-			exact: false,
-		})
+		.getByLabel(
+			'Conservar la configuración, las notas seleccionadas y mis pruebas',
+			{
+				exact: false,
+			},
+		)
 		.check()
 	await page
 		.getByRole('button', { name: 'Entregar versión técnica', exact: true })
@@ -137,16 +140,13 @@ test('conserva borradores, contrasta una entrega con fallos y cierra sin simular
 	await expect(
 		page.getByRole('button', { name: 'Entregar versión técnica', exact: true }),
 	).toHaveCount(0)
-	const download = page.waitForEvent('download')
-	await page.getByRole('button', { name: 'Exportar expediente' }).click()
-	expect((await download).suggestedFilename()).toBe('andinapay-expediente.json')
 	await page.screenshot({
 		path: 'test-results/andinapay-partida/entrega.png',
 		fullPage: true,
 	})
 })
 
-test('sincroniza las fuentes del escritorio con la fase y el expediente', {
+test('consultar el aviso permite avanzar sin adjuntar archivos por separado', {
 	tag: '@slow',
 }, async ({ page }) => {
 	test.setTimeout(180_000)
@@ -165,11 +165,14 @@ test('sincroniza las fuentes del escritorio con la fase y el expediente', {
 	await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2)
 	await page.getByText('Materiales del incidente', { exact: true }).click()
 	await page
-		.getByRole('button', { name: 'incident/notice.txt', exact: true })
+		.getByRole('button', {
+			name: 'data/exportacion_bd_tarjetas.json',
+			exact: true,
+		})
 		.click()
-	await page
-		.getByRole('button', { name: 'Adjuntar al expediente', exact: true })
-		.click()
+	await expect(
+		page.getByRole('button', { name: /Adjuntar.*expediente/ }),
+	).toHaveCount(0)
 	await page.locator('[data-tour="dock-partida"]').click()
 	await expect(
 		page.getByRole('heading', {
@@ -177,10 +180,5 @@ test('sincroniza las fuentes del escritorio con la fase y el expediente', {
 			exact: true,
 		}),
 	).toBeVisible()
-	await page.getByText('Ver referencias conservadas', { exact: true }).click()
-	await expect(
-		page
-			.getByRole('complementary', { name: 'Expediente del intento' })
-			.getByText('incident/notice.txt', { exact: true }),
-	).toBeVisible()
+	await expect(page.getByText('Al menos una fuente conservada')).toHaveCount(0)
 })

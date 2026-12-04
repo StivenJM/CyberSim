@@ -4,6 +4,7 @@ import {
 	type ActivityEventOutcome,
 	type ActivityEventRecord,
 	type ActivityEventType,
+	type ActivityNoteType,
 	type ActivityResourceRef,
 } from '@cybersim/scenario-contract'
 import {
@@ -38,6 +39,7 @@ export interface ActivityNoteRevision {
 	readonly noteId: string
 	readonly revision: number
 	readonly text: string
+	readonly noteType?: ActivityNoteType
 	readonly resourceRefs: readonly ActivityResourceRef[]
 	readonly authorRole: 'student'
 	readonly operationId: string
@@ -172,9 +174,15 @@ export interface AnnotationSession {
 	readonly expectedRevision: number | null
 	readonly title: string
 	readonly text: string
+	readonly noteType: ActivityNoteType
 	readonly editorState: EditorState
 	readonly message: string | null
 	readonly remoteDraft: StoredDraft | null
+}
+
+export interface AnnotationTargetDescriptor {
+	readonly refs: readonly ActivityResourceRef[]
+	readonly title: string
 }
 
 export interface ActivityRegistry {
@@ -197,6 +205,13 @@ export interface ActivityRegistry {
 	readonly delivery: ActivityDelivery | null
 	readonly annotation: AnnotationSession | null
 	readonly bitacoraOpen: boolean
+	readonly annotationMode: boolean
+	readonly setAnnotationMode: (open: boolean) => void
+	readonly toggleAnnotationMode: () => void
+	readonly registerAnnotationTarget: (
+		id: string,
+		target: AnnotationTargetDescriptor,
+	) => () => void
 	readonly canWrite: boolean
 	readonly readOnly: boolean
 	readonly record: (
@@ -218,10 +233,8 @@ export interface ActivityRegistry {
 	readonly openGeneralAnnotation: () => Promise<void>
 	readonly openNote: (note: ActivityNote) => void
 	readonly updateAnnotationText: (text: string) => void
+	readonly updateAnnotationType: (noteType: ActivityNoteType) => void
 	readonly saveAnnotation: () => Promise<void>
-	readonly archiveAnnotation: () => Promise<void>
-	readonly restoreNote: (note: ActivityNote) => Promise<void>
-	readonly addAnnotationReference: (ref: ActivityResourceRef) => void
 	readonly useRemoteDraft: () => void
 	readonly closeAnnotation: () => void
 	readonly setBitacoraOpen: (open: boolean) => void
@@ -239,6 +252,7 @@ export interface ActivityRegistry {
 	readonly confirmDelivery: () => Promise<ActivityDelivery | null>
 	readonly linkLedgerAttempt: (ledgerAttemptId: string) => Promise<void>
 	readonly continueHere: () => Promise<void>
+	readonly requireSignIn: () => void
 	readonly retry: () => void
 	readonly selectCourse: (courseId: number) => Promise<void>
 	readonly startPractice: () => void
@@ -337,7 +351,9 @@ export function ActivityRegistryProvider({
 	const studentId = readStudentId()
 	const scenarioMeta = readScenarioMeta(escenario)
 
-	const [status, setStatus] = useState<RegistryStatus>('initializing')
+	const [registryStatus, setStatus] = useState<RegistryStatus>('initializing')
+	const [signInRequired, setSignInRequired] = useState(false)
+	const status = signInRequired ? 'auth-required' : registryStatus
 	const [attempt, setAttempt] = useState<{
 		id: string
 		modality: 'evaluation' | 'practice'
@@ -359,6 +375,7 @@ export function ActivityRegistryProvider({
 	const [delivery, setDelivery] = useState<ActivityDelivery | null>(null)
 	const [annotation, setAnnotation] = useState<AnnotationSession | null>(null)
 	const [bitacoraOpen, setBitacoraOpen] = useState(false)
+	const [annotationMode, setAnnotationModeState] = useState(false)
 	const [retryToken, setRetryToken] = useState(0)
 	const [readOnly, setReadOnly] = useState(false)
 
@@ -369,6 +386,7 @@ export function ActivityRegistryProvider({
 	const sequenceFloorRef = useRef(0)
 	const startedRef = useRef(false)
 	const flushingRef = useRef(false)
+	const signInRequiredRef = useRef(false)
 	const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const remoteDraftTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -376,6 +394,10 @@ export function ActivityRegistryProvider({
 	const savingNoteRef = useRef(false)
 	const annotationRef = useRef<AnnotationSession | null>(null)
 	annotationRef.current = annotation
+	const annotationTargetsRef = useRef(
+		new Map<string, AnnotationTargetDescriptor>(),
+	)
+	const hoveredAnnotationTargetRef = useRef<HTMLElement | null>(null)
 
 	const attemptId = attempt?.id ?? null
 	const canWrite =
@@ -384,6 +406,41 @@ export function ActivityRegistryProvider({
 		!readOnly &&
 		!requiresWriterRecovery &&
 		(attempt.modality === 'practice' || storageDurable)
+
+	const setAnnotationMode = useCallback(
+		(open: boolean) => {
+			setAnnotationModeState(open && canWrite)
+		},
+		[canWrite],
+	)
+
+	const toggleAnnotationMode = useCallback(() => {
+		setAnnotationModeState((open) => (open ? false : canWrite))
+	}, [canWrite])
+
+	const registerAnnotationTarget = useCallback(
+		(id: string, target: AnnotationTargetDescriptor) => {
+			annotationTargetsRef.current.set(id, target)
+			return () => {
+				annotationTargetsRef.current.delete(id)
+			}
+		},
+		[],
+	)
+
+	useEffect(() => {
+		if (canWrite) return
+		setAnnotationModeState(false)
+	}, [canWrite])
+
+	const requireSignIn = useCallback(() => {
+		if (signInRequiredRef.current) return
+		signInRequiredRef.current = true
+		if (flushTimer.current) clearTimeout(flushTimer.current)
+		if (remoteDraftTimer.current) clearTimeout(remoteDraftTimer.current)
+		setSignInRequired(true)
+		setSyncState('blocked')
+	}, [])
 
 	const refreshPending = useCallback(async (): Promise<number> => {
 		const storage = storageRef.current
@@ -445,7 +502,8 @@ export function ActivityRegistryProvider({
 	const flush = useCallback(async () => {
 		const storage = storageRef.current
 		const id = attemptRef.current
-		if (!storage || !id || flushingRef.current) return
+		if (!storage || !id || flushingRef.current || signInRequiredRef.current)
+			return
 		if (typeof navigator !== 'undefined' && navigator.onLine === false) {
 			setSyncState('offline')
 			return
@@ -455,6 +513,7 @@ export function ActivityRegistryProvider({
 			let progressed = false
 			const operations = await storage.listOperations(id)
 			for (const operation of operations) {
+				if (signInRequiredRef.current) return
 				try {
 					const result = (await sendOperation(operation)) as {
 						note?: ActivityNote
@@ -514,6 +573,7 @@ export function ActivityRegistryProvider({
 					bytes += size
 				}
 				if (batch.length > 0) {
+					if (signInRequiredRef.current) return
 					const current = sessionRef.current
 					if (!current) {
 						throw new StopFlushError(
@@ -578,12 +638,7 @@ export function ActivityRegistryProvider({
 						}
 					} catch (cause) {
 						if (isApiError(cause)) {
-							if (cause.status === 401) {
-								throw new StopFlushError(
-									'blocked',
-									'Tu sesión caducó. Vuelve a iniciar sesión; la cola se conserva.',
-								)
-							}
+							if (cause.status === 401) throw cause
 							if (cause.status === 403 || cause.status === 404) {
 								throw new StopFlushError(
 									'blocked',
@@ -624,6 +679,11 @@ export function ActivityRegistryProvider({
 			if (progressed) backoffRef.current = 0
 			setSyncState(remaining > 0 ? 'pending' : 'synchronized')
 		} catch (cause) {
+			if (isApiError(cause) && cause.status === 401) {
+				requireSignIn()
+				return
+			}
+			if (signInRequiredRef.current) return
 			if (cause instanceof StopFlushError) {
 				setSyncState(cause.sync)
 				setError(cause.message)
@@ -645,10 +705,11 @@ export function ActivityRegistryProvider({
 		} finally {
 			flushingRef.current = false
 		}
-	}, [applyNote, refreshPending, sendOperation])
+	}, [applyNote, refreshPending, requireSignIn, sendOperation])
 
 	const scheduleFlush = useCallback(
 		(delay = FLUSH_DEBOUNCE_MS) => {
+			if (signInRequiredRef.current) return
 			if (flushTimer.current) clearTimeout(flushTimer.current)
 			flushTimer.current = setTimeout(() => void flush(), delay)
 		},
@@ -671,7 +732,7 @@ export function ActivityRegistryProvider({
 			const storage = storageRef.current
 			const id = attemptRef.current
 			const session = sessionRef.current
-			if (!storage || !id || !session) return
+			if (!storage || !id || !session || signInRequiredRef.current) return
 			const event: ActivityEventInput = {
 				eventId: randomId(),
 				sessionId: session.id,
@@ -813,6 +874,17 @@ export function ActivityRegistryProvider({
 				? Number(storedCourse)
 				: undefined
 
+		type AttemptView = {
+			id: string
+			modality: 'evaluation' | 'practice'
+			status?: string
+		}
+		const getAttempt = async (id: string) =>
+			(
+				await registryRequest<{ attempt: AttemptView }>(
+					`/${encodeURIComponent(id)}`,
+				)
+			).attempt
 		const create = async (courseId?: number) => {
 			const response = (await registryRequest<{
 				attempt: AttemptView
@@ -826,17 +898,6 @@ export function ActivityRegistryProvider({
 					caseId: scenarioMeta.caseId,
 					modality,
 					courseId,
-		type AttemptView = {
-			id: string
-			modality: 'evaluation' | 'practice'
-			status?: string
-		}
-		const getAttempt = async (id: string) =>
-			(
-				await registryRequest<{ attempt: AttemptView }>(
-					`/${encodeURIComponent(id)}`,
-				)
-			).attempt
 					appVersion: '5.0.0',
 					instrumentationVersion: 'activity-instrumentation-1',
 					storageVersion: 1,
@@ -889,12 +950,18 @@ export function ActivityRegistryProvider({
 					setCourses(details?.courses ?? [])
 					setStatus('course-selection')
 					return
+				} else {
+					throw cause
 				}
 			}
 			attemptRef.current = created.id
 			writeStored(
 				storageKey(studentId, `attempt:${scenarioMeta.slug}`),
 				created.id,
+			)
+			writeStored(
+				storageKey(studentId, `modality:${scenarioMeta.slug}`),
+				created.modality,
 			)
 			setAttempt({
 				id: created.id,
@@ -904,8 +971,6 @@ export function ActivityRegistryProvider({
 			const terminal =
 				created.status === 'delivered' || created.status === 'abandoned'
 			setReadOnly(terminal)
-				} else {
-					throw cause
 			if (terminal) {
 				setStatus('ready')
 				await Promise.all([
@@ -915,10 +980,6 @@ export function ActivityRegistryProvider({
 				])
 				await refreshPending()
 				return
-			writeStored(
-				storageKey(studentId, `modality:${scenarioMeta.slug}`),
-				created.modality,
-			)
 			}
 			const sessionKey = `cybersim:registro:session:${created.id}`
 			const openSession = async (sessionId: string) => {
@@ -981,10 +1042,7 @@ export function ActivityRegistryProvider({
 		} catch (cause) {
 			if (isApiError(cause)) {
 				if (cause.status === 401) {
-					setStatus('auth-required')
-					setError(
-						'Tu sesión caducó. La cola local se conserva hasta que vuelvas a iniciar sesión.',
-					)
+					requireSignIn()
 					return
 				}
 				if (cause.status === 403) {
@@ -1013,6 +1071,7 @@ export function ActivityRegistryProvider({
 		refreshActivity,
 		refreshDiagnosis,
 		refreshPending,
+		requireSignIn,
 		scheduleFlush,
 		scenarioMeta,
 		studentId,
@@ -1028,17 +1087,20 @@ export function ActivityRegistryProvider({
 		if (!attemptId || status !== 'ready') return
 		const heartbeat = setInterval(() => {
 			const session = sessionRef.current
-			if (!session) return
+			if (!session || signInRequiredRef.current) return
 			void registryRequest(`/${attemptId}/sessions/${session.id}/heartbeat`, {
 				body: { generation: session.generation },
 			}).catch((cause) => {
-				if (isApiError(cause) && cause.status === 409) {
+				if (isApiError(cause) && cause.status === 401) {
+					requireSignIn()
+				} else if (isApiError(cause) && cause.status === 409) {
 					setRequiresWriterRecovery(true)
 					setStatus('other-session')
 				}
 			})
 		}, SESSION_LEASE_HEARTBEAT_MS)
 		const online = () => {
+			if (signInRequiredRef.current) return
 			setSyncState('pending')
 			void flush()
 		}
@@ -1050,7 +1112,7 @@ export function ActivityRegistryProvider({
 			window.removeEventListener('online', online)
 			window.removeEventListener('offline', offline)
 		}
-	}, [attemptId, flush, status])
+	}, [attemptId, flush, requireSignIn, status])
 
 	useEffect(() => {
 		const onVisibility = () => {
@@ -1078,23 +1140,18 @@ export function ActivityRegistryProvider({
 	const openAnnotation = useCallback(
 		async (refs: readonly ActivityResourceRef[], title?: string) => {
 			if (!canWrite) return
+			setAnnotationModeState(false)
 			const scopeKey = scopeKeyOf(refs)
-			const existing = notes.find(
-				(note) => note.scopeKey === scopeKey && note.state === 'active',
-			)
-			const latest = existing?.revisions.at(-1)
-			let text = latest?.text ?? ''
+			let text = ''
+			let noteType: ActivityNoteType = 'observation'
 			let remoteDraft: StoredDraft | null = null
 			const storage = storageRef.current
 			const id = attemptRef.current
 			if (storage && id) {
 				const local = await storage.getDraft(`${id}:${scopeKey}`)
 				if (local) {
-					const localTime = Date.parse(local.updatedAt)
-					const noteTime = latest ? Date.parse(latest.createdAtServer) : 0
-					if (localTime >= noteTime) {
-						text = local.text
-					}
+					text = local.text
+					noteType = local.noteType ?? 'observation'
 				}
 				try {
 					const response = (await registryRequest<{ drafts: StoredDraft[] }>(
@@ -1103,14 +1160,8 @@ export function ActivityRegistryProvider({
 					const remote = response.drafts.find(
 						(entry) => entry.scopeKey === scopeKey,
 					)
-					if (remote) {
-						if (
-							Date.parse(remote.updatedAt) >
-								(latest ? Date.parse(latest.createdAtServer) : 0) &&
-							remote.text !== text
-						) {
-							remoteDraft = remote
-						}
+					if (remote && remote.text !== text) {
+						remoteDraft = remote
 					}
 				} catch {
 					// Remote draft recovery is best effort; the local copy remains.
@@ -1119,10 +1170,11 @@ export function ActivityRegistryProvider({
 			setAnnotation({
 				refs,
 				scopeKey,
-				noteId: existing?.id ?? null,
-				expectedRevision: existing?.currentRevision ?? null,
-				title: title ?? existing?.title ?? refs[0]?.label ?? 'Anotación',
+				noteId: null,
+				expectedRevision: null,
+				title: title ?? refs[0]?.label ?? 'Anotación',
 				text,
+				noteType,
 				editorState: text ? 'draft' : 'clean',
 				message: null,
 				remoteDraft,
@@ -1131,13 +1183,72 @@ export function ActivityRegistryProvider({
 				resourceId: refs[0]?.resourceId ?? 'general',
 			})
 		},
-		[canWrite, notes, record],
+		[canWrite, record],
 	)
 
 	const openGeneralAnnotation = useCallback(async () => {
 		if (!escenario) return
 		await openAnnotation([generalRef(escenario)], 'Nota general del caso')
 	}, [escenario, openAnnotation])
+
+	useEffect(() => {
+		if (!annotationMode) return
+		document.body.dataset.annotationMode = 'true'
+		const isInteractiveControl = (element: Element) =>
+			element.closest(
+				'button,a[href],input,select,textarea,[role="button"],[role="tab"],[role="menuitem"]',
+			)
+
+		const onClick = (event: MouseEvent) => {
+			if (!(event.target instanceof Element)) return
+			const target = event.target.closest<HTMLElement>(
+				'[data-annotation-target]',
+			)
+			if (!target) return
+			const control = isInteractiveControl(event.target)
+			if (control && control !== target) return
+			const id = target.dataset.annotationTarget
+			const descriptor = id ? annotationTargetsRef.current.get(id) : undefined
+			if (!descriptor) return
+			event.preventDefault()
+			event.stopPropagation()
+			event.stopImmediatePropagation?.()
+			setAnnotationModeState(false)
+			void openAnnotation(descriptor.refs, descriptor.title)
+		}
+
+		const onPointerMove = (event: PointerEvent) => {
+			const target =
+				event.target instanceof Element
+					? event.target.closest<HTMLElement>('[data-annotation-target]')
+					: null
+			if (target === hoveredAnnotationTargetRef.current) return
+			hoveredAnnotationTargetRef.current?.classList.remove(
+				'annotation-target-hover',
+			)
+			hoveredAnnotationTargetRef.current = target
+			target?.classList.add('annotation-target-hover')
+		}
+
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape') return
+			setAnnotationModeState(false)
+		}
+
+		document.addEventListener('click', onClick, true)
+		document.addEventListener('pointermove', onPointerMove, true)
+		document.addEventListener('keydown', onKeyDown, true)
+		return () => {
+			delete document.body.dataset.annotationMode
+			hoveredAnnotationTargetRef.current?.classList.remove(
+				'annotation-target-hover',
+			)
+			hoveredAnnotationTargetRef.current = null
+			document.removeEventListener('click', onClick, true)
+			document.removeEventListener('pointermove', onPointerMove, true)
+			document.removeEventListener('keydown', onKeyDown, true)
+		}
+	}, [annotationMode, openAnnotation])
 
 	const openNote = useCallback((note: ActivityNote) => {
 		const latest = note.revisions.at(-1)
@@ -1149,6 +1260,7 @@ export function ActivityRegistryProvider({
 			expectedRevision: note.currentRevision,
 			title: note.title ?? latest.resourceRefs[0]?.label ?? 'Anotación',
 			text: latest.text,
+			noteType: latest.noteType ?? 'observation',
 			editorState: 'clean',
 			message: null,
 			remoteDraft: null,
@@ -1170,6 +1282,7 @@ export function ActivityRegistryProvider({
 			attemptId: id,
 			scopeKey: current.scopeKey,
 			text,
+			noteType: current.noteType,
 			resourceRefs: current.refs,
 			updatedAt: new Date().toISOString(),
 		}
@@ -1183,7 +1296,50 @@ export function ActivityRegistryProvider({
 				`/${id}/drafts/${encodeURIComponent(current.scopeKey)}`,
 				{
 					method: 'PUT',
-					body: { text, resourceRefs: current.refs },
+					body: {
+						text,
+						noteType: current.noteType,
+						resourceRefs: current.refs,
+					},
+				},
+			).catch(() => undefined)
+		}, REMOTE_DRAFT_DEBOUNCE_MS)
+	}, [])
+
+	const updateAnnotationType = useCallback((noteType: ActivityNoteType) => {
+		setAnnotation((previous) =>
+			previous
+				? { ...previous, noteType, editorState: 'draft', message: null }
+				: previous,
+		)
+		const current = annotationRef.current
+		const storage = storageRef.current
+		const id = attemptRef.current
+		if (!current || !storage || !id) return
+		const draft: StoredDraft = {
+			key: `${id}:${current.scopeKey}`,
+			attemptId: id,
+			scopeKey: current.scopeKey,
+			text: current.text,
+			noteType,
+			resourceRefs: current.refs,
+			updatedAt: new Date().toISOString(),
+		}
+		if (draftTimer.current) clearTimeout(draftTimer.current)
+		draftTimer.current = setTimeout(() => {
+			void storage.putDraft(draft)
+		}, DRAFT_DEBOUNCE_MS)
+		if (remoteDraftTimer.current) clearTimeout(remoteDraftTimer.current)
+		remoteDraftTimer.current = setTimeout(() => {
+			void registryRequest(
+				`/${id}/drafts/${encodeURIComponent(current.scopeKey)}`,
+				{
+					method: 'PUT',
+					body: {
+						text: current.text,
+						noteType,
+						resourceRefs: current.refs,
+					},
 				},
 			).catch(() => undefined)
 		}, REMOTE_DRAFT_DEBOUNCE_MS)
@@ -1219,6 +1375,7 @@ export function ActivityRegistryProvider({
 			scopeKey: current.scopeKey,
 			title: current.title,
 			text: current.text,
+			noteType: current.noteType,
 			resourceRefs: current.refs,
 			expectedRevision: current.expectedRevision ?? undefined,
 		}
@@ -1236,6 +1393,7 @@ export function ActivityRegistryProvider({
 			attemptId: id,
 			scopeKey: current.scopeKey,
 			text: current.text,
+			noteType: current.noteType,
 			resourceRefs: current.refs,
 			updatedAt: new Date().toISOString(),
 		})
@@ -1252,13 +1410,24 @@ export function ActivityRegistryProvider({
 				{ method: 'DELETE' },
 			).catch(() => undefined)
 			applyNote(response.note)
-			setAnnotation({
-				...current,
-				noteId: response.note.id,
-				expectedRevision: response.note.currentRevision,
-				editorState: 'saved',
-				message: 'Guardado.',
-			})
+			if (current.noteId) {
+				setAnnotation({
+					...current,
+					noteId: response.note.id,
+					expectedRevision: response.note.currentRevision,
+					editorState: 'saved',
+					message: 'Guardado.',
+				})
+			} else {
+				setAnnotation({
+					...current,
+					noteId: null,
+					expectedRevision: null,
+					text: '',
+					editorState: 'saved',
+					message: 'Anotación guardada en el servidor.',
+				})
+			}
 			await refreshPending()
 			setSyncState('synchronized')
 		} catch (cause) {
@@ -1286,100 +1455,13 @@ export function ActivityRegistryProvider({
 		}
 	}, [applyNote, refreshPending, scheduleFlush, sendOperation])
 
-	const archiveAnnotation = useCallback(async () => {
-		const current = annotationRef.current
-		const id = attemptRef.current
-		const storage = storageRef.current
-		if (!current?.noteId || !id || !storage) return
-		const operationId = randomId()
-		const operation: StoredOperation = {
-			id: operationId,
-			attemptId: id,
-			kind: 'archive-note',
-			body: {
-				operationId,
-				noteId: current.noteId,
-				expectedRevision: current.expectedRevision,
-			},
-			createdAt: new Date().toISOString(),
-		}
-		await storage.putOperation(operation)
-		try {
-			const response = (await sendOperation(operation)) as {
-				note: ActivityNote
-			}
-			await storage.deleteOperation(operation.id)
-			applyNote(response.note)
-			setAnnotation(null)
-		} catch {
-			setAnnotation({
-				...current,
-				editorState: 'error',
-				message: 'No se pudo archivar. Reintenta.',
-			})
-			scheduleFlush(4_000)
-		}
-	}, [applyNote, scheduleFlush, sendOperation])
-
-	const restoreNote = useCallback(
-		async (note: ActivityNote) => {
-			const id = attemptRef.current
-			const storage = storageRef.current
-			if (!id || !storage) return
-			const operationId = randomId()
-			const operation: StoredOperation = {
-				id: operationId,
-				attemptId: id,
-				kind: 'restore-note',
-				body: {
-					operationId,
-					noteId: note.id,
-					expectedRevision: note.currentRevision,
-				},
-				createdAt: new Date().toISOString(),
-			}
-			await storage.putOperation(operation)
-			try {
-				const response = (await sendOperation(operation)) as {
-					note: ActivityNote
-				}
-				await storage.deleteOperation(operation.id)
-				applyNote(response.note)
-			} catch {
-				setError('No se pudo restaurar la nota. El cambio quedó pendiente.')
-				scheduleFlush(4_000)
-			}
-		},
-		[applyNote, scheduleFlush, sendOperation],
-	)
-
-	const addAnnotationReference = useCallback((ref: ActivityResourceRef) => {
-		setAnnotation((previous) => {
-			if (!previous) return previous
-			if (
-				previous.refs.some(
-					(entry) =>
-						entry.resourceId === ref.resourceId &&
-						entry.artifactVersion === ref.artifactVersion,
-				)
-			) {
-				return previous
-			}
-			if (previous.refs.length >= 30) return previous
-			return {
-				...previous,
-				refs: [...previous.refs, ref],
-				editorState: 'draft',
-			}
-		})
-	}, [])
-
 	const useRemoteDraft = useCallback(() => {
 		const current = annotationRef.current
 		if (!current?.remoteDraft) return
 		setAnnotation({
 			...current,
 			text: current.remoteDraft.text,
+			noteType: current.remoteDraft.noteType ?? current.noteType,
 			editorState: 'draft',
 			message: 'Versión remota cargada. Revísala antes de guardar.',
 			remoteDraft: null,
@@ -1604,6 +1686,10 @@ export function ActivityRegistryProvider({
 			delivery,
 			annotation,
 			bitacoraOpen,
+			annotationMode,
+			setAnnotationMode,
+			toggleAnnotationMode,
+			registerAnnotationTarget,
 			canWrite,
 			readOnly,
 			record,
@@ -1611,10 +1697,8 @@ export function ActivityRegistryProvider({
 			openGeneralAnnotation,
 			openNote,
 			updateAnnotationText,
+			updateAnnotationType,
 			saveAnnotation,
-			archiveAnnotation,
-			restoreNote,
-			addAnnotationReference,
 			useRemoteDraft,
 			closeAnnotation,
 			setBitacoraOpen,
@@ -1627,6 +1711,7 @@ export function ActivityRegistryProvider({
 			confirmDelivery,
 			linkLedgerAttempt,
 			continueHere,
+			requireSignIn,
 			retry,
 			selectCourse,
 			startPractice,
@@ -1636,7 +1721,7 @@ export function ActivityRegistryProvider({
 			activity,
 			activityCursor,
 			annotation,
-			archiveAnnotation,
+			annotationMode,
 			attempt,
 			attemptId,
 			bitacoraOpen,
@@ -1659,25 +1744,28 @@ export function ActivityRegistryProvider({
 			pendingCount,
 			prepareDelivery,
 			record,
+			registerAnnotationTarget,
+			requireSignIn,
 			refreshActivity,
 			refreshDiagnosis,
 			refreshNotes,
 			requiresWriterRecovery,
-			restoreNote,
-			addAnnotationReference,
 			retry,
 			readOnly,
 			saveAnnotation,
 			saveDiagnosis,
 			scenarioMeta?.slug,
 			selectCourse,
+			setAnnotationMode,
 			setBitacoraOpen,
 			startPractice,
 			status,
 			storageDurable,
 			storageWarning,
 			syncState,
+			toggleAnnotationMode,
 			updateAnnotationText,
+			updateAnnotationType,
 			useRemoteDraft,
 		],
 	)

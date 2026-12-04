@@ -1,7 +1,13 @@
+import { createAndinaPayState, emptyAndinaPayWork } from '@cybersim/exercises'
 import { describe, expect, it } from 'vitest'
+import {
+	type CaseSubmissionClient,
+	CaseSubmissionError,
+} from '../src/visual/features/andinapay/state/CaseSubmissionClient'
 import {
 	createCaseStore,
 	phaseIndex,
+	phaseRequirements,
 } from '../src/visual/features/andinapay/state/caseProgress'
 
 function setup() {
@@ -31,6 +37,62 @@ async function diagnosis(store: ReturnType<typeof createCaseStore>) {
 }
 
 describe('AndinaPay: productos, sincronización y entregas', () => {
+	it('only requires reading the notice in familiarization and presents selected notes without attaching evidence', async () => {
+		const { store } = setup()
+		expect(phaseIndex(store.getSnapshot())).toBe(0)
+		expect(phaseRequirements(store.getSnapshot())[0]).toEqual([
+			['Aviso del incidente consultado', false],
+		])
+		store.markNotice()
+		expect(phaseIndex(store.getSnapshot())).toBe(1)
+		const note = {
+			noteId: 'note-1',
+			revision: 1,
+			noteType: 'observation' as const,
+			text: 'Mi observación sobre el código.',
+			resourceRefs: [
+				{
+					resourceId: 'andinapay:file:app/main.py',
+					resourceKind: 'file' as const,
+					scenarioRevisionId: 'sha256:test',
+					label: 'app/main.py',
+				},
+			],
+		}
+		store.updateWork({
+			diagnosisDraft: note.text,
+			deliverableDrafts: {
+				...store.getSnapshot().work.deliverableDrafts,
+				diagnosis: { notes: [note], additionalText: '', omitNotes: false },
+			},
+		})
+		await store.run({ kind: 'submit_diagnosis', text: note.text })
+		expect(phaseIndex(store.getSnapshot())).toBe(2)
+		expect(store.getSnapshot().state.evidence).toEqual([])
+		expect(store.getSnapshot().work.deliverables.diagnosis).toMatchObject({
+			notes: [note],
+		})
+	})
+	it('advances and restores the phase after explicitly presenting without notes or text', async () => {
+		const { store, key, storage } = setup()
+		store.markNotice()
+		store.updateWork({
+			deliverableDrafts: {
+				...store.getSnapshot().work.deliverableDrafts,
+				diagnosis: { notes: [], additionalText: '', omitNotes: true },
+			},
+		})
+		await store.run({ kind: 'submit_diagnosis', text: '' })
+		expect(phaseIndex(store.getSnapshot())).toBe(2)
+		expect(phaseIndex(createCaseStore(key, storage).getSnapshot())).toBe(2)
+		store.updateWork({ decision: 'Preparar una clave nueva.' })
+		await expect(
+			store.run({ kind: 'stage_key', keyId: 'recovery-v2' }),
+		).resolves.toBeDefined()
+		await expect(
+			store.run({ kind: 'submit_diagnosis', text: 'Reemplazo.' }),
+		).rejects.toThrow('sellado')
+	})
 	it('no confunde adjuntar H1 con terminar el diagnóstico', async () => {
 		const { store } = setup()
 		await store.run({ kind: 'record_evidence', reference: 'AP-H1' })
@@ -59,7 +121,7 @@ describe('AndinaPay: productos, sincronización y entregas', () => {
 				.evidence,
 		).toEqual([])
 	})
-	it('exige evidencia antes del diagnóstico y diagnóstico antes de intervenir', async () => {
+	it('exige consultar el aviso antes del diagnóstico y diagnóstico antes de intervenir', async () => {
 		const { store } = setup()
 		await expect(
 			store.run({ kind: 'submit_diagnosis', text: 'Una afirmación' }),
@@ -150,5 +212,63 @@ describe('AndinaPay: productos, sincronización y entregas', () => {
 		await store.run({ kind: 'record_evidence', reference: 'AP-H2' })
 		expect(store.getSnapshot().state.evidence).toContain('AP-H2')
 		expect(store.getSnapshot().storageError).toContain('No se pudo guardar')
+	})
+
+	it('libera una presentación rechazada por validación para poder corregirla', async () => {
+		const values = new Map<string, string>()
+		const storage = {
+			getItem: (key: string) => values.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				values.set(key, value)
+			},
+		}
+		const key = 'cybersim:andinapay:1:case'
+		const copy = {
+			noteId: 'note-1',
+			revision: 1,
+			noteType: 'observation' as const,
+			text: 'Una observación.',
+			resourceRefs: [],
+		}
+		values.set(
+			key,
+			JSON.stringify({
+				state: { ...createAndinaPayState(), evidence: ['AP-H2'] },
+				work: {
+					...emptyAndinaPayWork(),
+					diagnosisDraft: copy.text,
+					deliverableDrafts: {
+						...emptyAndinaPayWork().deliverableDrafts,
+						diagnosis: {
+							notes: [copy],
+							additionalText: '',
+							omitNotes: false,
+						},
+					},
+				},
+				noticeRead: true,
+				revision: 2,
+			}),
+		)
+		values.set('cybersim:andinapay:1:notice', '1')
+		const client = {
+			attemptId: 'ledger-1',
+			finalReceipt: null,
+			load: async () => null,
+			submit: async () => {
+				throw new CaseSubmissionError(422, 'INVALID_CASE_EVIDENCE', 'Inválido')
+			},
+		} as unknown as CaseSubmissionClient
+		const store = createCaseStore(key, storage, {
+			requireServerConfirmation: true,
+		})
+		await store.connect(client, 'activity-1')
+		await expect(
+			store.run({ kind: 'submit_diagnosis', text: copy.text }),
+		).rejects.toThrow('Inválido')
+		expect(store.getSnapshot().persistence?.pendingCheckpoint).toBeNull()
+		expect(store.getSnapshot().persistence?.status).toBe('error')
+		store.updateWork({ diagnosisDraft: 'Texto corregido.' })
+		expect(store.getSnapshot().work.diagnosisDraft).toBe('Texto corregido.')
 	})
 })

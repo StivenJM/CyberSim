@@ -43,6 +43,7 @@ export class CaseSubmissionClient {
 			readonly modality: 'evaluation' | 'practice'
 			readonly storage: Pick<Storage, 'getItem' | 'setItem'>
 			readonly token: () => string | null
+			readonly onAuthenticationRequired?: () => void
 			readonly request?: typeof fetch
 			readonly uuid?: () => string
 		},
@@ -53,17 +54,20 @@ export class CaseSubmissionClient {
 	get finalReceipt() {
 		return this.savedFinalReceipt
 	}
+	private authenticationError(code: string): CaseSubmissionError {
+		this.options.onAuthenticationRequired?.()
+		return new CaseSubmissionError(
+			401,
+			code,
+			'Vuelve a iniciar sesión para sincronizar el expediente. Los cambios pendientes se conservan.',
+		)
+	}
 	private async api(
 		path: string,
 		body?: unknown,
 	): Promise<Record<string, unknown>> {
 		const token = this.options.token()
-		if (!token)
-			throw new CaseSubmissionError(
-				401,
-				'AUTH_REQUIRED',
-				'Inicia sesión para guardar tus entregables.',
-			)
+		if (!token) throw this.authenticationError('AUTH_REQUIRED')
 		let response: Response
 		try {
 			response = await (this.options.request ?? fetch)(
@@ -95,9 +99,13 @@ export class CaseSubmissionClient {
 			const error = payload.error as
 				| { code?: string; message?: string }
 				| undefined
+			const code = String(
+				payload.code ?? error?.code ?? `HTTP_${response.status}`,
+			)
+			if (response.status === 401) throw this.authenticationError(code)
 			throw new CaseSubmissionError(
 				response.status,
-				String(payload.code ?? error?.code ?? `HTTP_${response.status}`),
+				code,
 				(Array.isArray(payload.errors)
 					? payload.errors.join(' ')
 					: error?.message) ||

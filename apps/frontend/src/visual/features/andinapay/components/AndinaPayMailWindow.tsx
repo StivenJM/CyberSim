@@ -1,7 +1,9 @@
+import { ANDINAPAY_CARD_TABLE_NAME } from '@cybersim/exercises'
 import { Mail, Paperclip, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
+import { useAnnotationTarget } from '../../activity-registry/annotationTarget'
 import {
 	mailAttachmentRef,
 	mailRef,
@@ -127,6 +129,25 @@ export function AndinaPayMailWindow({
 	}, [preview])
 
 	const previewLines = preview ? materialLines(preview.reference) : []
+	const mailTarget = useAnnotationTarget(
+		selected && escenario
+			? [mailRef(escenario, selected.id, selected.subject)]
+			: [],
+		`Anotación · ${selected?.subject ?? ''}`,
+	)
+	const attachmentTarget = useAnnotationTarget(
+		preview && selected && escenario
+			? [
+					mailAttachmentRef(
+						escenario,
+						selected.id,
+						preview.reference,
+						preview.name,
+					),
+				]
+			: [],
+		`Anotación · ${preview?.name ?? ''}`,
+	)
 
 	useEffect(() => {
 		if (!selected || !registry || !escenario) return
@@ -189,7 +210,11 @@ export function AndinaPayMailWindow({
 					))}
 				</nav>
 				{selected ? (
-					<article className={styles.message} aria-label={selected.subject}>
+					<article
+						className={styles.message}
+						aria-label={selected.subject}
+						{...mailTarget}
+					>
 						<button
 							type="button"
 							className={styles.back}
@@ -198,28 +223,6 @@ export function AndinaPayMailWindow({
 							← Volver a la bandeja de entrada
 						</button>
 						<h1>{selected.subject}</h1>
-						{registry && escenario ? (
-							<button
-								type="button"
-								onClick={() => {
-									void registry.openAnnotation(
-										[mailRef(escenario, selected.id, selected.subject)],
-										`Anotación · ${selected.subject}`,
-									)
-								}}
-								disabled={!registry.canWrite}
-								style={{
-									marginBottom: 10,
-									padding: '5px 10px',
-									border: '1px solid #555',
-									borderRadius: 6,
-									background: 'transparent',
-									cursor: 'pointer',
-								}}
-							>
-								Anotar este correo
-							</button>
-						) : null}
 						<div className={styles.metadata}>
 							<strong>{selected.sender}</strong>
 							<span>&lt;{selected.address}&gt;</span>
@@ -231,6 +234,31 @@ export function AndinaPayMailWindow({
 						{selected.paragraphs.map((paragraph) => (
 							<p key={paragraph}>{paragraph}</p>
 						))}
+						{selected.reportedCardRows && (
+							<div className={styles.sampleTableScroll}>
+								<table className={styles.sampleTable}>
+									<caption>{ANDINAPAY_CARD_TABLE_NAME}</caption>
+									<thead>
+										<tr>
+											<th scope="col">id</th>
+											<th scope="col">nombre_cliente</th>
+											<th scope="col">num_tarjeta</th>
+											<th scope="col">fecha_vencimiento</th>
+										</tr>
+									</thead>
+									<tbody>
+										{selected.reportedCardRows.map((row) => (
+											<tr key={row.id}>
+												<td>{row.id}</td>
+												<td>{row.customerName}</td>
+												<td>{row.cardNumber}</td>
+												<td>{row.expiry}</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</div>
+						)}
 						{selected.attachments && (
 							<div className={styles.attachments}>
 								<span>Adjuntos</span>
@@ -270,38 +298,11 @@ export function AndinaPayMailWindow({
 						role="dialog"
 						aria-modal="true"
 						aria-label={`Vista previa de ${preview.name}`}
+						{...attachmentTarget}
 					>
 						<header className={styles.attachmentHeader}>
 							<Paperclip size={15} aria-hidden="true" />
 							<span>{preview.name}</span>
-							{registry && escenario && selected ? (
-								<button
-									type="button"
-									onClick={() => {
-										void registry.openAnnotation(
-											[
-												mailAttachmentRef(
-													escenario,
-													selected.id,
-													preview.reference,
-													preview.name,
-												),
-											],
-											`Anotación · ${preview.name}`,
-										)
-									}}
-									disabled={!registry.canWrite}
-									style={{
-										padding: '4px 8px',
-										border: '1px solid #555',
-										borderRadius: 6,
-										background: 'transparent',
-										cursor: 'pointer',
-									}}
-								>
-									Anotar adjunto
-								</button>
-							) : null}
 							<button
 								ref={closePreviewRef}
 								type="button"

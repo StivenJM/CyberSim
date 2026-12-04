@@ -147,7 +147,7 @@ IndexedDB (`cybersim-activity`) guarda por cuenta e intento:
 - metadatos de recuperación.
 
 Límites: 50 eventos por lote, 512 KiB por petición, 64 KiB por evento, 10 000
-caracteres por nota, 30 referencias. Los lotes se dividen por tamaño codificado;
+caracteres por nota. Los lotes se dividen por tamaño codificado;
 un evento sobredimensionado se mueve a cuarentena (`dead`) y se informa, nunca se
 trunca en silencio.
 
@@ -164,31 +164,36 @@ Estados de sincronización: `synchronized`, `pending`, `offline`, `blocked`,
 | 429 | respetar el retraso |
 | 5xx/red | reintentar con backoff y jitter, mismos IDs |
 
+Si el registro o el expediente de AndinaPay recibe un `401`, el escenario
+pausa la sincronización y ofrece **Iniciar sesión**, no **Reintentar** con el
+mismo token. Puedes reanudar el mismo intento con la misma cuenta y el mismo
+navegador; la cola y los borradores locales no se eliminan al pedir el acceso.
+
 Un evento sobredimensionado o inválido se conserva en cuarentena y se muestra el
 error; no bloquea indefinidamente a los siguientes.
+
+Un reenvío con el mismo identificador, intento y contenido se confirma sin
+duplicarlo, aunque haya cambiado la sesión escritora o la secuencia del envío.
+El registro original no se modifica. Los cambios de contenido y las colisiones
+entre intentos siguen rechazándose.
 
 Si IndexedDB falla o se agota la cuota, el proveedor no anuncia persistencia
 local, muestra un aviso persistente y bloquea el guardado en evaluación hasta
 resolverlo.
 
 ## Concurrencia
-Un reenvío con el mismo identificador, intento y contenido se confirma sin
-duplicarlo, aunque haya cambiado la sesión escritora o la secuencia del envío.
-El registro original no se modifica. Los cambios de contenido y las colisiones
-entre intentos siguen rechazándose.
 
-
-- Un solo escritor activo por intento mediante una sesión de escritura con
-  generación (`fencing`) y vencimiento de 90 s, renovada por heartbeat.
-- Otra pestaña recibe `WRITER_CONFLICT` y la interfaz muestra “Este intento está
-  abierto en otra sesión” con “Continuar aquí”. La toma de control es explícita
-  (`force`) e incrementa la generación.
 En un navegador sin configuración local, el servidor permite recuperar el
 intento existente del mismo escenario incluso si su modalidad no coincide con
 la predeterminada del navegador. Se recuperan solo los datos confirmados. Al
 reanudar, una sesión propia caducada renueva su plazo; una sesión local ya
 cerrada usa un identificador nuevo, sin desplazar a otro escritor activo.
 
+- Un solo escritor activo por intento mediante una sesión de escritura con
+  generación (`fencing`) y vencimiento de 90 s, renovada por heartbeat.
+- Otra pestaña recibe `WRITER_CONFLICT` y la interfaz muestra “Este intento está
+  abierto en otra sesión” con “Continuar aquí”. La toma de control es explícita
+  (`force`) e incrementa la generación.
 - Las notas usan `expectedRevision`; un cambio concurrente devuelve `409` y no
   sobrescribe.
 - Los eventos observacionales de una sesión sustituida se aceptan como tardíos
@@ -198,21 +203,64 @@ cerrada usa un identificador nuevo, sin desplazar a otro escritor activo.
 
 - **Borrador**: texto en edición, autoguardado local con debounce (450 ms) y copia
   remota best-effort (2,5 s). No es una declaración presentada.
-- **Nota guardada**: se crea con “Guardar nota”; texto completo + referencias.
-- **Revisión**: cada “Guardar cambios” con contenido o referencias distintas crea
-  una revisión inmutable con texto, referencias, autor, hora, revisión anterior y
-  contexto. Guardar sin cambios no crea revisión vacía.
-- **Archivar**: retira de la lista principal, conserva revisiones y se puede
-  restaurar. No existe borrado definitivo del historial desde la interfaz.
-- Una nota citada por el diagnóstico apunta a la revisión exacta; archivarla no
-  rompe la cita.
+- **Nota guardada**: se crea con “Guardar nota”; el servidor confirma el alta,
+  la interfaz vacía el texto y muestra “Anotación guardada en el servidor.”.
+- **Revisión**: editar una nota existente desde la bitácora y guardar con
+  contenido distinto crea una revisión inmutable con texto, recurso, autor, hora,
+  revisión anterior y contexto. Guardar sin cambios no crea revisión vacía.
+- **Etiqueta**: cada revisión guarda `observation` o `action`; la interfaz usa
+  «Observaciones» y «Acciones». Cambiar solo la etiqueta crea una revisión
+  cuando el intento es editable. Las notas antiguas sin etiqueta se leen como
+  observaciones, sin inventar una clasificación ni crear revisiones al abrirlas.
+- Una nota citada por el diagnóstico apunta a la revisión exacta.
 
-El editor permite una o varias notas por recurso, nota general, referencias de
-otros materiales, y no exige clasificar observación/hipótesis/conclusión. El
-texto libre es suficiente para guardar.
+El editor permite varias notas por recurso y la nota general; cada nota queda
+asociada al recurso desde el que se abrió. No exige clasificar
+observación/hipótesis/conclusión. El texto libre es suficiente para guardar.
+
+## Entregables desde notas (AndinaPay)
+
+- «Partida» prepara el diagnóstico, la justificación de intervención, la
+  interpretación y el informe eligiendo la revisión actual de una nota principal
+  y, cuando corresponde, notas de apoyo. No hay un segundo editor de texto.
+- La etiqueta no demuestra ejecución: las acciones técnicas se contrastan con el
+  estado del simulador y su registro.
+- La presentación envía al expediente una copia recuperable con texto, tipo,
+  referencias, `noteId` y número de revisión. El servidor comprueba que esas
+  revisiones pertenecen al intento vinculado y que su contenido coincide; una
+  selección alterada se rechaza.
+- La copia se congela al confirmar el producto. Editar la nota después no cambia
+  la entrega presentada; la bitácora permite abrir la versión actual por separado.
+- El texto presentado admite hasta 5000 caracteres. Si la selección lo supera, la
+  presentación se bloquea con un aviso; nunca se recorta en silencio.
+- Guardar una nota, cambiar su etiqueta o acumular notas no completa una fase. El
+  avance depende de la presentación confirmada por el servidor.
 
 ## Diagnóstico y entrega
 
+- El estudiante guarda notas sobre los elementos seleccionados; la asociación
+  entre nota y elemento se conserva automáticamente en cada revisión. No existe
+  un paso adicional para «adjuntar», «citar» o «conservar referencias» en AndinaPay.
+  La familiarización requiere consultar el aviso, sin una lista separada de
+  fuentes ni un número mínimo de notas. El diagnóstico mantiene su selección
+  explícita de notas o la elección de no adjuntar ninguna.
+- Los campos históricos `evidence`, `diagnosisEvidence` y los archivos ya
+  conservados siguen siendo legibles/exportables para no perder intentos previos;
+  no son requisitos del nuevo flujo. Las nuevas notas y entregas conservan sus
+  elementos asociados en `resourceRefs`, sin pedir al estudiante que los gestione.
+- En AndinaPay, el diagnóstico se prepara con una lista única de casillas de
+  Observaciones, sin distinción entre nota principal y apoyos. Se selecciona al
+  menos una nota, salvo que el estudiante marque explícitamente «No usar ninguna
+  nota en este diagnóstico». Esta opción vacía y deshabilita la selección.
+- El comentario adicional es opcional en ambos modos y se conserva separado de
+  las copias de notas (`notes`, `additionalText`, `omitNotes`). El texto compuesto
+  completo respeta el límite del expediente, sin truncamiento. Las entregas
+  anteriores con `principal` y `supporting` mantienen su compatibilidad.
+- La elección explícita sin notas puede presentarse sin comentario. Se registra
+  `withoutNotes` en el diagnóstico del ledger; texto vacío presentado es distinto
+  de diagnóstico pendiente (`null`). Esto permite continuar, sin acreditar la
+  calidad ni la suficiencia de la explicación. La copia consultable y exportable
+  conserva esta elección y las revisiones exactas, cuando se seleccionaron notas.
 - El diagnóstico inicial se sella una sola vez. Antes de presentarlo se muestra
   una revisión y se advierte que la versión quedará conservada.
 - Si el intento está vinculado al ledger, el servidor exige que el ledger tenga
@@ -261,12 +309,18 @@ sí pueden aparecer cuando el caso lo requiere.
 
 ## Cobertura de instrumentación
 
-Cubierto: escena 3D (selección, menú contextual, Anotar, entrada a zona),
-cambio de pantalla, entrada y salida del escritorio, iconos del escritorio
-(menú contextual con Anotar), topología de redes (nodos, zonas e Internet con
-menú contextual y Anotar en el panel del dispositivo), controles semánticos del
-escritorio, correo de AndinaPay, VS Code simulado, repositorio y diffs, banco
-criptográfico y resultados de prueba, bitácora.
+Cubierto: escena 3D (selección, menú contextual de configuración, anotación
+mediante el modo global, entrada a zona), cambio de pantalla, entrada y salida
+del escritorio, iconos y ventanas del escritorio, topología de redes (nodos y
+zonas), controles semánticos del escritorio, correo de AndinaPay, VS Code
+simulado, repositorio y diffs, banco criptográfico y resultados de prueba,
+bitácora.
+
+La anotación usa un único modo global, fuera de la simulación: el botón cuadrado
+bajo el panel de registros activa el modo, resalta los elementos anotables y abre
+la nota al hacer clic en uno de ellos. Escape lo desactiva. Los controles
+internos de una superficie anotable (botones, enlaces, campos) conservan su
+función y no se interceptan.
 
 No cubierto a propósito: movimiento de cámara, scroll y coordenadas, teclado y
 portapapeles, búsquedas antes de su envío explícito, páginas fuera de CyberSim.
@@ -316,7 +370,9 @@ Aplicar con `pnpm --filter @cybersim/backend run migrate:deploy` (o
 4. Registra la solicitud de apertura y, sólo cuando el contenido terminó de
    cargar, el evento `material.shown`.
 5. Evita duplicados en rerenders con una guarda por `resourceId + revision`.
-6. Añade la acción “Anotar” con el mismo `resourceRef`.
+6. Marca el contenido como anotable con `useAnnotationTarget` (o
+   `data-annotation-target` en listas) usando el mismo `resourceRef`. No añadas
+   botones de anotación dentro de la simulación.
 7. Añade la prueba del flujo y verifica que el JSON exportado conserva la
    revisión exacta.
 

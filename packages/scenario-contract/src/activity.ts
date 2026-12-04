@@ -82,6 +82,10 @@ export const ACTIVITY_RESOURCE_KINDS = [
 export type ActivityResourceKind = (typeof ACTIVITY_RESOURCE_KINDS)[number]
 
 /** Límites públicos del registro. Deben coincidir con backend y cliente. */
+/** Dos únicas etiquetas de nota; no son estados de aprobación. */
+export const ACTIVITY_NOTE_TYPES = ['observation', 'action'] as const
+export type ActivityNoteType = (typeof ACTIVITY_NOTE_TYPES)[number]
+
 export const ACTIVITY_LIMITS = {
 	maxEventsPerBatch: 50,
 	maxBatchBytes: 512 * 1024,
@@ -278,11 +282,11 @@ export const ACTIVITY_EVENT_CATALOG = {
 	},
 	'note.saved': {
 		required: ['noteId', 'revision'],
-		allowed: ['noteId', 'revision', 'detail'],
+		allowed: ['noteId', 'revision', 'noteType', 'detail'],
 	},
 	'note.revised': {
 		required: ['noteId', 'revision'],
-		allowed: ['noteId', 'revision', 'detail'],
+		allowed: ['noteId', 'revision', 'noteType', 'detail'],
 	},
 	'note.archived': {
 		required: ['noteId'],
@@ -615,6 +619,18 @@ export function validateNoteText(text: unknown): readonly string[] {
 		return [`text: exceeds ${ACTIVITY_LIMITS.maxNoteChars} characters`]
 	}
 	return []
+}
+
+export function validateNoteType(value: unknown): readonly string[] {
+	return (ACTIVITY_NOTE_TYPES as readonly unknown[]).includes(value)
+		? []
+		: ['noteType: must be observation or action']
+}
+
+export function noteTypeOrDefault(value: unknown): ActivityNoteType {
+	return (ACTIVITY_NOTE_TYPES as readonly unknown[]).includes(value)
+		? (value as ActivityNoteType)
+		: 'observation'
 }
 
 /** JSON exportado por el docente: estructura lógica estable. */

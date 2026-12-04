@@ -8,11 +8,15 @@ import {
 	type ActivityEventOrigin,
 	type ActivityEventType,
 	type ActivityModality,
+	type ActivityNoteType,
 	type ActivityResourceRef,
 	computeActivityHash,
+	isCaseObject,
+	noteTypeOrDefault,
 	validateActivityEvent,
 	validateActivityExportDocument,
 	validateNoteText,
+	validateNoteType,
 } from '@cybersim/scenario-contract'
 
 import { attemptPseudonym } from '../../attempt/domain/pseudonym.js'
@@ -118,6 +122,7 @@ export interface SaveNoteInput {
 	readonly scopeKey: string
 	readonly title?: string
 	readonly text: string
+	readonly noteType?: ActivityNoteType
 	readonly resourceRefs: readonly ActivityResourceRef[]
 	readonly expectedRevision?: number
 	readonly clientCreatedAt?: string
@@ -858,6 +863,12 @@ export class ActivityRegistryService {
 		}
 		const textErrors = validateNoteText(input.text)
 		if (textErrors.length > 0) throw new ServiceError('INVALID_NOTE', 422)
+		if (input.noteType !== undefined) {
+			const typeErrors = validateNoteType(input.noteType)
+			if (typeErrors.length > 0)
+				throw new ServiceError('INVALID_NOTE_TYPE', 422)
+		}
+		const noteType = noteTypeOrDefault(input.noteType)
 		if (input.resourceRefs.length > ACTIVITY_LIMITS.maxReferencesPerNote) {
 			throw new ServiceError('TOO_MANY_REFERENCES', 422)
 		}
@@ -868,6 +879,7 @@ export class ActivityRegistryService {
 			scopeKey: input.scopeKey,
 			title: input.title ?? null,
 			text: input.text,
+			noteType,
 			resourceRefs: input.resourceRefs,
 			expectedRevision: input.expectedRevision ?? null,
 		})
@@ -910,6 +922,7 @@ export class ActivityRegistryService {
 			base &&
 			current &&
 			current.text === input.text &&
+			current.noteType === noteType &&
 			computeActivityHash(current.resourceRefs) ===
 				computeActivityHash(input.resourceRefs)
 		) {
@@ -936,6 +949,7 @@ export class ActivityRegistryService {
 			noteId,
 			revision: revisionNumber,
 			text: input.text,
+			noteType,
 			resourceRefs: input.resourceRefs,
 			authorRole: 'student',
 			operationId: input.operationId,
@@ -971,7 +985,7 @@ export class ActivityRegistryService {
 			attemptId,
 			sessionId,
 			type: base ? 'note.revised' : 'note.saved',
-			payload: { noteId, revision: revisionNumber },
+			payload: { noteId, revision: revisionNumber, noteType },
 			refs: input.resourceRefs,
 			actorRole: 'student',
 		})
@@ -1079,7 +1093,19 @@ export class ActivityRegistryService {
 		const attempt = await this.getForStudent(studentId, attemptId)
 		this.assertWritableAttempt(attempt)
 		this.assertWriter(attempt, input.session)
-		if (!input.text.trim()) throw new ServiceError('DIAGNOSIS_REQUIRED', 422)
+		const linkedLedger =
+			input.kind === 'initial' && attempt.ledgerAttemptId
+				? await this.repo.findLedgerAttempt(attempt.ledgerAttemptId)
+				: null
+		const withoutNotes =
+			input.kind === 'initial' &&
+			input.context?.omitNotes === true &&
+			linkedLedger?.hasSealedDiagnosis &&
+			isCaseObject(linkedLedger.record.diagnosis) &&
+			linkedLedger.record.diagnosis.claim === '' &&
+			linkedLedger.record.diagnosis.withoutNotes === true
+		if (!input.text.trim() && !withoutNotes)
+			throw new ServiceError('DIAGNOSIS_REQUIRED', 422)
 		const requestHash = hashRequest({
 			action: 'diagnosis',
 			kind: input.kind,
@@ -1110,8 +1136,7 @@ export class ActivityRegistryService {
 			throw new ServiceError('DIAGNOSIS_ALREADY_SEALED', 409)
 		}
 		if (input.kind === 'initial' && attempt.ledgerAttemptId) {
-			const ledger = await this.repo.findLedgerAttempt(attempt.ledgerAttemptId)
-			if (!ledger?.hasSealedDiagnosis) {
+			if (!linkedLedger?.hasSealedDiagnosis) {
 				throw new ServiceError('LEDGER_DIAGNOSIS_REQUIRED', 409)
 			}
 		}
@@ -1171,6 +1196,7 @@ export class ActivityRegistryService {
 		scopeKey: string,
 		input: {
 			readonly text: string
+			readonly noteType?: ActivityNoteType
 			readonly resourceRefs: readonly ActivityResourceRef[]
 		},
 	): Promise<ActivityDraft> {
@@ -1179,12 +1205,17 @@ export class ActivityRegistryService {
 		this.assertWritableAttempt(attempt)
 		const errors = validateNoteText(input.text)
 		if (errors.length > 0) throw new ServiceError('INVALID_DRAFT', 422)
+		if (input.noteType !== undefined) {
+			const typeErrors = validateNoteType(input.noteType)
+			if (typeErrors.length > 0) throw new ServiceError('INVALID_DRAFT', 422)
+		}
 		const timestamp = nowIso(this.clock)
 		return this.repo.upsertDraft({
 			id: randomUUID(),
 			attemptId,
 			scopeKey,
 			text: input.text,
+			noteType: noteTypeOrDefault(input.noteType),
 			resourceRefs: input.resourceRefs,
 			version: 1,
 			createdAt: timestamp,

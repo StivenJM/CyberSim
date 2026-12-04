@@ -56,7 +56,11 @@ COPY infra/n8n infra/n8n
 COPY knowledge knowledge
 
 FROM backend-source AS backend-dev
-CMD ["pnpm","--filter","@cybersim/backend","run","dev"]
+# A watch rebuild refreshes this image without recreating the completed migrate
+# service. Apply pending additive migrations from the SAME image before exposing
+# the API; a migration failure must prevent the new client from serving requests.
+# Initial seed/catalog setup remains the responsibility of the migrate service.
+CMD ["sh","-c","pnpm --filter @cybersim/backend run migrate:deploy && exec pnpm --filter @cybersim/backend run dev"]
 
 # Production build. The compiled output and the production dependency tree are
 # the only things taken from this stage; sources, toolchain and devDependencies

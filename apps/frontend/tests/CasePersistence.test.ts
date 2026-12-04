@@ -104,7 +104,6 @@ async function setup() {
 
 async function seal(store: ReturnType<typeof createCaseStore>) {
 	store.markNotice()
-	await store.run({ kind: 'record_evidence', reference: 'AP-H2' })
 	store.updateWork({
 		diagnosisDraft:
 			'La clave del historial debe contrastarse con los registros del material recibido.',
@@ -165,6 +164,7 @@ describe('confirmed phase persistence', () => {
 		})
 		await c.store.run({ kind: 'rekey_records', records: ['R01', 'R02'] })
 		await c.store.run({ kind: 'commit_recovery' })
+		await c.store.run({ kind: 'restart_service' })
 		c.store.updateWork({
 			interventionReady: true,
 			expected: { B1: 'Espero conservar lectura legítima de R01/R02/R03.' },
@@ -194,7 +194,7 @@ describe('confirmed phase persistence', () => {
 			'copia histórica',
 		)
 		expect(fresh.store.getSnapshot().work.delivery).toEqual(frozen)
-		expect(fresh.store.getSnapshot().artifacts?.[0].content).toBeTruthy()
+		expect(fresh.store.getSnapshot().artifacts).toEqual([])
 		fresh.store.confirmFinalReceipt({
 			id: 'final-receipt',
 			contentHash: 'sha256:receipt',

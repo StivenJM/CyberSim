@@ -9,7 +9,7 @@ Entradas canónicas: [fuente íntegra del compañero](fuentes/escenarios-compane
 AndinaPay sigue siendo la fintech quiteña de doce personas del planteamiento original: datos de documento y token de tarjeta cifrados, aviso de volcado legible, revisión apresurada para una demo y repositorio con historial. El estudiante actúa como analista de respuesta y dispone de una jornada narrativa para explicar el descifrado, delimitar exposición y contener el incidente. El fuente se conserva sin reescritura en su snapshot; esta ficha operacionaliza sus ambigüedades:
 
 - «Registros reales» significa registros **realmente cifrados de un dataset enteramente sintético**, nunca cédulas, tarjetas, personas ni secretos reales. Los documentos `SYN-001` y tokens `tok_demo_A` no son credenciales utilizables.
-- El aviso inicial trae un fragmento legible y un volcado cifrado adjunto; no afirmar que un mismo archivo es simultáneamente texto plano y cifrado. La prueba local comprobará si la clave histórica explica ese fragmento.
+- El aviso inicial trae una tabla legible y una exportación JSON adjunta. El identificador, el nombre y el vencimiento se leen directamente; solo el número de tarjeta está cifrado. La coincidencia con la tabla no verifica el origen del archivo.
 - Ausencia de alertas o de accesos anómalos en los logs disponibles no demuestra ausencia de intrusión. El vector de adquisición del volcado y quién utilizó la clave siguen **no determinados**.
 - Un algoritmo robusto no compensa una clave conocida. El ejercicio no pretende romper AES ni reconstruir un ataque real contra producción.
 - Se conserva la relación investigación → hallazgo → prueba → intervención, pero el acceso al historial, inventario y logs es libre. No exigir una secuencia única de clics.
@@ -66,12 +66,12 @@ Reloj narrativo: 2026-10-26, zona `America/Guayaquil`; no sincronizarlo con relo
 
 | Artefacto | Contenido inicial del fixture |
 |---|---|
-| `incident/notice.txt` | 08:30: aviso anónimo, fragmento exacto `SYN-001 / tok_demo_A`, adjunto `partial-v1.json`; origen no autenticado |
 | `repo/AP-H1` | 2026-08-03 10:00, «initialize repository»; commit base sin archivos (solo sirve como padre del bootstrap) |
 | `repo/AP-H2` | 2026-09-01 11:00, «bootstrap settlement API»; alta del backend FastAPI de ejemplo con `app/config.py` y el token `andinapay-demo-only-k1-7d13b59f` como respaldo literal |
 | `repo/AP-H3` | 2026-10-24 16:00, HEAD, «remove hardcoded settlement archive credential»; solo cambia `app/config.py`: retira el literal y añade `get_settlement_archive_token()` y `__getattr__` para resolver el token desde el entorno |
 | `repo/AP-H3/public-config.txt` | `MERCHANT_PUBLIC_ID=merchant-demo-17`; identificador público, no clave de cifrado; no justifica rotación |
-| `data/partial-v1.json` | Copias R01 y R02 cifradas con `legacy-demo`; detalle bit a bit en anexo |
+| `data/exportacion_bd_tarjetas.json` | Exportación declarada de tarjetas con los mismos seis registros de la tabla del correo del incidente. Solo `num_tarjeta` está cifrado; los seis registros se pueden seleccionar en el Banco criptográfico. |
+| `data/partial-v1.json` | Evidencia anterior todavía disponible por su referencia original. Contiene las copias cifradas R01 y R02 del banco de pruebas. |
 | `data/current-index.csv` | `R01,legacy-demo,v1`; `R02,legacy-demo,v1`; `R03,archive-independent,v1` |
 | `keys/inventory.csv` | `legacy-demo,active,app-payments:encrypt+decrypt,runtime-reference`; `archive-independent,active,app-payments:decrypt,restricted-reference`; K2 aún no activada; no etiqueta de “comprometida” que revele el diagnóstico |
 | `logs/application.log` | 08:00 `READ R01 key=legacy-demo result=ok`; 08:01 `READ R02 key=legacy-demo result=ok`; 08:02 `READ R03 key=archive-independent result=ok` |
@@ -181,7 +181,7 @@ El informe final ocurre después de pruebas/feedback: es evidencia de explicaci�
 
 | Ayuda | Texto completo propuesto | Registro |
 |---|---|---|
-| A1 | «Para citar una evidencia, abre el artefacto y usa “Añadir referencia”. El selector de versión cambia lo visible sin modificarlo». | Interfaz; registrar si realmente no reveló solución |
+| A1 | «Para anotar, activa Anotar, selecciona un elemento, escribe el comentario y guárdalo. La nota queda asociada a ese elemento. El selector de versión cambia lo visible sin modificarlo». | Interfaz; registrar si realmente no reveló solución |
 | A2a | «Que una cadena ya no aparezca en la versión actual no implica que haya desaparecido de versiones anteriores. Comprueba qué material permitiría relacionar una clave con datos concretos». | Conceptual/localización, asistida desde este momento |
 | A2b | «Cambiar la clave de nuevas escrituras y cambiar el cifrado de registros antiguos son operaciones distintas. Comprueba también si los usuarios autorizados conservan acceso». | Conceptual, no neutral |
 | A3 | «Abre AP-H2, `app/config.py` y registra el token como candidato. Descifra R01/v1 y R02/v1 con sus IV y AAD; contrasta R03. En Respuesta, prepara recovery-v2, selecciona custodia restringida, recifra R01/R02 en staged y comprueba lectura. Publica la recuperación, confirma retiro de legacy-demo y ejecuta B1/B2/Q1/Q2/Q3/C1. Activa revisión de secretos en historial y nuevos cambios. Informa que la copia antigua sigue recuperable y que el vector de fuga no se conoce». | Procedimiento revelado; ejecución guiada, nunca A0 |
@@ -218,3 +218,7 @@ Inferencias excluidas: exploit de producción, seguridad de una bóveda comercia
 - Revisión de contenido, proceso de respuesta con estudiantes y pilotaje siguen pendientes conforme al marco. Los cálculos criptográficos de autoría no validan una rúbrica ni su dificultad.
 
 El [registro investigativo](investigacion/321-andinapay.md) conserva tres ciclos, alternativas descartadas, acceso a originales y resultados negativos. Documentación pasiva: no corresponde RED/GREEN de aplicación. Esta ficha y sus fixtures son un contrato de diseño propuesto para una implementación futura, no evidencia de funciones ya incorporadas.
+
+> **Implementación de la integración de notas (4 de diciembre de 2026).** El sistema general de notas admite las etiquetas «Observaciones» y «Acciones» por revisión. En «Partida», el diagnóstico, la justificación, la interpretación y el informe se preparan seleccionando revisiones de notas; la copia presentada se guarda en el expediente con sus referencias y el servidor comprueba que la revisión pertenece al intento vinculado. Guardar notas no completa fases; la presentación confirmada sí. El detalle técnico está en [registro y anotaciones](../../architecture/registro-actividad-y-anotaciones.md).
+
+> **Servicio de aplicación y despliegue.** El escritorio incluye la aplicación «Despliegue» para iniciar, detener y reiniciar el servicio `app-payments`. El estado se muestra con punto verde (en ejecución), amarillo (reiniciando) y rojo (detenido). La clave configurada no se considera activa hasta reiniciar el servicio: tras publicar la recuperación, el servicio conserva `serviceKey = legacy-demo` y la fase 3 exige reiniciarlo para que use `recovery-v2`. Las comprobaciones y la entrega técnica se bloquean hasta que el servicio esté en ejecución con la clave configurada.

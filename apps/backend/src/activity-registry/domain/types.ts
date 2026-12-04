@@ -5,6 +5,7 @@ import type {
 	ActivityEventPayload,
 	ActivityEventType,
 	ActivityModality,
+	ActivityNoteType,
 	ActivityResourceRef,
 } from '@cybersim/scenario-contract'
 
@@ -112,6 +113,7 @@ export interface NoteRevision {
 	readonly noteId: string
 	readonly revision: number
 	readonly text: string
+	readonly noteType: ActivityNoteType
 	readonly resourceRefs: readonly ActivityResourceRef[]
 	readonly authorRole: 'student'
 	readonly operationId: string
@@ -139,6 +141,7 @@ export interface ActivityDraft {
 	readonly attemptId: string
 	readonly scopeKey: string
 	readonly text: string
+	readonly noteType: ActivityNoteType
 	readonly resourceRefs: readonly ActivityResourceRef[]
 	readonly version: number
 	readonly createdAt: string

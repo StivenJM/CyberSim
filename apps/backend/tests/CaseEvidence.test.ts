@@ -18,6 +18,35 @@ import {
 import { InMemoryRegistryRepository } from './helpers/InMemoryRegistryRepository.js'
 
 describe('full AndinaPay submissions', () => {
+	it('persists an explicit diagnosis without notes or additional comment, then accepts the technical checkpoint', async () => {
+		const h = await caseHarness()
+		const copy = draft()
+		const selection = { notes: [], additionalText: '', omitNotes: true }
+		const outcome = await h.submit('diagnosis', {
+			...copy,
+			noticeRead: true,
+			state: copy.state,
+			work: {
+				...copy.work,
+				deliverableDrafts: {
+					...copy.work.deliverableDrafts,
+					diagnosis: selection,
+				},
+			},
+		})
+		if (outcome.status === 'rejected') throw new Error(outcome.errors.join(' '))
+		expect(outcome.record.diagnosis?.claim).toBe('')
+		const saved = outcome.record.caseEvidence
+			?.snapshot as unknown as AndinaPayCaseSnapshot
+		expect(saved.work.deliverables.diagnosis).toEqual(selection)
+		expect(validateAttemptRecord(outcome.record)).toEqual({
+			ok: true,
+			errors: [],
+		})
+		expect((await h.submit('technical', technical(saved))).status).not.toBe(
+			'rejected',
+		)
+	})
 	it('persists recoverable products, source bytes, independent checks and final explanation', async () => {
 		const h = await caseHarness()
 		const initial = await diagnosed(h)

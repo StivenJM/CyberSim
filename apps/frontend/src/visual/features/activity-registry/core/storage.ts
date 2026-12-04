@@ -1,5 +1,6 @@
 import type {
 	ActivityEventInput,
+	ActivityNoteType,
 	ActivityResourceRef,
 } from '@cybersim/scenario-contract'
 
@@ -27,6 +28,7 @@ export interface StoredDraft {
 	readonly attemptId: string
 	readonly scopeKey: string
 	readonly text: string
+	readonly noteType?: ActivityNoteType
 	readonly resourceRefs: readonly ActivityResourceRef[]
 	readonly updatedAt: string
 }

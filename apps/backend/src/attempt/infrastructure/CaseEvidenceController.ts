@@ -12,6 +12,7 @@ import {
 import { Router } from 'express'
 import { ServiceError } from '../../integrations/config.js'
 import { attemptPseudonym } from '../domain/pseudonym.js'
+import { validateDeliverableNoteSelections } from './noteSelections.js'
 
 export async function submitCaseEvidence(
 	service: AttemptService,
@@ -95,6 +96,10 @@ export async function submitCaseEvidence(
 		)
 	}
 	const report = prepared.report
+	await validateDeliverableNoteSelections(
+		attemptId,
+		prepared.snapshot.work.deliverables,
+	)
 	return service.execute(attemptId, actor, {
 		kind: 'save-case-evidence',
 		operationId: body.operationId,

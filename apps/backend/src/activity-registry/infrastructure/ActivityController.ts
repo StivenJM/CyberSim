@@ -1,5 +1,6 @@
 import type {
 	ActivityModality,
+	ActivityNoteType,
 	ActivityResourceRef,
 } from '@cybersim/scenario-contract'
 import type { Router as ExpressRouter, Request, Response } from 'express'
@@ -398,6 +399,10 @@ export function createActivityRouter(
 					'general',
 				title: stringField(body, 'title', { max: 300 }),
 				text: typeof body.text === 'string' ? body.text : '',
+				noteType:
+					typeof body.noteType === 'string'
+						? (body.noteType as ActivityNoteType)
+						: undefined,
 				resourceRefs: refsField(body),
 				expectedRevision: numberField(body, 'expectedRevision'),
 				clientCreatedAt: stringField(body, 'clientCreatedAt'),
@@ -468,6 +473,10 @@ export function createActivityRouter(
 				param(request, 'scopeKey'),
 				{
 					text: typeof body.text === 'string' ? body.text : '',
+					noteType:
+						typeof body.noteType === 'string'
+							? (body.noteType as ActivityNoteType)
+							: undefined,
 					resourceRefs: refsField(body),
 				},
 			)

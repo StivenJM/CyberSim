@@ -2,7 +2,7 @@
 	position: fixed;
 	right: 16px;
 	bottom: 48px;
-	z-index: 60;
+	z-index: 160;
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
@@ -38,7 +38,7 @@
 .backdrop {
 	position: fixed;
 	inset: 0;
-	z-index: 70;
+	z-index: 300;
 	background: rgb(12 14 17 / 55%);
 }
 
@@ -47,7 +47,7 @@
 	top: 0;
 	right: 0;
 	bottom: 0;
-	z-index: 71;
+	z-index: 301;
 	display: flex;
 	flex-direction: column;
 	width: min(560px, 100%);
@@ -156,8 +156,135 @@
 	color: #b9bec6;
 	font-size: 12px;
 	font-weight: 600;
-	text-transform: uppercase;
-	letter-spacing: 0.04em;
+}
+
+.noteType {
+	margin: 0 0 12px;
+	padding: 0;
+	border: 0;
+}
+
+.noteTypeOptions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.noteTypeOption {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 10px;
+	border: 1px solid #4a4f57;
+	border-radius: 999px;
+	background: transparent;
+	color: #b9bec6;
+	cursor: pointer;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.noteTypeOption input {
+	margin: 0;
+	accent-color: currentcolor;
+}
+
+.noteTypeOption[data-active="true"][data-note-type="observation"] {
+	border-color: #4f9cf0;
+	background: rgb(79 156 240 / 16%);
+	color: #bcdcff;
+}
+
+.noteTypeOption[data-active="true"][data-note-type="action"] {
+	border-color: #d99a3d;
+	background: rgb(217 154 61 / 16%);
+	color: #f4d19a;
+}
+
+.noteTypeOption:focus-within {
+	outline: 2px solid #7aa7d9;
+	outline-offset: 2px;
+}
+
+.noteTypeObservation {
+	color: #8ec5ff;
+}
+
+.noteTypeAction {
+	color: #f0bd6f;
+}
+
+.noteTypeChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 1px 7px;
+	border: 1px solid currentcolor;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.noteTypeChip[data-note-type="observation"] {
+	color: #8ec5ff;
+}
+
+.noteTypeChip[data-note-type="action"] {
+	color: #f0bd6f;
+}
+
+.filterGroup {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 12px;
+	padding: 0;
+	border: 0;
+}
+
+.filterButton {
+	padding: 4px 10px;
+	border: 1px solid #4a4f57;
+	border-radius: 999px;
+	background: transparent;
+	color: #b9bec6;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.filterButton[data-active="true"] {
+	border-color: #7aa7d9;
+	background: rgb(122 167 217 / 16%);
+	color: #bcdcff;
+}
+
+.filterButton[data-active="true"][data-note-type="observation"] {
+	border-color: #4f9cf0;
+	color: #bcdcff;
+}
+
+.filterButton[data-active="true"][data-note-type="action"] {
+	border-color: #d99a3d;
+	color: #f4d19a;
+}
+
+.filterButton:focus-visible {
+	outline: 2px solid #7aa7d9;
+	outline-offset: 2px;
+}
+
+.deliverableHistory {
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: 1px solid #34383e;
+}
+
+.deliverableHistory summary {
+	cursor: pointer;
+	color: #b9bec6;
+	font-size: 13px;
+	font-weight: 600;
 }
 
 .primaryButton,
@@ -329,6 +456,10 @@
 	background: #d97a7a;
 }
 
+.dotSaved {
+	background: #57b36b;
+}
+
 .banner {
 	margin: 0 0 12px;
 	padding: 10px 12px;
@@ -350,7 +481,7 @@
 	top: 0;
 	right: 0;
 	bottom: 0;
-	z-index: 72;
+	z-index: 302;
 	display: flex;
 	flex-direction: column;
 	width: min(420px, 100%);
@@ -385,7 +516,7 @@
 .gates {
 	position: fixed;
 	inset: 0;
-	z-index: 80;
+	z-index: 400;
 	display: grid;
 	place-items: center;
 	padding: 20px;
@@ -420,6 +551,73 @@
 	white-space: nowrap;
 }
 
+.annotationButton {
+	position: fixed;
+	top: 64px;
+	right: 16px;
+	z-index: 160;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	border: 1px solid #4a4f57;
+	border-radius: 8px;
+	background: #2b2e33;
+	color: #e8eaed;
+	cursor: pointer;
+	box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+	transition:
+		background-color 0.15s ease,
+		border-color 0.15s ease,
+		color 0.15s ease;
+}
+
+.annotationButton:hover,
+.annotationButton:focus-visible {
+	background: #353a40;
+	outline: 2px solid #7aa7d9;
+	outline-offset: 2px;
+}
+
+.annotationButtonActive,
+.annotationButtonActive:hover {
+	border-color: #7aa7d9;
+	background: #1f3446;
+	color: #9cc6ef;
+	box-shadow:
+		0 0 0 2px rgb(122 167 217 / 35%),
+		0 8px 24px rgb(0 0 0 / 35%);
+}
+
+.annotationHint {
+	position: fixed;
+	top: 16px;
+	left: 50%;
+	z-index: 160;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 8px 14px;
+	border: 1px solid #7aa7d9;
+	border-radius: 999px;
+	background: rgb(20 30 40 / 96%);
+	color: #e8eaed;
+	font:
+		13px / 1.3 system-ui,
+		sans-serif;
+	box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+	transform: translateX(-50%);
+	pointer-events: none;
+}
+
+.annotationHint strong {
+	color: #9cc6ef;
+	font-weight: 700;
+}
+
 @media (max-width: 640px) {
 	.drawer,
 	.panel {
@@ -428,5 +626,10 @@
 	.bitacoraButton {
 		right: 10px;
 		bottom: 44px;
+	}
+	.annotationHint {
+		top: 8px;
+		max-width: calc(100vw - 24px);
+		font-size: 12px;
 	}
 }

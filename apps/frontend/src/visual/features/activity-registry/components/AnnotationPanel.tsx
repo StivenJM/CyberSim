@@ -12,24 +12,6 @@ export function AnnotationPanel() {
 		? registry.notes.find((entry) => entry.id === annotation.noteId)
 		: null
 	const archived = note?.state === 'archived'
-	const candidates = [
-		...new Map(
-			registry.activity
-				.flatMap((event) => event.resourceRefs)
-				.filter(
-					(ref) =>
-						!annotation?.refs.some(
-							(entry) =>
-								entry.resourceId === ref.resourceId &&
-								entry.artifactVersion === ref.artifactVersion,
-						),
-				)
-				.map((ref) => [
-					`${ref.resourceKind}:${ref.resourceId}:${ref.artifactVersion ?? ''}`,
-					ref,
-				]),
-		).values(),
-	]
 
 	useEffect(() => {
 		if (!annotation) return
@@ -87,7 +69,7 @@ export function AnnotationPanel() {
 					</button>
 				</header>
 				<div className={styles.panelBody}>
-					<p className={styles.label}>Recurso</p>
+					<p className={styles.label}>Elemento de esta nota</p>
 					<ul className={styles.resourceList}>
 						{annotation.refs.map((ref) => (
 							<li key={`${ref.resourceKind}:${ref.resourceId}`}>
@@ -98,9 +80,46 @@ export function AnnotationPanel() {
 							</li>
 						))}
 					</ul>
+					<fieldset
+						className={styles.noteType}
+						disabled={annotation.editorState === 'saving' || archived}
+					>
+						<legend className={styles.label}>Tipo de nota</legend>
+						<div className={styles.noteTypeOptions}>
+							<label
+								className={`${styles.noteTypeOption} ${styles.noteTypeObservation}`}
+								data-active={annotation.noteType === 'observation'}
+								data-note-type="observation"
+							>
+								<input
+									type="radio"
+									name="annotation-note-type"
+									value="observation"
+									checked={annotation.noteType === 'observation'}
+									onChange={() => registry.updateAnnotationType('observation')}
+								/>
+								Observaciones
+							</label>
+							<label
+								className={`${styles.noteTypeOption} ${styles.noteTypeAction}`}
+								data-active={annotation.noteType === 'action'}
+								data-note-type="action"
+							>
+								<input
+									type="radio"
+									name="annotation-note-type"
+									value="action"
+									checked={annotation.noteType === 'action'}
+									onChange={() => registry.updateAnnotationType('action')}
+								/>
+								Acciones
+							</label>
+						</div>
+					</fieldset>
 					<label className={styles.label} htmlFor="annotation-text">
-						Describe qué observas, cómo lo interpretas y qué necesitarías
-						comprobar.
+						{annotation.noteType === 'action'
+							? 'Describe qué propones hacer o qué hiciste, y por qué.'
+							: 'Describe qué observas, cómo lo interpretas y qué necesitarías comprobar.'}
 					</label>
 					<textarea
 						id="annotation-text"
@@ -112,38 +131,6 @@ export function AnnotationPanel() {
 						}
 						disabled={annotation.editorState === 'saving' || archived}
 					/>
-					{candidates.length > 0 ? (
-						<>
-							<label className={styles.label} htmlFor="annotation-reference">
-								Vincular otro material o prueba ya accesible
-							</label>
-							<select
-								id="annotation-reference"
-								className={styles.select}
-								value=""
-								onChange={(event) => {
-									const found = candidates.find(
-										(ref) =>
-											`${ref.resourceKind}:${ref.resourceId}:${ref.artifactVersion ?? ''}` ===
-											event.target.value,
-									)
-									if (found) registry.addAnnotationReference(found)
-								}}
-								disabled={archived}
-							>
-								<option value="">Selecciona una referencia…</option>
-								{candidates.map((ref) => (
-									<option
-										key={`${ref.resourceKind}:${ref.resourceId}:${ref.artifactVersion ?? ''}`}
-										value={`${ref.resourceKind}:${ref.resourceId}:${ref.artifactVersion ?? ''}`}
-									>
-										{ref.label}
-										{ref.artifactVersion ? ` · ${ref.artifactVersion}` : ''}
-									</option>
-								))}
-							</select>
-						</>
-					) : null}
 					<div className={styles.statusLine}>
 						<span
 							className={`${styles.dot} ${
@@ -152,14 +139,13 @@ export function AnnotationPanel() {
 									? styles.dotError
 									: annotation.editorState === 'saving'
 										? styles.dotPending
-										: ''
+										: annotation.editorState === 'saved'
+											? styles.dotSaved
+											: ''
 							}`}
 						/>
 						<span>{statusText}</span>
-						<span className={styles.meta}>
-							{annotation.text.length}/10000 · {annotation.refs.length}/30
-							referencias
-						</span>
+						<span className={styles.meta}>{annotation.text.length}/10000</span>
 					</div>
 					{annotation.remoteDraft ? (
 						<div className={styles.banner}>
@@ -190,6 +176,14 @@ export function AnnotationPanel() {
 									{[...note.revisions].reverse().map((revision) => (
 										<div key={revision.id} className={styles.revision}>
 											<p className={styles.meta}>
+												<span
+													className={styles.noteTypeChip}
+													data-note-type={revision.noteType ?? 'observation'}
+												>
+													{(revision.noteType ?? 'observation') === 'action'
+														? 'Acciones'
+														: 'Observaciones'}
+												</span>{' '}
 												Revisión {revision.revision} ·{' '}
 												{new Date(revision.createdAtServer).toLocaleString()}
 												{revision.previousRevision
@@ -213,34 +207,12 @@ export function AnnotationPanel() {
 							!registry.canWrite ||
 							archived ||
 							annotation.editorState === 'saving' ||
-							annotation.text.length > 10_000 ||
-							annotation.refs.length > 30
+							annotation.text.trim().length === 0 ||
+							annotation.text.length > 10_000
 						}
 					>
 						{annotation.noteId ? 'Guardar cambios' : 'Guardar nota'}
 					</button>
-					{annotation.noteId && archived ? (
-						<button
-							type="button"
-							className={styles.secondaryButton}
-							onClick={() => {
-								if (note) void registry.restoreNote(note)
-							}}
-							disabled={!registry.canWrite}
-						>
-							Restaurar nota
-						</button>
-					) : null}
-					{annotation.noteId && !archived ? (
-						<button
-							type="button"
-							className={styles.dangerButton}
-							onClick={() => void registry.archiveAnnotation()}
-							disabled={!registry.canWrite}
-						>
-							Archivar
-						</button>
-					) : null}
 					{!registry.canWrite ? (
 						<span className={styles.meta}>
 							El guardado está bloqueado hasta resolver el estado de

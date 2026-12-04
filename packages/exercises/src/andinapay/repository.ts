@@ -1,3 +1,9 @@
+import {
+	ANDINAPAY_CARD_EXPORT_PATH,
+	ANDINAPAY_CARD_TABLE_NAME,
+	ANDINAPAY_EXPORTED_CARD_ROWS,
+	ANDINAPAY_LEGACY_SAMPLE_PATH,
+} from './card-export.js'
 import { envelopeFor } from './fixtures.js'
 
 /**
@@ -600,6 +606,20 @@ const BASE_FILES: readonly RepositoryFile[] = [
  */
 export const ANDINAPAY_CHECKOUT_FILES: readonly RepositoryFile[] = [ENV_LOCAL]
 
+/** Variables visibles en la aplicación de escritorio del caso. */
+export const ANDINAPAY_ENV_VARIABLES: readonly {
+	readonly name: string
+	readonly value: string
+}[] = ENV_LOCAL.lines
+	.filter((line) => line.includes('=') && !line.trimStart().startsWith('#'))
+	.map((line) => {
+		const separator = line.indexOf('=')
+		return {
+			name: line.slice(0, separator).trim(),
+			value: line.slice(separator + 1).trim(),
+		}
+	})
+
 const FIXED_FILES: readonly RepositoryFile[] = BASE_FILES.map((file) =>
 	file.path === 'app/config.py' ? APP_CONFIG_FIXED : file,
 )
@@ -666,20 +686,27 @@ export interface RepositoryArtifact {
 	readonly lines: readonly string[]
 }
 
+export function andinaPayArtifactByPath(
+	path: string,
+): RepositoryArtifact | undefined {
+	if (path === ANDINAPAY_LEGACY_SAMPLE_PATH) {
+		return { path, lines: partialCopy().split('\n') }
+	}
+	return ANDINAPAY_ARTIFACTS.find((artifact) => artifact.path === path)
+}
+
 /** Files that are not tied to a revision and stay available as A0 material. */
 export const ANDINAPAY_ARTIFACTS: readonly RepositoryArtifact[] = [
 	{
-		path: 'incident/notice.txt',
-		lines: [
-			'08:30 — aviso anónimo recibido por el canal de soporte.',
-			'Fragmento legible adjunto: SYN-001 / tok_demo_A',
-			'Adjunto: partial-v1.json',
-			'Origen no autenticado; no se conoce el vector de adquisición.',
-		],
-	},
-	{
-		path: 'data/partial-v1.json',
-		lines: partialCopy().split('\n'),
+		path: ANDINAPAY_CARD_EXPORT_PATH,
+		lines: JSON.stringify(
+			{
+				tabla_declarada: ANDINAPAY_CARD_TABLE_NAME,
+				registros: ANDINAPAY_EXPORTED_CARD_ROWS,
+			},
+			null,
+			2,
+		).split('\n'),
 	},
 	{
 		path: 'data/current-index.csv',

@@ -6,6 +6,8 @@ import {
 	type AndinaPayTestObservation,
 	applyAndinaPay,
 	createAndinaPayState,
+	diagnosisSelectionReady,
+	diagnosisWithoutNotes,
 	emptyAndinaPayWork,
 	sha256Hex,
 	verifyAndinaPay,
@@ -26,15 +28,15 @@ export const ANDINAPAY_PHASES = [
 	{
 		name: 'Familiarización',
 		description:
-			'Conoce el encargo y los materiales disponibles. Distingue lo que comunica el aviso de aquello que todavía debes comprobar. Puedes explorar las fuentes en el orden que consideres pertinente.',
-		product: 'Aviso consultado y fuentes incorporadas al expediente.',
+			'Lee el aviso del incidente y explora los archivos y herramientas del caso en el orden que prefieras. Puedes anotar tus observaciones seleccionando el elemento sobre el que quieras escribir.',
+		product: 'Aviso del incidente consultado.',
 	},
 	{
 		name: 'Diagnóstico fundamentado',
 		description:
-			'Formula una explicación del problema con referencias concretas. Relaciona tus observaciones con los datos que podrían estar afectados y deja explícitas las hipótesis y los hechos que aún no puedes confirmar.',
+			'Explica qué crees que está pasando a partir de tus observaciones. Selecciona las notas que quieras presentar e indica qué has comprobado y qué todavía desconoces.',
 		product:
-			'Diagnóstico inicial con evidencia citada. Se conserva antes de intervenir.',
+			'Diagnóstico inicial presentado desde tus notas, con un comentario adicional opcional. Se conserva antes de intervenir.',
 	},
 	{
 		name: 'Intervención justificada',
@@ -51,7 +53,7 @@ export const ANDINAPAY_PHASES = [
 	{
 		name: 'Informe y cierre',
 		description:
-			'Comunica qué has demostrado, qué cambió y qué queda pendiente. Vincula tus conclusiones con las fuentes y pruebas conservadas, delimita la exposición residual y evita atribuciones que no puedas sostener.',
+			'Comunica qué has demostrado, qué cambió y qué queda pendiente. Apóyate en tus notas y en los resultados de tus pruebas, explica qué continúa expuesto y evita atribuciones que no puedas sostener.',
 		product:
 			'Informe final vinculado a la entrega técnica. La valoración de tu razonamiento requiere revisión docente.',
 	},
@@ -86,6 +88,22 @@ export interface CaseSnapshot extends AndinaPayCaseSnapshot {
 	readonly persistence?: CasePersistence
 }
 const emptyWork = emptyAndinaPayWork
+const normalizeState = (
+	state: Partial<AndinaPayCaseSnapshot['state']> | null | undefined,
+): AndinaPayCaseSnapshot['state'] => ({
+	...createAndinaPayState(),
+	...state,
+})
+const normalizeWork = (
+	work: Partial<CaseWork> | null | undefined,
+): CaseWork => ({
+	...emptyWork(),
+	...work,
+	environment: {
+		...emptyWork().environment,
+		...(work?.environment ?? {}),
+	},
+})
 
 export function andinaPayStorageKey(): string {
 	let student = 'anon'
@@ -103,8 +121,8 @@ export function andinaPayNoticeKey(): string {
 }
 
 export function phaseIndex(snapshot: CaseSnapshot): number {
-	if (!snapshot.noticeRead || snapshot.state.evidence.length === 0) return 0
-	if (!snapshot.state.sealedDiagnosis) return 1
+	if (!snapshot.noticeRead) return 0
+	if (snapshot.state.sealedDiagnosis === null) return 1
 	if (!snapshot.work.interventionReady && !snapshot.state.artifactSubmitted)
 		return 2
 	if (!snapshot.state.artifactSubmitted) return 3
@@ -117,23 +135,30 @@ export function phaseRequirements({
 	noticeRead,
 	persistence,
 }: CaseSnapshot): readonly (readonly [string, boolean])[][] {
+	const recoveryCommitted =
+		state.writerKey === 'recovery-v2' &&
+		state.retiredKeys.includes('legacy-demo')
 	return [
-		[
-			['Aviso del incidente consultado', noticeRead],
-			['Al menos una fuente conservada', state.evidence.length > 0],
-		],
-		[
-			[
-				'Diagnóstico inicial sellado con las fuentes del expediente',
-				Boolean(state.sealedDiagnosis),
-			],
-		],
+		[['Aviso del incidente consultado', noticeRead]],
+		[['Diagnóstico inicial presentado', state.sealedDiagnosis !== null]],
 		[
 			['Decisión y alternativas registradas', Boolean(work.decision.trim())],
 			[
 				'Intervención preparada para contrastar',
 				work.interventionReady || state.artifactSubmitted,
 			],
+			[
+				'Servicio de aplicación en ejecución',
+				state.serviceStatus === 'running',
+			],
+			...(recoveryCommitted
+				? [
+						[
+							'Servicio reiniciado con la clave nueva',
+							state.serviceKey === 'recovery-v2',
+						] as [string, boolean],
+					]
+				: []),
 		],
 		[
 			['Pruebas propias ejecutadas', state.checks.length > 0],
@@ -216,7 +241,7 @@ export function createCaseStore(
 				return {
 					...initial,
 					state: { ...initial.state, ...saved.state },
-					work: { ...emptyWork(), ...saved.work },
+					work: normalizeWork(saved.work),
 					revision: saved.revision ?? 0,
 					artifacts: saved.artifacts ?? [],
 					...(options.requireServerConfirmation
@@ -293,7 +318,12 @@ export function createCaseStore(
 		})
 	}
 	const adopt = (evidence: CaseEvidence, preserveNewDraft = false) => {
-		const body = evidence.snapshot as unknown as AndinaPayCaseSnapshot
+		const raw = evidence.snapshot as unknown as AndinaPayCaseSnapshot
+		const body: AndinaPayCaseSnapshot = {
+			...raw,
+			state: normalizeState(raw.state),
+			work: normalizeWork(raw.work),
+		}
 		const base = preserveNewDraft ? snapshot : { ...snapshot, ...body }
 		save(
 			{
@@ -343,7 +373,23 @@ export function createCaseStore(
 			pending = null
 			adopt(evidence, newer && isLatest)
 		} catch (cause) {
+			const nonRetryable =
+				cause instanceof CaseSubmissionError &&
+				(cause.status === 400 ||
+					cause.status === 422 ||
+					(cause.status === 409 && cause.code.startsWith('DELIVERABLE_')))
+			if (nonRetryable) {
+				// A validation rejection cannot succeed on replay. Release the frozen
+				// request so the student can correct the selection and present again.
+				try {
+					storage.setItem(pendingKey(), 'null')
+				} catch {
+					// The in-memory release still allows a new attempt this session.
+				}
+				pending = null
+			}
 			fail(cause)
+			if (nonRetryable) sync({ pendingCheckpoint: null })
 			throw cause
 		}
 	}
@@ -427,9 +473,14 @@ export function createCaseStore(
 				return
 			}
 			if (remote) {
+				const remoteRaw = remote.snapshot as unknown as AndinaPayCaseSnapshot
+				const remoteSnapshot: AndinaPayCaseSnapshot = {
+					...remoteRaw,
+					state: normalizeState(remoteRaw.state),
+					work: normalizeWork(remoteRaw.work),
+				}
 				const same =
-					fingerprint(payload(snapshot)) ===
-					fingerprint(remote.snapshot as unknown as AndinaPayCaseSnapshot)
+					fingerprint(payload(snapshot)) === fingerprint(remoteSnapshot)
 				const localIsEmpty =
 					snapshot.revision === 0 &&
 					!snapshot.noticeRead &&
@@ -453,7 +504,7 @@ export function createCaseStore(
 				// Older local-only deliveries are drafts until the server receives
 				// them. Preserve their original copy and all narrative text.
 				if (
-					snapshot.state.sealedDiagnosis ||
+					snapshot.state.sealedDiagnosis !== null ||
 					snapshot.state.artifactSubmitted ||
 					snapshot.state.reportSubmitted
 				) {
@@ -567,11 +618,28 @@ export function createCaseStore(
 			if (pending && pending.checkpoint !== 'draft') return
 			if (snapshot.state.reportSubmitted) return
 			if (snapshot.state.artifactSubmitted) {
-				if (work.reportDraft !== undefined)
+				if (
+					work.reportDraft !== undefined ||
+					work.deliverableDrafts !== undefined
+				) {
 					save({
 						...snapshot,
-						work: { ...snapshot.work, reportDraft: work.reportDraft },
+						work: {
+							...snapshot.work,
+							...(work.reportDraft !== undefined
+								? { reportDraft: work.reportDraft }
+								: {}),
+							...(work.deliverableDrafts !== undefined
+								? {
+										deliverableDrafts: {
+											...snapshot.work.deliverableDrafts,
+											report: work.deliverableDrafts.report,
+										},
+									}
+								: {}),
+						},
 					})
+				}
 				return
 			}
 			save({ ...snapshot, work: { ...snapshot.work, ...work } })
@@ -586,7 +654,7 @@ export function createCaseStore(
 				if (
 					(retriedCheckpoint === 'diagnosis' &&
 						command.kind === 'submit_diagnosis' &&
-						state.sealedDiagnosis) ||
+						state.sealedDiagnosis !== null) ||
 					(retriedCheckpoint === 'technical' &&
 						command.kind === 'submit_artifact' &&
 						state.artifactSubmitted) ||
@@ -599,18 +667,42 @@ export function createCaseStore(
 					throw new Error(
 						'El expediente final está cerrado y no puede sobrescribirse.',
 					)
+				if (command.kind === 'submit_diagnosis' && !snapshot.noticeRead) {
+					throw new Error(
+						'Consulta el aviso del incidente antes de presentar el diagnóstico.',
+					)
+				}
 				if (
 					command.kind === 'submit_diagnosis' &&
-					(!snapshot.noticeRead || state.evidence.length === 0)
+					work.deliverableDrafts.diagnosis &&
+					!diagnosisSelectionReady(work.deliverableDrafts.diagnosis)
 				) {
 					throw new Error(
-						'Consulta el aviso e incorpora al menos una fuente antes de sellar el diagnóstico.',
+						'Selecciona al menos una nota o indica que no usarás ninguna.',
+					)
+				}
+				const recoveryCommitted =
+					state.writerKey === 'recovery-v2' &&
+					state.retiredKeys.includes('legacy-demo')
+				const serviceReady =
+					state.serviceStatus === 'running' &&
+					(!recoveryCommitted || state.serviceKey === 'recovery-v2')
+				if (
+					(command.kind === 'run_check' ||
+						command.kind === 'submit_artifact') &&
+					!serviceReady
+				) {
+					throw new Error(
+						'Reinicia el servicio de aplicación para que tome la clave nueva antes de verificar o entregar.',
 					)
 				}
 				const intervention = ![
 					'record_evidence',
 					'submit_diagnosis',
 					'run_check',
+					'start_service',
+					'stop_service',
+					'restart_service',
 					'submit_artifact',
 					'submit_report',
 				].includes(command.kind)
@@ -618,7 +710,7 @@ export function createCaseStore(
 					(intervention ||
 						command.kind === 'run_check' ||
 						command.kind === 'submit_artifact') &&
-					!state.sealedDiagnosis
+					state.sealedDiagnosis === null
 				) {
 					throw new Error(
 						'Sella tu diagnóstico inicial antes de intervenir o verificar.',
@@ -646,7 +738,17 @@ export function createCaseStore(
 						'Revisa la versión actual y conserva tus pruebas e interpretación antes de entregarla.',
 					)
 				}
-				const outcome = await applyAndinaPay(state, command)
+				const outcome = await applyAndinaPay(
+					state,
+					command.kind === 'submit_diagnosis'
+						? {
+								...command,
+								withoutNotes: diagnosisWithoutNotes(
+									work.deliverableDrafts.diagnosis,
+								),
+							}
+						: command,
+				)
 				if (!outcome.ok) throw new Error(outcome.detail)
 				const nextState = intervention
 					? { ...outcome.state, checks: [] }
@@ -654,8 +756,13 @@ export function createCaseStore(
 				const nextWork = intervention
 					? { ...work, review: null, interventionReady: false }
 					: { ...work }
-				if (command.kind === 'submit_diagnosis')
+				if (command.kind === 'submit_diagnosis') {
 					nextWork.diagnosisEvidence = [...state.evidence]
+					nextWork.deliverables = {
+						...work.deliverables,
+						diagnosis: work.deliverableDrafts.diagnosis,
+					}
+				}
 				if (command.kind === 'run_check') {
 					nextWork.testHistory = [
 						...work.testHistory,
@@ -719,7 +826,7 @@ export function createCaseStore(
 					throw new Error(
 						'La comprobación de la entrega congelada ya está conservada.',
 					)
-				if (!snapshot.state.sealedDiagnosis)
+				if (snapshot.state.sealedDiagnosis === null)
 					throw new Error('Primero debes sellar el diagnóstico.')
 				const report = await verifyAndinaPay(snapshot.state)
 				save({ ...snapshot, work: { ...snapshot.work, review: report } })

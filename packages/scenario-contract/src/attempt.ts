@@ -95,6 +95,8 @@ export interface SealedDiagnosis {
 	readonly claim: string
 	readonly sealedAt: string
 	readonly sealedBeforeMenu: true
+	/** Explicitly submitted without attaching notes; the comment may be empty. */
+	readonly withoutNotes?: boolean
 }
 
 export interface AttemptRevision {
@@ -380,8 +382,17 @@ function validateDiagnosis(value: unknown, errors: string[]): void {
 	} else if (value.citedArtifactIds.some((id) => !isNonEmptyString(id))) {
 		errors.push('diagnosis.citedArtifactIds: entries must be non-empty strings')
 	}
-	if (!isNonEmptyString(value.claim)) {
+	if (
+		!isNonEmptyString(value.claim) &&
+		!(value.withoutNotes === true && value.claim === '')
+	) {
 		errors.push('diagnosis.claim: must be a non-empty string')
+	}
+	if (
+		value.withoutNotes !== undefined &&
+		typeof value.withoutNotes !== 'boolean'
+	) {
+		errors.push('diagnosis.withoutNotes: must be a boolean')
 	}
 	if (!isIsoDate(value.sealedAt)) {
 		errors.push('diagnosis.sealedAt: must be an ISO date')

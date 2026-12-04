@@ -78,12 +78,23 @@ export function planCaseEvidence(
 	}
 	let revisionAfter = record.revisions.at(-1)?.revision ?? 0
 	if (command.checkpoint === 'diagnosis') {
+		const deliverables = isCaseObject(work.deliverables)
+			? work.deliverables
+			: null
+		const selection =
+			deliverables && isCaseObject(deliverables.diagnosis)
+				? deliverables.diagnosis
+				: null
+		const explicitlyWithoutNotes =
+			selection?.omitNotes === true &&
+			Array.isArray(selection.notes) &&
+			selection.notes.length === 0
 		if (
 			typeof state.sealedDiagnosis !== 'string' ||
-			!state.sealedDiagnosis.trim() ||
+			(!state.sealedDiagnosis.trim() && !explicitlyWithoutNotes) ||
 			!Array.isArray(work.diagnosisEvidence)
 		)
-			return fail('El diagnóstico y sus referencias son obligatorios.')
+			return fail('Falta la presentación del diagnóstico.')
 		if (record.diagnosis && record.diagnosis.claim !== state.sealedDiagnosis)
 			return fail('El diagnóstico inicial ya está sellado.')
 		Object.assign(patch, {
@@ -93,6 +104,7 @@ export function planCaseEvidence(
 				citedArtifactIds: work.diagnosisEvidence,
 				sealedAt: now,
 				sealedBeforeMenu: true,
+				...(explicitlyWithoutNotes ? { withoutNotes: true } : {}),
 			},
 		})
 	}

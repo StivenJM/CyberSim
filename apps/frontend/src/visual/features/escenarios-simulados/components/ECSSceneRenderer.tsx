@@ -53,6 +53,11 @@ const ECSSceneRenderer: React.FC = () => {
 		setDispositivoSeleccionado(null)
 	}, [])
 
+	useEffect(() => {
+		if (!registry?.annotationMode) return
+		setMenuOpenForEntity(null)
+	}, [registry?.annotationMode])
+
 	/*const handleEntityClick = (entity: ECSEntityRef) => {
     if (entity.objetoConTipo?.tipo === "espacio") return;
     setClickedEntityId(entity.entidadId ?? null);
@@ -127,9 +132,9 @@ const ECSSceneRenderer: React.FC = () => {
 			setDispositivoSeleccionado(entity)
 			setMenuOpenForEntity(entity.entidadId ?? null)
 			if (registry && escenario) {
+				const entityType = String(entity.objetoConTipo?.tipo ?? 'unknown')
 				const ref =
-					String(entity.objetoConTipo?.tipo ?? '').toUpperCase() ===
-					'WORKSTATION'
+					entityType.toUpperCase() === 'WORKSTATION'
 						? deviceRef(
 								escenario,
 								entity.entidadId ?? 0,
@@ -142,6 +147,7 @@ const ECSSceneRenderer: React.FC = () => {
 							)
 				void registry.record('entity.selected', [ref], {
 					entityId: entity.entidadId ?? 0,
+					entityType,
 				})
 				void registry.record('entity.context-menu.opened', [ref], {
 					entityId: entity.entidadId ?? 0,
@@ -181,6 +187,17 @@ const ECSSceneRenderer: React.FC = () => {
 		)
 	}
 
+	const handleEntityActivate = (
+		entity: SceneEntityLike,
+		position?: [number, number, number],
+	) => {
+		if (registry?.annotationMode) {
+			annotateEntity(entity)
+			return
+		}
+		handleContextMenu(entity, position)
+	}
+
 	const chooseAction =
 		(
 			actionId: string,
@@ -216,45 +233,9 @@ const ECSSceneRenderer: React.FC = () => {
 			(e) => e.entidadId === menuOpenForEntity,
 		)
 		const deviceType = selectedEntity?.objetoConTipo?.tipo?.toUpperCase()
-		const annotateOption = selectedEntity
-			? {
-					label: 'Anotar',
-					icon: (
-						<svg
-							width="16"
-							height="16"
-							viewBox="0 0 16 16"
-							fill="none"
-							aria-hidden="true"
-						>
-							<path
-								d="M3 2.5h7.5L13 5v8.5H3V2.5Z"
-								stroke="currentColor"
-								strokeWidth="1.2"
-								strokeLinejoin="round"
-							/>
-							<path
-								d="M5 6h6M5 8.5h6M5 11h3.5"
-								stroke="currentColor"
-								strokeWidth="1.1"
-								strokeLinecap="round"
-							/>
-						</svg>
-					),
-					onClick: () => annotateEntity(selectedEntity),
-				}
-			: null
-		const withAnnotate = (
-			options: Array<{
-				label: string
-				icon?: React.ReactNode
-				onClick: () => void
-				to?: string
-			}>,
-		) => (annotateOption ? [annotateOption, ...options] : options)
 
 		if (deviceType === 'WORKSTATION') {
-			return withAnnotate([
+			return [
 				{
 					label: 'Configurar',
 					onClick: chooseAction('configure', selectedEntity, () => {
@@ -262,9 +243,9 @@ const ECSSceneRenderer: React.FC = () => {
 						handleZoomToDevice(position, rotacionY)
 					}),
 				},
-			])
+			]
 		} else if (deviceType === 'ROUTER') {
-			return withAnnotate([
+			return [
 				{
 					label: 'Configurar Firewall',
 					onClick: chooseAction('configure-firewall', selectedEntity, () => {
@@ -272,9 +253,9 @@ const ECSSceneRenderer: React.FC = () => {
 						setMenuOpenForEntity(null)
 					}),
 				},
-			])
+			]
 		} else if (deviceType === 'VPN') {
-			return withAnnotate([
+			return [
 				{
 					label: 'Configurar VPN',
 					onClick: chooseAction('configure-vpn', selectedEntity, () => {
@@ -282,12 +263,12 @@ const ECSSceneRenderer: React.FC = () => {
 						setMenuOpenForEntity(null)
 					}),
 				},
-			])
+			]
 		} else if (deviceType === 'SWITCH') {
 			// El switch solo se selecciona y acerca; sin menú de configuración.
-			return withAnnotate([])
+			return []
 		}
-		return withAnnotate([
+		return [
 			{
 				label: 'Configurar',
 				onClick: chooseAction('configure', selectedEntity, () => {
@@ -295,7 +276,7 @@ const ECSSceneRenderer: React.FC = () => {
 					handleZoomToDevice(position, rotacionY)
 				}),
 			},
-		])
+		]
 	}
 
 	return (
@@ -342,7 +323,7 @@ const ECSSceneRenderer: React.FC = () => {
 							onClick={
 								isInteractive
 									? () =>
-											handleContextMenu(
+											handleEntityActivate(
 												{ objetoConTipo, entidadId, entidadCompleta },
 												position,
 											)
@@ -353,7 +334,7 @@ const ECSSceneRenderer: React.FC = () => {
 							onRightClick={
 								isInteractive
 									? () =>
-											handleContextMenu(
+											handleEntityActivate(
 												{ objetoConTipo, entidadId, entidadCompleta },
 												position,
 											)
@@ -373,6 +354,9 @@ const ECSSceneRenderer: React.FC = () => {
 							}
 							onHoverEnd={isInteractive ? handleEntityHoverEnd : undefined}
 							isSelected={isInteractive && entidadSeleccionadaId === entidadId}
+							annotationTarget={
+								isInteractive && Boolean(registry?.annotationMode)
+							}
 							enableHover={isInteractive && !desktopMode}
 							blocked={isBlocked}
 							blockedMessage="Dispositivo no accesible"

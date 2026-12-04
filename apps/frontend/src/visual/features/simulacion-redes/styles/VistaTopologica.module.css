@@ -195,47 +195,16 @@
 	outline: 2px solid var(--surface-secondary);
 }
 
-.menuContextual {
-	position: fixed;
-	z-index: 100;
-	min-width: 140px;
-	padding: 4px;
-	background: var(--surface-secondary);
-	border: 1px solid var(--border-primary);
-	border-radius: var(--border-radius);
-	box-shadow: 0 6px 18px rgb(0 0 0 / 35%);
+.annotationMode [data-node-annotatable="true"] {
+	cursor: crosshair;
+	outline: 2px dashed #7aa7d9;
+	outline-offset: 6px;
+	border-radius: 12px;
 }
 
-.menuContextual button {
-	display: block;
-	width: 100%;
-	padding: 6px 10px;
-	border: none;
-	border-radius: calc(var(--border-radius) / 2);
-	background: transparent;
-	color: var(--text-primary);
-	text-align: left;
-	cursor: pointer;
-}
-
-.menuContextual button:hover {
-	background: var(--border-primary);
-}
-
-.botonAnotar {
-	align-self: flex-start;
-	margin-bottom: 0.75rem;
-	padding: 5px 10px;
-	border: 1px solid var(--border-primary);
-	border-radius: var(--border-radius);
-	background: transparent;
-	color: inherit;
-	cursor: pointer;
-}
-
-.botonAnotar:disabled {
-	opacity: 0.5;
-	cursor: not-allowed;
+.annotationMode [data-node-annotatable="true"]:hover {
+	outline: 2px solid #7aa7d9;
+	background: rgb(122 167 217 / 12%);
 }
 
 :global(.react-flow__edge-path) {

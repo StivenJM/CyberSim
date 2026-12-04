@@ -29,10 +29,10 @@ const EVENT_LABELS: Record<ActivityEventType, string> = {
 	'tool.closed': 'Herramienta cerrada',
 	'tool.activated': 'Cambio de herramienta activa',
 	'tool.load.failed': 'Error al cargar herramienta',
-	'material.open.requested': 'Apertura de material solicitada',
-	'material.shown': 'Material mostrado',
-	'material.show.failed': 'Error al mostrar material',
-	'material.changed': 'Cambio de material',
+	'material.open.requested': 'Apertura de archivo solicitada',
+	'material.shown': 'Archivo mostrado',
+	'material.show.failed': 'Error al mostrar archivo',
+	'material.changed': 'Cambio de archivo',
 	'action.requested': 'Acción solicitada',
 	'action.result': 'Resultado de la acción',
 	'change.applied': 'Cambio aplicado',
@@ -91,10 +91,11 @@ function contentOf(event: {
 export function Bitacora() {
 	const registry = useActivityRegistry()
 	const closeRef = useRef<HTMLButtonElement>(null)
-	const [tab, setTab] = useState<'notes' | 'activity' | 'diagnosis'>('notes')
+	const [tab, setTab] = useState<'notes' | 'activity'>('notes')
 	const [query, setQuery] = useState('')
-	const [resourceFilter, setResourceFilter] = useState('all')
-	const [includeArchived, setIncludeArchived] = useState(false)
+	const [noteFilter, setNoteFilter] = useState<
+		'all' | 'observation' | 'action'
+	>('all')
 	const [amendment, setAmendment] = useState('')
 	const [notice, setNotice] = useState<string | null>(null)
 
@@ -115,26 +116,13 @@ export function Bitacora() {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [registry.bitacoraOpen])
 
-	const resources = useMemo(() => {
-		const labels = new Map<string, string>()
-		for (const note of registry.notes) {
-			const latest = note.revisions.at(-1)
-			for (const ref of latest?.resourceRefs ?? []) {
-				labels.set(ref.resourceId, ref.label)
-			}
-		}
-		return [...labels.entries()]
-	}, [registry.notes])
-
 	const visibleNotes = useMemo(() => {
 		const normalized = query.trim().toLowerCase()
 		return registry.notes
-			.filter((note) => (includeArchived ? true : note.state === 'active'))
+			.filter((note) => note.state === 'active')
 			.filter((note) => {
-				if (resourceFilter === 'all') return true
-				return note.revisions
-					.at(-1)
-					?.resourceRefs.some((ref) => ref.resourceId === resourceFilter)
+				if (noteFilter === 'all') return true
+				return (note.revisions.at(-1)?.noteType ?? 'observation') === noteFilter
 			})
 			.filter((note) => {
 				if (!normalized) return true
@@ -148,7 +136,7 @@ export function Bitacora() {
 				)
 			})
 			.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-	}, [includeArchived, query, registry.notes, resourceFilter])
+	}, [noteFilter, query, registry.notes])
 
 	const initialDiagnosis = registry.diagnosis.find(
 		(entry) => entry.kind === 'initial',
@@ -204,7 +192,6 @@ export function Bitacora() {
 					{[
 						['notes', 'Notas'],
 						['activity', 'Actividad'],
-						['diagnosis', 'Diagnóstico'],
 					].map(([id, label]) => (
 						<button
 							key={id}
@@ -235,13 +222,6 @@ export function Bitacora() {
 							}`}
 						/>
 						<span>{syncLabel}</span>
-						{registry.modality ? (
-							<span className={styles.chip}>
-								{registry.modality === 'evaluation'
-									? 'Evaluación'
-									: 'Práctica personal'}
-							</span>
-						) : null}
 					</p>
 
 					{tab === 'notes' ? (
@@ -255,31 +235,30 @@ export function Bitacora() {
 									onChange={(event) => setQuery(event.target.value)}
 								/>
 							</div>
-							<div className={styles.toolbar}>
-								<select
-									className={styles.select}
-									aria-label="Filtrar por recurso"
-									value={resourceFilter}
-									onChange={(event) => setResourceFilter(event.target.value)}
-								>
-									<option value="all">Todos los recursos</option>
-									{resources.map(([id, label]) => (
-										<option key={id} value={id}>
-											{label}
-										</option>
-									))}
-								</select>
-								<label className={styles.chip}>
-									<input
-										type="checkbox"
-										checked={includeArchived}
-										onChange={(event) =>
-											setIncludeArchived(event.target.checked)
-										}
-									/>{' '}
-									Incluir archivadas
-								</label>
-							</div>
+							<fieldset className={styles.filterGroup}>
+								<legend className={styles.visuallyHidden}>
+									Filtrar notas por tipo
+								</legend>
+								{(
+									[
+										['all', 'Todas'],
+										['observation', 'Observaciones'],
+										['action', 'Acciones'],
+									] as const
+								).map(([value, label]) => (
+									<button
+										key={value}
+										type="button"
+										className={styles.filterButton}
+										data-active={noteFilter === value}
+										data-note-type={value === 'all' ? undefined : value}
+										aria-pressed={noteFilter === value}
+										onClick={() => setNoteFilter(value)}
+									>
+										{label}
+									</button>
+								))}
+							</fieldset>
 							<button
 								type="button"
 								className={styles.primaryButton}
@@ -291,11 +270,12 @@ export function Bitacora() {
 							</button>
 							{visibleNotes.length === 0 ? (
 								<p className={styles.meta}>
-									No hay notas que coincidan con el filtro.
+									No hay notas que coincidan con la búsqueda.
 								</p>
 							) : (
 								visibleNotes.map((note) => {
 									const latest = note.revisions.at(-1)
+									const noteType = latest?.noteType ?? 'observation'
 									return (
 										<button
 											key={note.id}
@@ -305,10 +285,11 @@ export function Bitacora() {
 										>
 											<span className={styles.noteTitle}>
 												<span>{note.title ?? 'Anotación'}</span>
-												<span className={styles.chip}>
-													{note.state === 'archived'
-														? 'Archivada'
-														: `v${note.currentRevision}`}
+												<span
+													className={styles.noteTypeChip}
+													data-note-type={noteType}
+												>
+													{noteType === 'action' ? 'Acciones' : 'Observaciones'}
 												</span>
 											</span>
 											<p className={styles.excerpt}>{latest?.text ?? ''}</p>
@@ -373,95 +354,101 @@ export function Bitacora() {
 						</section>
 					) : null}
 
-					{tab === 'diagnosis' ? (
-						<section aria-label="Diagnóstico">
-							{!initialDiagnosis ? (
-								<p className={styles.meta}>
-									Este escenario todavía no tiene un diagnóstico presentado.
-									Cuando lo presentes, su versión quedará conservada en modo
-									lectura.
-								</p>
-							) : (
-								<div>
-									<p className={styles.label}>Diagnóstico presentado</p>
-									<p className={styles.revision}>{initialDiagnosis.text}</p>
+					{tab === 'notes' ? (
+						<details className={styles.deliverableHistory}>
+							<summary>Entregas y explicaciones</summary>
+							<div>
+								{!initialDiagnosis ? (
 									<p className={styles.meta}>
-										{initialDiagnosis.citedRefs
-											.map((ref) => ref.label)
-											.join(' · ') || 'Sin referencias citadas'}{' '}
-										· {formatTime(initialDiagnosis.sealedAtServer)}
+										Este escenario todavía no tiene un diagnóstico presentado.
+										Cuando lo presentes, su versión quedará conservada en modo
+										lectura.
 									</p>
-								</div>
-							)}
-							{laterDiagnosis.map((entry) => (
-								<div key={entry.id} className={styles.revision}>
-									<p className={styles.meta}>
-										{entry.kind === 'explanation'
-											? 'Explicación posterior'
-											: 'Ampliación'}{' '}
-										· {formatTime(entry.sealedAtServer)}
-									</p>
-									<p>{entry.text}</p>
-								</div>
-							))}
-							{initialDiagnosis ? (
-								<div style={{ marginTop: 16 }}>
-									<label className={styles.label} htmlFor="amendment-text">
-										Añadir una explicación posterior
-									</label>
-									<textarea
-										id="amendment-text"
-										className={styles.textarea}
-										value={amendment}
-										onChange={(event) => setAmendment(event.target.value)}
-									/>
-									<button
-										type="button"
-										className={styles.secondaryButton}
-										disabled={!registry.canWrite || !amendment.trim()}
-										onClick={() => {
-											void registry
-												.saveDiagnosis(
-													'explanation',
-													amendment,
-													initialDiagnosis.citedRefs,
-												)
-												.then((entry) => {
-													if (entry) {
-														setAmendment('')
-														setNotice(
-															'Explicación registrada como un nuevo registro.',
-														)
-													} else {
-														setNotice(
-															'La explicación quedó pendiente en este navegador.',
-														)
-													}
-												})
-										}}
-										style={{ marginTop: 8 }}
-									>
-										Registrar explicación
-									</button>
-								</div>
-							) : null}
-							{notice ? <p className={styles.banner}>{notice}</p> : null}
-							{registry.delivery ? (
-								<div>
-									<p className={styles.label}>Entrega</p>
-									<p className={styles.meta}>
-										Confirmada el{' '}
-										{new Date(
-											registry.delivery.deliveredAtServer,
-										).toLocaleString()}{' '}
-										· versión {registry.delivery.snapshotVersion}
-									</p>
-									<pre className={styles.chip}>
-										{registry.delivery.contentHash}
-									</pre>
-								</div>
-							) : null}
-						</section>
+								) : (
+									<div>
+										<p className={styles.label}>Diagnóstico presentado</p>
+										<p className={styles.revision}>
+											{initialDiagnosis.text ||
+												'Presentado sin notas ni comentario adicional.'}
+										</p>
+										<p className={styles.meta}>
+											{initialDiagnosis.citedRefs
+												.map((ref) => ref.label)
+												.join(' · ') || 'Sin elemento asociado'}{' '}
+											· {formatTime(initialDiagnosis.sealedAtServer)}
+										</p>
+									</div>
+								)}
+								{laterDiagnosis.map((entry) => (
+									<div key={entry.id} className={styles.revision}>
+										<p className={styles.meta}>
+											{entry.kind === 'explanation'
+												? 'Explicación posterior'
+												: 'Ampliación'}{' '}
+											· {formatTime(entry.sealedAtServer)}
+										</p>
+										<p>{entry.text}</p>
+									</div>
+								))}
+								{initialDiagnosis ? (
+									<div style={{ marginTop: 16 }}>
+										<label className={styles.label} htmlFor="amendment-text">
+											Añadir una explicación posterior
+										</label>
+										<textarea
+											id="amendment-text"
+											className={styles.textarea}
+											value={amendment}
+											onChange={(event) => setAmendment(event.target.value)}
+										/>
+										<button
+											type="button"
+											className={styles.secondaryButton}
+											disabled={!registry.canWrite || !amendment.trim()}
+											onClick={() => {
+												void registry
+													.saveDiagnosis(
+														'explanation',
+														amendment,
+														initialDiagnosis.citedRefs,
+													)
+													.then((entry) => {
+														if (entry) {
+															setAmendment('')
+															setNotice(
+																'Explicación registrada como un nuevo registro.',
+															)
+														} else {
+															setNotice(
+																'La explicación quedó pendiente en este navegador.',
+															)
+														}
+													})
+											}}
+											style={{ marginTop: 8 }}
+										>
+											Registrar explicación
+										</button>
+									</div>
+								) : null}
+								{notice ? <p className={styles.banner}>{notice}</p> : null}
+								{registry.delivery ? (
+									<div>
+										<p className={styles.label}>Entrega</p>
+										<p className={styles.meta}>
+											Confirmada el{' '}
+											{new Date(
+												registry.delivery.deliveredAtServer,
+											).toLocaleString()}{' '}
+											· versión {registry.delivery.snapshotVersion}
+										</p>
+										<pre className={styles.chip}>
+											{registry.delivery.contentHash}
+										</pre>
+									</div>
+								) : null}
+							</div>
+						</details>
 					) : null}
 				</div>
 			</aside>

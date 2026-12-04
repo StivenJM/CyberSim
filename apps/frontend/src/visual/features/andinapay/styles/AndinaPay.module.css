@@ -692,24 +692,6 @@
 	font-size: 0.64rem;
 }
 
-.ideEvidence {
-	margin-top: auto;
-	padding: 0.4rem 0.5rem;
-	border: 1px solid #238636;
-	border-radius: 0.35rem;
-	background: #238636;
-	color: #ffffff;
-	font: inherit;
-	font-size: 0.7rem;
-	cursor: pointer;
-}
-
-.ideEvidence:hover,
-.ideEvidence:focus-visible {
-	background: #2ea043;
-	outline: none;
-}
-
 .ideMain {
 	display: flex;
 	flex-direction: column;
@@ -977,10 +959,6 @@
 		border-right: none;
 		border-bottom: 1px solid #3c3c3c;
 	}
-
-	.ideEvidence {
-		margin-top: 0.5rem;
-	}
 }
 
 /* ── Expediente · calca de Visual Studio Code ─────────────────────────── */
@@ -1239,14 +1217,6 @@
 	background: #404040;
 }
 
-.vscodeEvidence {
-	margin: auto 0 0;
-	padding: 0.4rem 0.75rem;
-	border-top: 1px solid #3c3c3c;
-	font-size: 0.68rem;
-	color: #9d9d9d;
-}
-
 .vscodeEditor {
 	display: flex;
 	flex-direction: column;
@@ -1321,28 +1291,6 @@
 	flex: 1;
 }
 
-.vscodeAttach {
-	padding: 0.15rem 0.5rem;
-	border: 1px solid rgba(255, 255, 255, 0.7);
-	border-radius: 0.25rem;
-	background: rgba(255, 255, 255, 0.16);
-	color: #ffffff;
-	font: inherit;
-	font-size: 0.66rem;
-	cursor: pointer;
-}
-
-.vscodeAttach:hover:not(:disabled),
-.vscodeAttach:focus-visible:not(:disabled) {
-	background: rgba(255, 255, 255, 0.28);
-	outline: none;
-}
-
-.vscodeAttach:disabled {
-	cursor: default;
-	opacity: 0.65;
-}
-
 @media (max-width: 760px) {
 	.vscode {
 		flex-direction: column;
@@ -1378,11 +1326,187 @@
 	text-align: left;
 	justify-content: flex-start;
 }
-.repositoryEvidence {
+
+.envList {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 18px 0 0;
+}
+
+.envRow {
+	display: grid;
+	gap: 4px;
+	padding: 10px 12px;
+	border: 1px solid var(--border-primary);
+	border-radius: 6px;
+	background: rgb(255 255 255 / 2%);
+}
+
+.envRow dt {
+	color: var(--text-secondary);
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
+.envRow dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+	font-size: 13px;
+}
+
+.envRow code {
+	color: #bcdcff;
+	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.envInput {
+	width: 100%;
+	padding: 7px 9px;
+	border: 1px solid var(--border-primary);
+	border-radius: 5px;
+	background: var(--surface-primary);
+	color: var(--text-primary);
+	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+	font-size: 13px;
+}
+
+.envInput:focus-visible {
+	outline: 2px solid #7aa7d9;
+	outline-offset: 1px;
+}
+
+.envInput:disabled {
+	opacity: 0.65;
+	cursor: not-allowed;
+}
+
+.serviceCard {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	margin-top: 18px;
+	padding: 16px;
+	border: 1px solid var(--border-primary);
+	border-radius: 8px;
+	background: rgb(255 255 255 / 2%);
+}
+
+.serviceRow {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.serviceDot {
+	width: 11px;
+	height: 11px;
+	border-radius: 50%;
+	flex: none;
+}
+
+.serviceDotRunning {
+	background: #57b36b;
+	box-shadow: 0 0 0 3px rgb(87 179 107 / 18%);
+}
+
+.serviceDotRestarting {
+	background: #d9b87a;
+	box-shadow: 0 0 0 3px rgb(217 184 122 / 18%);
+}
+
+.serviceDotStopped {
+	background: #d97a7a;
+	box-shadow: 0 0 0 3px rgb(217 122 122 / 18%);
+}
+
+.serviceRow .meta {
 	margin-left: auto;
-	padding: 5px 10px;
-	border: 1px solid #444;
-	background: #242424;
-	color: #d3d3d3;
-	font-size: 11px;
+}
+
+.serviceDetails {
+	display: grid;
+	gap: 8px;
+	margin: 0;
+}
+
+.serviceDetails div {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	padding-top: 8px;
+	border-top: 1px solid var(--border-primary);
+}
+
+.serviceDetails dt {
+	color: var(--text-secondary);
+	font-size: 12px;
+}
+
+.serviceDetails dd {
+	margin: 0;
+	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.envEditRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.envEditRow .envInput {
+	flex: 1 1 220px;
+}
+
+.envActions {
+	display: flex;
+	gap: 6px;
+}
+
+.envActions button {
+	padding: 6px 10px;
+	border: 1px solid var(--border-primary);
+	border-radius: 5px;
+	background: transparent;
+	color: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.envActions button:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.envActions button:not(:disabled):hover {
+	background: rgb(255 255 255 / 6%);
+}
+
+.envInputReadonly {
+	color: var(--text-secondary);
+	background: rgb(255 255 255 / 2%);
+}
+
+.envInputReadonly:focus-visible {
+	outline: none;
+}
+
+.serviceConfig {
+	padding-top: 10px;
+	border-top: 1px solid var(--border-primary);
+}
+
+.serviceConfig summary {
+	cursor: pointer;
+	color: var(--text-secondary);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.serviceConfig[open] summary {
+	margin-bottom: 8px;
 }

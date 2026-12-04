@@ -1,14 +1,13 @@
-import {
+﻿import {
 	ANDINAPAY_ARTIFACTS,
+	ANDINAPAY_CARD_EXPORT_PATH,
 	ANDINAPAY_CHECKOUT_FILES,
-	ANDINAPAY_ENVELOPES,
-	ANDINAPAY_KEYS,
+	ANDINAPAY_ENV_VARIABLES,
 	ANDINAPAY_REVISIONS,
 	type AndinaPayCommand,
-	type AndinaPayKeyId,
 	type AndinaPayRevisionId,
 	type AndinaPayState,
-	decryptEnvelope,
+	andinaPayArtifactByPath,
 	diffRevisionsRows,
 	revisionById,
 } from '@cybersim/exercises'
@@ -23,16 +22,11 @@ import {
 	useState,
 } from 'react'
 
-import { Link } from 'react-router'
-
 import type { TipoLogGeneral } from '../../../../shared/types/EventosEnums'
 import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
-import {
-	fileRef,
-	repositoryRef,
-	testRunRef,
-} from '../../activity-registry/core/resources'
+import { useAnnotationTarget } from '../../activity-registry/annotationTarget'
+import { fileRef, repositoryRef } from '../../activity-registry/core/resources'
 import { useAndinaPayCase } from '../hooks/useAndinaPayCase'
 import { markAndinaPayNoticeRead } from '../state/caseProgress'
 import styles from '../styles/AndinaPay.module.css'
@@ -50,10 +44,6 @@ export {
 	readAndinaPayState,
 } from '../state/caseProgress'
 
-function envelopeLabel(envelope: (typeof ANDINAPAY_ENVELOPES)[number]): string {
-	return `${envelope.recordId}/${envelope.keyId}/v${envelope.version}`
-}
-
 export interface AndinaPayBridge {
 	readonly onObjective?: (faseId: number, descripcion: string) => void
 	readonly onLog?: (
@@ -66,7 +56,6 @@ export interface AndinaPayBridge {
 
 interface AndinaPayContextValue {
 	readonly state: AndinaPayState
-	readonly recordEvidence: (reference: string) => Promise<void>
 	readonly stepDone: () => void
 	readonly applyCommand: (
 		command: AndinaPayCommand,
@@ -103,13 +92,6 @@ export function AndinaPayProvider({
 		[store, state.artifactSubmitted],
 	)
 
-	const recordEvidence = useCallback(
-		async (reference: string) => {
-			await run({ kind: 'record_evidence', reference })
-		},
-		[run],
-	)
-
 	const stepDone = useCallback(() => {
 		bridge?.onStepDone?.()
 	}, [bridge])
@@ -117,11 +99,10 @@ export function AndinaPayProvider({
 	const value = useMemo<AndinaPayContextValue>(
 		() => ({
 			state,
-			recordEvidence,
 			stepDone,
 			applyCommand: run,
 		}),
-		[state, recordEvidence, stepDone, run],
+		[state, stepDone, run],
 	)
 
 	return (
@@ -145,8 +126,6 @@ export function AndinaPayExpedienteWindow({
 		<WindowPanel>
 			<ExpedienteView
 				requestedMaterial={requestedMaterial}
-				state={ctx.state}
-				onEvidence={(reference) => void ctx.recordEvidence(reference)}
 				onStepDone={ctx.stepDone}
 			/>
 		</WindowPanel>
@@ -162,14 +141,230 @@ export function AndinaPayRepositorioWindow() {
 }
 
 export function AndinaPayBancoWindow() {
-	const ctx = useAndinaPay()
 	return (
 		<WindowPanel>
-			<BancoView
-				frozen={ctx.state.artifactSubmitted}
-				onEvidence={(reference) => void ctx.recordEvidence(reference)}
-			/>
+			<VariablesEntornoView />
 		</WindowPanel>
+	)
+}
+
+function VariablesEntornoView() {
+	const { state, work, store } = useAndinaPayCase()
+	const environment = work.environment
+	const locked = state.artifactSubmitted || state.reportSubmitted
+	const [drafts, setDrafts] = useState<Record<string, string>>({})
+	const isEditing = (name: string) => Object.hasOwn(drafts, name)
+	const startEdit = (name: string) => {
+		setDrafts((previous) => ({
+			...previous,
+			[name]: environment[name] ?? '',
+		}))
+	}
+	const save = (name: string) => {
+		const value = drafts[name] ?? environment[name] ?? ''
+		store.updateWork({
+			environment: { ...environment, [name]: value },
+		})
+		setDrafts((previous) => {
+			const next = { ...previous }
+			delete next[name]
+			return next
+		})
+	}
+	return (
+		<div className={styles.panel}>
+			<h3>Variables de entorno</h3>
+			<p className={styles.small}>
+				Pulsa Editar para cambiar una variable y Guardar para conservarla en tu
+				expediente.
+			</p>
+			<dl className={styles.envList}>
+				{ANDINAPAY_ENV_VARIABLES.map((variable) => {
+					const editing = isEditing(variable.name)
+					return (
+						<div key={variable.name} className={styles.envRow}>
+							<dt>
+								<label htmlFor={`env-${variable.name}`}>{variable.name}</label>
+							</dt>
+							<dd>
+								<div className={styles.envEditRow}>
+									<input
+										id={`env-${variable.name}`}
+										className={`${styles.envInput} ${editing ? '' : styles.envInputReadonly}`}
+										value={
+											editing
+												? (drafts[variable.name] ?? '')
+												: (environment[variable.name] ?? '')
+										}
+										readOnly={!editing || locked}
+										onChange={(event) =>
+											setDrafts((previous) => ({
+												...previous,
+												[variable.name]: event.target.value,
+											}))
+										}
+									/>
+									<div className={styles.envActions}>
+										<button
+											type="button"
+											disabled={locked || editing}
+											onClick={() => startEdit(variable.name)}
+										>
+											Editar
+										</button>
+										<button
+											type="button"
+											disabled={locked || !editing}
+											onClick={() => save(variable.name)}
+										>
+											Guardar
+										</button>
+									</div>
+								</div>
+							</dd>
+						</div>
+					)
+				})}
+			</dl>
+			{locked ? (
+				<p className={styles.small}>
+					La entrega técnica está congelada; las variables ya no se editan.
+				</p>
+			) : null}
+		</div>
+	)
+}
+
+export function AndinaPayDespliegueWindow() {
+	return (
+		<WindowPanel>
+			<DespliegueView />
+		</WindowPanel>
+	)
+}
+
+function DespliegueView() {
+	const { state, work, store } = useAndinaPayCase()
+	const [busy, setBusy] = useState(false)
+	const [restarting, setRestarting] = useState(false)
+	const [error, setError] = useState('')
+	const frozen = state.artifactSubmitted
+	const status: 'running' | 'stopped' | 'restarting' = restarting
+		? 'restarting'
+		: state.serviceStatus
+	const run = async (kind: 'start_service' | 'stop_service') => {
+		setBusy(true)
+		setError('')
+		try {
+			await store.run({ kind })
+		} catch (cause) {
+			setError(
+				cause instanceof Error
+					? cause.message
+					: 'No se pudo cambiar el estado del servicio.',
+			)
+		} finally {
+			setBusy(false)
+		}
+	}
+	const restart = async () => {
+		if (state.serviceStatus !== 'running') {
+			await run('start_service')
+			return
+		}
+		setRestarting(true)
+		setBusy(true)
+		setError('')
+		try {
+			await new Promise((resolve) => setTimeout(resolve, 1200))
+			await store.run({ kind: 'restart_service' })
+		} catch (cause) {
+			setError(
+				cause instanceof Error
+					? cause.message
+					: 'No se pudo reiniciar el servicio.',
+			)
+		} finally {
+			setRestarting(false)
+			setBusy(false)
+		}
+	}
+	const statusLabel =
+		status === 'restarting'
+			? 'Reiniciando…'
+			: status === 'running'
+				? 'En ejecución'
+				: 'Detenido'
+	const dotClass =
+		status === 'restarting'
+			? styles.serviceDotRestarting
+			: status === 'running'
+				? styles.serviceDotRunning
+				: styles.serviceDotStopped
+
+	return (
+		<div className={styles.panel}>
+			<h3>Despliegue del servicio</h3>
+			<p className={styles.small}>
+				Controla el servicio de la aplicación. Los cambios de clave se aplican
+				cuando reinicias el servicio.
+			</p>
+			<div className={styles.serviceCard}>
+				<div className={styles.serviceRow}>
+					<span
+						className={`${styles.serviceDot} ${dotClass}`}
+						aria-hidden="true"
+					/>
+					<strong>app-payments</strong>
+					<span className={styles.meta}>{statusLabel}</span>
+				</div>
+				<details className={styles.serviceConfig}>
+					<summary>Configuración</summary>
+					<dl className={styles.serviceDetails}>
+						{ANDINAPAY_ENV_VARIABLES.map((variable) => (
+							<div key={variable.name}>
+								<dt>{variable.name}</dt>
+								<dd>{work.environment[variable.name] ?? ''}</dd>
+							</div>
+						))}
+					</dl>
+				</details>
+				{state.writerKey !== state.serviceKey ? (
+					<p role="status" className={styles.notice}>
+						Hay un cambio de configuración pendiente. Reinicia el servicio para
+						aplicarlo.
+					</p>
+				) : null}
+				<div className={styles.actions}>
+					<button
+						type="button"
+						disabled={busy || frozen || status === 'running'}
+						onClick={() => void run('start_service')}
+					>
+						Iniciar
+					</button>
+					<button
+						type="button"
+						disabled={busy || frozen || status === 'stopped'}
+						onClick={() => void run('stop_service')}
+					>
+						Detener
+					</button>
+					<button
+						type="button"
+						disabled={busy || frozen}
+						onClick={() => void restart()}
+					>
+						Reiniciar
+					</button>
+				</div>
+				{error ? (
+					<p role="alert" className={styles.error}>
+						{error}
+					</p>
+				) : null}
+			</div>
+		</div>
 	)
 }
 
@@ -323,7 +518,7 @@ function VsCodeTree({
 
 /** Líneas de un material: artefacto A0, archivo del repo actual o revisión. */
 export function materialLines(reference: string): readonly string[] {
-	const artifact = ANDINAPAY_ARTIFACTS.find((entry) => entry.path === reference)
+	const artifact = andinaPayArtifactByPath(reference)
 	if (artifact) return artifact.lines
 	const current = revisionById('AP-H3')
 	const file =
@@ -343,13 +538,9 @@ export function materialLines(reference: string): readonly string[] {
 
 function ExpedienteView({
 	requestedMaterial,
-	state,
-	onEvidence,
 	onStepDone,
 }: {
 	readonly requestedMaterial?: { readonly reference: string }
-	readonly state: AndinaPayState
-	readonly onEvidence: (reference: string) => void
 	readonly onStepDone?: () => void
 }) {
 	const [selected, setSelected] = useState(
@@ -367,7 +558,7 @@ function ExpedienteView({
 	}, [requestedMaterial])
 
 	useEffect(() => {
-		if (selected !== 'incident/notice.txt') return
+		if (selected !== ANDINAPAY_CARD_EXPORT_PATH) return
 		markAndinaPayNoticeRead()
 		stepDoneRef.current?.()
 	}, [selected])
@@ -405,6 +596,10 @@ function ExpedienteView({
 		[escenario, isRevision, registry, selected],
 	)
 	const lastMaterialRef = useRef<string | null>(null)
+	const annotationTarget = useAnnotationTarget(
+		materialRef ? [materialRef] : [],
+		`Anotación · ${selected}`,
+	)
 
 	useEffect(() => {
 		if (!registry || !materialRef) return
@@ -419,10 +614,6 @@ function ExpedienteView({
 			revision: isRevision ? selected : 'AP-H3',
 		})
 	}, [isRevision, materialRef, registry, selected])
-	const cited = state.evidence.includes(selected)
-	const canAttach =
-		ANDINAPAY_ARTIFACTS.some((artifact) => artifact.path === selected) ||
-		isRevision
 	const language = isRevision
 		? 'Python'
 		: selected.endsWith('.py')
@@ -436,30 +627,6 @@ function ExpedienteView({
 						: selected.endsWith('.md')
 							? 'Markdown'
 							: 'Plain Text'
-
-	const attach = () => {
-		if (registry && materialRef) {
-			const correlationId = `attach-${selected}-${Date.now()}`
-			void registry.record(
-				'action.requested',
-				[materialRef],
-				{
-					actionId: 'attach-evidence',
-				},
-				{ correlationId },
-			)
-			void registry.record(
-				'action.result',
-				[materialRef],
-				{
-					actionId: 'attach-evidence',
-					outcome: 'success',
-				},
-				{ correlationId },
-			)
-		}
-		onEvidence(selected)
-	}
 
 	return (
 		<div className={styles.toolShell}>
@@ -751,6 +918,7 @@ function ExpedienteView({
 					<section
 						className={styles.vscodeCode}
 						aria-label={`Contenido de ${selected}`}
+						{...annotationTarget}
 					>
 						{lines.map((line, index) => (
 							<div
@@ -768,35 +936,6 @@ function ExpedienteView({
 						<span>{language}</span>
 						<span>Ln {lines.length}</span>
 						<span className={styles.vscodeStatusSpacer} />
-						<button
-							type="button"
-							className={styles.vscodeAttach}
-							onClick={() => {
-								if (registry && materialRef) {
-									void registry.openAnnotation(
-										[materialRef],
-										`Anotación · ${selected}`,
-									)
-								}
-							}}
-							disabled={!registry?.canWrite}
-						>
-							Anotar
-						</button>
-						<button
-							type="button"
-							className={styles.vscodeAttach}
-							disabled={cited || !canAttach || state.artifactSubmitted}
-							onClick={attach}
-						>
-							{cited
-								? 'Adjuntado al expediente'
-								: !canAttach
-									? 'Solo lectura'
-									: selected === 'AP-H1'
-										? 'Adjuntar H1 al expediente'
-										: 'Adjuntar al expediente'}
-						</button>
 					</div>
 				</div>
 			</div>
@@ -893,7 +1032,6 @@ function repositoryTreeRows(
 }
 
 function RepositorioView() {
-	const { state: caseState, recordEvidence } = useAndinaPay()
 	const [revision, setRevision] = useState<AndinaPayRevisionId>('AP-H3')
 	const [selectedPath, setSelectedPath] = useState('app/config.py')
 	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
@@ -926,6 +1064,12 @@ function RepositorioView() {
 	const selected =
 		changes.find((change) => change.path === selectedPath) ?? changes[0]
 	const shortId = revision.replace('AP-', '').toLowerCase()
+	const annotationTarget = useAnnotationTarget(
+		registry && escenario && selected
+			? [fileRef(escenario, selected.path, revision)]
+			: [],
+		`Anotación · ${selected?.path ?? ''}`,
+	)
 
 	const tree = useMemo(
 		() => buildTree(changes.map((change) => change.path)),
@@ -1004,19 +1148,6 @@ function RepositorioView() {
 					<span className={styles.ideRepoSlash}>/</span>
 					<span className={styles.ideRepoName}>API_ANDINAPAY</span>
 					<span className={styles.ideRepoVisibility}>Private</span>
-					<button
-						type="button"
-						className={styles.repositoryEvidence}
-						disabled={
-							caseState.artifactSubmitted ||
-							caseState.evidence.includes(revision)
-						}
-						onClick={() => void recordEvidence(revision)}
-					>
-						{caseState.evidence.includes(revision)
-							? 'Referencia conservada'
-							: 'Conservar referencia de esta revisión'}
-					</button>
 				</header>
 				<nav
 					className={styles.ideNavTabs}
@@ -1214,21 +1345,6 @@ function RepositorioView() {
 									? `+${selected.additions} −${selected.deletions}`
 									: 'Sin cambios'}
 							</span>
-							{registry && escenario && selected ? (
-								<button
-									type="button"
-									className={styles.vscodeAttach}
-									onClick={() => {
-										void registry.openAnnotation(
-											[fileRef(escenario, selected.path, revision)],
-											`Anotación · ${selected.path}`,
-										)
-									}}
-									disabled={!registry.canWrite}
-								>
-									Anotar
-								</button>
-							) : null}
 						</div>
 						<p className={styles.ideBreadcrumb}>
 							API_ANDINAPAY / {selected?.path.split('/').join(' / ')}
@@ -1236,6 +1352,7 @@ function RepositorioView() {
 						<section
 							className={styles.ideCode}
 							aria-label={`Contenido de ${selected?.path ?? 'la revisión'}`}
+							{...annotationTarget}
 						>
 							{selected ? (
 								<>
@@ -1302,187 +1419,6 @@ function RepositorioView() {
 					</div>
 				</div>
 			</div>
-		</div>
-	)
-}
-
-function BancoView({
-	onEvidence,
-	frozen,
-}: {
-	readonly onEvidence: (reference: string) => void
-	readonly frozen: boolean
-}) {
-	const [index, setIndex] = useState(0)
-	const [keyId, setKeyId] = useState<AndinaPayKeyId>('legacy-demo')
-	const [result, setResult] = useState<{ ok: boolean; text: string } | null>(
-		null,
-	)
-	const envelope = ANDINAPAY_ENVELOPES[index]
-	const registry = useOptionalActivityRegistry()
-	const { escenario } = useEscenario()
-
-	const decrypt = async () => {
-		const correlationId = `decrypt-${envelope.recordId}-${keyId}-${Date.now()}`
-		if (registry && escenario) {
-			void registry.record(
-				'action.requested',
-				[testRunRef(escenario, envelopeLabel(envelope), keyId)],
-				{ actionId: 'decrypt-envelope' },
-				{ correlationId },
-			)
-		}
-		const decision = await decryptEnvelope(envelope, ANDINAPAY_KEYS[keyId])
-		setResult(
-			decision.ok
-				? { ok: true, text: decision.plaintext }
-				: { ok: false, text: decision.code },
-		)
-		if (registry && escenario) {
-			const ref = testRunRef(escenario, envelopeLabel(envelope), keyId)
-			void registry.record(
-				'test.executed',
-				[ref],
-				{
-					testId: envelopeLabel(envelope),
-					source: 'student',
-					outcome: decision.ok ? 'pass' : 'fail',
-					fixtureId: keyId,
-					detail: decision.ok ? 'plaintext-shown' : decision.code,
-				},
-				{ correlationId, outcome: decision.ok ? 'success' : 'failure' },
-			)
-			void registry.record(
-				'action.result',
-				[ref],
-				{
-					actionId: 'decrypt-envelope',
-					outcome: decision.ok ? 'success' : 'failure',
-				},
-				{ correlationId, outcome: decision.ok ? 'success' : 'failure' },
-			)
-		}
-	}
-
-	return (
-		<div className={styles.panel}>
-			<p className={styles.panelLead}>
-				AES-256-GCM real sobre los siete envelopes públicos. Selecciona un
-				envelope y una clave candidata; la autenticación se verifica antes de
-				entregar cualquier texto.
-			</p>
-			<div className={styles.fieldGrid}>
-				<label className={styles.label} htmlFor="bench-envelope">
-					Envelope
-					<select
-						id="bench-envelope"
-						className={styles.select}
-						value={index}
-						onChange={(event) => {
-							setIndex(Number(event.target.value))
-							setResult(null)
-						}}
-					>
-						{ANDINAPAY_ENVELOPES.map((entry, position) => (
-							<option key={envelopeLabel(entry)} value={position}>
-								{envelopeLabel(entry)}
-							</option>
-						))}
-					</select>
-				</label>
-				<label className={styles.label} htmlFor="bench-key">
-					Clave candidata
-					<select
-						id="bench-key"
-						className={styles.select}
-						value={keyId}
-						onChange={(event) => {
-							setKeyId(event.target.value as AndinaPayKeyId)
-							setResult(null)
-						}}
-					>
-						{Object.keys(ANDINAPAY_KEYS).map((key) => (
-							<option key={key} value={key}>
-								{key}
-							</option>
-						))}
-					</select>
-				</label>
-			</div>
-			<div className={styles.statusGrid} style={{ marginTop: '1rem' }}>
-				<div className={styles.statusCard}>
-					<strong>IV</strong>
-					<code>{envelope.ivHex}</code>
-				</div>
-				<div className={styles.statusCard}>
-					<strong>AAD</strong>
-					<code>{envelope.aadUtf8}</code>
-				</div>
-				<div className={styles.statusCard}>
-					<strong>Tag</strong>
-					<code>{envelope.tagHex}</code>
-				</div>
-			</div>
-			<pre className={styles.codeBlock}>{envelope.ciphertextHex}</pre>
-			<div className={styles.actions}>
-				<button
-					type="button"
-					className={styles.button}
-					onClick={() => void decrypt()}
-				>
-					Descifrar
-				</button>
-				<button
-					type="button"
-					className={styles.button}
-					onClick={() => onEvidence(envelopeLabel(envelope))}
-					disabled={frozen}
-				>
-					Añadir referencia
-				</button>
-			</div>
-			{result ? (
-				<div className={styles.statusCard}>
-					<strong>{result.ok ? 'Plaintext' : 'Resultado'}</strong>
-					<pre className={styles.codeBlock} style={{ marginTop: '0.5rem' }}>
-						{result.text}
-					</pre>
-					{registry && escenario ? (
-						<button
-							type="button"
-							className={styles.button}
-							onClick={() => {
-								void registry.openAnnotation(
-									[testRunRef(escenario, envelopeLabel(envelope), keyId)],
-									`Anotación · prueba ${envelope.recordId}`,
-								)
-							}}
-							disabled={!registry.canWrite}
-						>
-							Anotar sobre el resultado
-						</button>
-					) : null}
-				</div>
-			) : null}
-			<p className={styles.small}>
-				Conserva las referencias relevantes y contrasta tus hipótesis con
-				resultados positivos y negativos. Un resultado aislado no demuestra el
-				alcance completo del incidente.
-			</p>
-		</div>
-	)
-}
-
-/** The desktop closes through the same confirmed workflow as Partida. */
-export function AndinaPayCierreWindow() {
-	return (
-		<div className={styles.panel}>
-			<h3>Entregables del caso</h3>
-			<p>
-				En Partida puedes sellar el diagnóstico, conservar la entrega técnica,
-				redactar el informe y obtener el recibo del servidor.
-			</p>
-			<Link to="/partida">Abrir Partida y entregables</Link>
 		</div>
 	)
 }

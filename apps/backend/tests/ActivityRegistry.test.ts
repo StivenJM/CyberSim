@@ -98,6 +98,33 @@ async function prepared() {
 }
 
 describe('ActivityRegistryService', () => {
+	it('mirrors an explicitly empty diagnosis only when the linked ledger confirms it', async () => {
+		const { service, repo, attemptId } = await prepared()
+		const input = {
+			operationId: 'empty-diagnosis',
+			kind: 'initial' as const,
+			text: '',
+			citedRefs: [],
+			context: { omitNotes: true },
+			session: { sessionId: 'session-1', generation: 1 },
+		}
+		await expect(
+			service.saveDiagnosis(1, attemptId, input),
+		).rejects.toMatchObject({ code: 'DIAGNOSIS_REQUIRED' })
+		repo.addLedger({
+			id: 'ledger-1',
+			actorPseudonym: attemptPseudonym(1),
+			caseId: 'cwe-321-andinapay',
+			status: 'in-progress',
+			hasSealedDiagnosis: true,
+			delivered: false,
+			record: { diagnosis: { claim: '', withoutNotes: true } },
+		})
+		const saved = await service.saveDiagnosis(1, attemptId, input)
+		expect(saved.text).toBe('')
+		expect(saved.context).toEqual({ omitNotes: true })
+		expect((await service.listDiagnosis(1, attemptId))[0].id).toBe(saved.id)
+	})
 	it('creates idempotently and never trusts a client owner', async () => {
 		const { service } = setup()
 		const first = await service.createOrResume(1, createInput(), 1)
@@ -466,6 +493,58 @@ describe('ActivityRegistryService', () => {
 				session: { sessionId: 'session-1', generation: 1 },
 			}),
 		).rejects.toMatchObject({ code: 'NOTE_ARCHIVED' })
+	})
+
+	it('persists the note label and creates a revision when only the label changes', async () => {
+		const { service, attemptId } = await prepared()
+		const refs = [
+			{
+				resourceId: 'scene:device:1',
+				resourceKind: 'device' as const,
+				scenarioRevisionId,
+				label: 'PC Analista',
+			},
+		]
+		const first = await service.saveNote(1, attemptId, {
+			operationId: 'op-type-1',
+			scopeKey: 'resource:scene:device:1',
+			text: 'Propondré retirar la clave del historial.',
+			noteType: 'action',
+			resourceRefs: refs,
+			session: { sessionId: 'session-1', generation: 1 },
+		})
+		expect(first.note.revisions[0].noteType).toBe('action')
+		const legacy = await service.saveNote(1, attemptId, {
+			operationId: 'op-type-2',
+			scopeKey: 'resource:other',
+			text: 'Observación sin etiqueta explícita.',
+			resourceRefs: refs,
+			session: { sessionId: 'session-1', generation: 1 },
+		})
+		expect(legacy.note.revisions[0].noteType).toBe('observation')
+		const relabeled = await service.saveNote(1, attemptId, {
+			operationId: 'op-type-3',
+			noteId: first.note.id,
+			scopeKey: first.note.scopeKey,
+			text: first.note.revisions[0].text,
+			noteType: 'observation',
+			resourceRefs: refs,
+			expectedRevision: 1,
+			session: { sessionId: 'session-1', generation: 1 },
+		})
+		expect(relabeled.revisionCreated).toBe(true)
+		expect(relabeled.note.currentRevision).toBe(2)
+		expect(relabeled.note.revisions.map((entry) => entry.noteType)).toEqual([
+			'action',
+			'observation',
+		])
+		const draft = await service.putDraft(1, attemptId, 'general', {
+			text: 'Borrador con etiqueta.',
+			noteType: 'action',
+			resourceRefs: refs,
+		})
+		expect(draft.noteType).toBe('action')
+		expect((await service.listDrafts(1, attemptId))[0]?.noteType).toBe('action')
 	})
 
 	it('blocks delivery until the linked ledger is delivered, then freezes a snapshot', async () => {

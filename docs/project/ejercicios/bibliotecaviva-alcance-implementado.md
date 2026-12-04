@@ -17,9 +17,9 @@ implementada y la distingue de la especificación completa de
 
 1. **Conocer el caso.** Partida presenta la introducción y los recursos. El
    aviso «Nuevo mensaje de la biblioteca» se publica como evento del escenario y
-   lo muestra `TarjetaLogNuevo`, el mismo sistema de notificaciones de AndinaPay;
-   incluye «Abrir Correo», no marca lectura y permanece hasta abrir Correo o
-   cerrarlo.
+   lo muestra `TarjetaLogNuevo`, el mismo sistema de notificaciones de AndinaPay.
+   La tarjeta es solo texto, no marca lectura y no añade botones; el acceso a
+   Correo queda en Partida y en el escritorio.
 2. **Diagnóstico inicial.** Se prepara desde notas de Observaciones o se declara
    «No lo sé». Al recibir confirmación del servidor se habilita la edición.
 3. **Intervención.** Visual Studio Code muestra `README.md`, `src/historial.py`,

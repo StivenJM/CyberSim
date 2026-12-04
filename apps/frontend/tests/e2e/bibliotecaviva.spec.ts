@@ -53,7 +53,8 @@ test('sigue el aviso hasta el portal y reproduce la exposición del reporte', {
 		name: 'Nuevo mensaje de la biblioteca',
 	})
 	await expect(notice).toBeVisible({ timeout: 30_000 })
-	await notice.getByRole('button', { name: 'Abrir Correo' }).click()
+	await expect(notice.getByRole('button')).toHaveCount(0)
+	await page.getByRole('button', { name: 'Abrir Correo' }).click()
 
 	await expect(
 		page.getByText('Bandeja de entrada', { exact: true }),

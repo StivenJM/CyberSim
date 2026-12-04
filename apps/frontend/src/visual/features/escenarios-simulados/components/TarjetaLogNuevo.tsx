@@ -1,19 +1,12 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router'
 
 import { LogCategory } from '../../../../shared/types/LogCategory'
 import { useEscenario } from '../../../common/contexts'
 import {
-	BV_NOTICE_ACTION,
 	BV_NOTICE_BODY,
 	BV_NOTICE_TITLE,
 } from '../../bibliotecaviva/data/mailbox'
 import { useBibliotecaVivaCase } from '../../bibliotecaviva/hooks/useBibliotecaVivaCase'
-import { markBibliotecaVivaBriefingAcknowledged } from '../../bibliotecaviva/state/briefing'
-import {
-	requestBvLaunch,
-	requestBvWindow,
-} from '../../bibliotecaviva/windowRequests'
 import { useECSSceneContext } from '../context/ECSSceneContext'
 import styles from '../styles/TarjetaLogNuevo.module.css'
 import {
@@ -32,8 +25,6 @@ export default function TarjetaLogNuevo() {
 	} = useECSSceneContext()
 	const { escenario } = useEscenario()
 	const { state: bvState, store: bvStore } = useBibliotecaVivaCase()
-	const navigate = useNavigate()
-	const location = useLocation()
 	const isBvNotice =
 		escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva' &&
 		(mensajeLog === BV_NOTICE_BODY || mensajeLog === BV_NOTICE_TITLE)
@@ -46,12 +37,15 @@ export default function TarjetaLogNuevo() {
 	}, [bvState.noticeRead, bvState.noticeShown, bvStore, isBvNotice])
 
 	useEffect(() => {
-		if (!mostrarNuevoLog || isBvNotice) return
+		if (!mostrarNuevoLog) return
 
-		const timer = setTimeout(() => {
-			setMostrarNuevoLog(false)
-			setMensajeLog('')
-		}, 4_000)
+		const timer = setTimeout(
+			() => {
+				setMostrarNuevoLog(false)
+				setMensajeLog('')
+			},
+			isBvNotice ? 20_000 : 4_000,
+		)
 
 		return () => clearTimeout(timer)
 	}, [isBvNotice, mostrarNuevoLog, setMostrarNuevoLog, setMensajeLog])
@@ -74,21 +68,6 @@ export default function TarjetaLogNuevo() {
 	const color = obtenerColorCategoria(category)
 	const icon = obtenerIconoCategoria(category)
 
-	const dismiss = () => {
-		setBvVisible(false)
-		setMostrarNuevoLog(false)
-		setMensajeLog('')
-	}
-
-	const openMail = () => {
-		markBibliotecaVivaBriefingAcknowledged()
-		bvStore.updateWork({ briefingAcknowledged: true })
-		requestBvWindow({ window: 'bibliotecavivaCorreo' })
-		requestBvLaunch()
-		dismiss()
-		if (location.pathname !== '/') navigate('/')
-	}
-
 	return (
 		<article
 			className={styles.logItem}
@@ -103,22 +82,6 @@ export default function TarjetaLogNuevo() {
 				<>
 					<strong className={styles.noticeTitle}>{BV_NOTICE_TITLE}</strong>
 					<p>{BV_NOTICE_BODY}</p>
-					<div className={styles.noticeActions}>
-						<button
-							type="button"
-							className={styles.noticeAction}
-							onClick={openMail}
-						>
-							{BV_NOTICE_ACTION}
-						</button>
-						<button
-							type="button"
-							className={styles.noticeDismiss}
-							onClick={dismiss}
-						>
-							Cerrar
-						</button>
-					</div>
 				</>
 			) : (
 				<p>{mensajeLog}</p>

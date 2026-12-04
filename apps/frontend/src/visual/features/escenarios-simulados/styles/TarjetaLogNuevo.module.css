@@ -48,42 +48,6 @@
 	color: var(--text-primary, #f3f6fb);
 }
 
-.noticeActions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	margin-top: 10px;
-}
-
-.noticeAction,
-.noticeDismiss {
-	padding: 7px 11px;
-	border-radius: 6px;
-	font: inherit;
-	font-size: 13px;
-	cursor: pointer;
-}
-
-.noticeAction {
-	border: 1px solid rgba(122, 167, 217, 0.8);
-	background: #2c4f78;
-	color: #f3f6fb;
-}
-
-.noticeDismiss {
-	border: 1px solid transparent;
-	background: transparent;
-	color: #b9c6d8;
-}
-
-.noticeDismiss:hover,
-.noticeDismiss:focus-visible {
-	border-color: rgba(160, 190, 235, 0.5);
-	color: #f3f6fb;
-	outline: 2px solid rgba(160, 205, 255, 0.5);
-	outline-offset: 2px;
-}
-
 .noticeAction:hover,
 .noticeAction:focus-visible {
 	background: #376494;

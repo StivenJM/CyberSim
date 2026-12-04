@@ -259,6 +259,14 @@ export const ACTIVITY_EVENT_CATALOG = {
 		required: ['changeId'],
 		allowed: ['changeId', 'revision', 'detail'],
 	},
+	'revision.saved': {
+		required: ['revisionId'],
+		allowed: ['revisionId', 'detail'],
+	},
+	'revision.applied': {
+		required: ['revisionId'],
+		allowed: ['revisionId', 'detail'],
+	},
 	'test.executed': {
 		required: ['testId', 'source', 'outcome'],
 		allowed: [

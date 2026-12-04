@@ -1,4 +1,4 @@
-﻿import {
+import {
 	ANDINAPAY_ARTIFACTS,
 	ANDINAPAY_CARD_EXPORT_PATH,
 	ANDINAPAY_CHECKOUT_FILES,
@@ -27,14 +27,10 @@ import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { useAnnotationTarget } from '../../activity-registry/annotationTarget'
 import { fileRef, repositoryRef } from '../../activity-registry/core/resources'
+import { CaseVsCodeShell } from '../../case-workbench/components/CaseVsCodeShell'
 import { useAndinaPayCase } from '../hooks/useAndinaPayCase'
 import { markAndinaPayNoticeRead } from '../state/caseProgress'
 import styles from '../styles/AndinaPay.module.css'
-import {
-	VsCodeChevron,
-	VsCodeFileIcon,
-	VsCodeFolderIcon,
-} from './VsCodeFileIcon'
 
 export {
 	andinaPayNoticeKey,
@@ -436,86 +432,6 @@ function buildTree(paths: readonly string[]): readonly VsTreeNode[] {
 	return foldTree(root)
 }
 
-interface VsCodeTreeProps {
-	readonly nodes: readonly VsTreeNode[]
-	readonly depth: number
-	readonly selected: string
-	readonly collapsed: ReadonlySet<string>
-	readonly onSelect: (path: string) => void
-	readonly onToggle: (path: string) => void
-}
-
-function VsCodeTree({
-	nodes,
-	depth,
-	selected,
-	collapsed,
-	onSelect,
-	onToggle,
-}: VsCodeTreeProps) {
-	return (
-		<>
-			{nodes.map((node) => {
-				const isFolder = node.kind === 'folder'
-				const isOpen = isFolder && !collapsed.has(node.path)
-				const isSelected = node.path === selected
-				const guides = Array.from({ length: depth }, (_, index) => (
-					<span
-						// biome-ignore lint/suspicious/noArrayIndexKey: las guías de sangría son posicionales.
-						key={`guide-${index}`}
-						className={styles.vscodeIndentGuide}
-						style={{ left: `${12 + index * 8}px` }}
-						aria-hidden="true"
-					/>
-				))
-				return (
-					<div key={node.path} className={styles.vscodeNode}>
-						<button
-							type="button"
-							className={
-								isSelected
-									? `${styles.vscodeRow} ${styles.vscodeRowActive}`
-									: styles.vscodeRow
-							}
-							style={{ paddingLeft: `${4 + depth * 8}px` }}
-							onClick={() =>
-								isFolder ? onToggle(node.path) : onSelect(node.path)
-							}
-							aria-expanded={isFolder ? isOpen : undefined}
-							aria-current={isSelected ? 'true' : undefined}
-							data-vscode-row=""
-							data-depth={depth}
-							data-kind={node.kind}
-							data-path={node.path}
-						>
-							{guides}
-							<span className={styles.vscodeTwistie}>
-								{isFolder ? <VsCodeChevron open={isOpen} /> : null}
-							</span>
-							{isFolder ? (
-								<VsCodeFolderIcon />
-							) : (
-								<VsCodeFileIcon name={node.name} />
-							)}
-							<span className={styles.vscodeLabel}>{node.name}</span>
-						</button>
-						{isOpen ? (
-							<VsCodeTree
-								nodes={node.children}
-								depth={depth + 1}
-								selected={selected}
-								collapsed={collapsed}
-								onSelect={onSelect}
-								onToggle={onToggle}
-							/>
-						) : null}
-					</div>
-				)
-			})}
-		</>
-	)
-}
-
 /** Líneas de un material: artefacto A0, archivo del repo actual o revisión. */
 export function materialLines(reference: string): readonly string[] {
 	const artifact = andinaPayArtifactByPath(reference)
@@ -546,7 +462,6 @@ function ExpedienteView({
 	const [selected, setSelected] = useState(
 		requestedMaterial?.reference ?? 'app/main.py',
 	)
-	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
 	const lines = materialLines(selected)
 	const stepDoneRef = useRef(onStepDone)
 	stepDoneRef.current = onStepDone
@@ -563,25 +478,14 @@ function ExpedienteView({
 		stepDoneRef.current?.()
 	}, [selected])
 
-	const toggleFolder = (folder: string) => {
-		setCollapsed((prev) => {
-			const next = new Set(prev)
-			if (next.has(folder)) {
-				next.delete(folder)
-			} else {
-				next.add(folder)
-			}
-			return next
-		})
-	}
-
-	const tree = useMemo(() => {
+	const paths = useMemo(() => {
 		const current = revisionById('AP-H3')
-		const paths = [
-			...(current?.files.map((file) => file.path) ?? []),
-			...ANDINAPAY_CHECKOUT_FILES.map((file) => file.path),
+		return [
+			...new Set([
+				...(current?.files.map((file) => file.path) ?? []),
+				...ANDINAPAY_CHECKOUT_FILES.map((file) => file.path),
+			]),
 		]
-		return buildTree([...new Set(paths)])
 	}, [])
 
 	const isRevision =
@@ -614,6 +518,7 @@ function ExpedienteView({
 			revision: isRevision ? selected : 'AP-H3',
 		})
 	}, [isRevision, materialRef, registry, selected])
+
 	const language = isRevision
 		? 'Python'
 		: selected.endsWith('.py')
@@ -629,319 +534,46 @@ function ExpedienteView({
 							: 'Plain Text'
 
 	return (
-		<div className={styles.toolShell}>
-			<div className={styles.vscode} data-testid="andinapay-vscode">
-				<aside
-					className={styles.vscodeActivityBar}
-					aria-label="Barra de actividad"
-				>
-					<button
-						type="button"
-						className={styles.vscodeActivityActive}
-						title="Explorador"
-						aria-label="Explorador"
-					>
-						<svg
-							width="24"
-							height="24"
-							viewBox="0 0 24 24"
-							fill="none"
-							aria-hidden="true"
-						>
-							<path
-								d="M8 3h5.5L17 6.5V19a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"
-								fill="currentColor"
-							/>
-							<path
-								d="M4 7h3.5v14H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"
-								fill="currentColor"
-								opacity="0.5"
-							/>
-						</svg>
-					</button>
-					<button
-						type="button"
-						className={styles.vscodeActivity}
-						title="Buscar"
-						aria-label="Buscar"
-					>
-						<svg
-							width="22"
-							height="22"
-							viewBox="0 0 24 24"
-							fill="none"
-							aria-hidden="true"
-						>
-							<circle
-								cx="10.5"
-								cy="10.5"
-								r="5.5"
-								stroke="currentColor"
-								strokeWidth="1.3"
-							/>
-							<path
-								d="m15 15 4.5 4.5"
-								stroke="currentColor"
-								strokeWidth="1.3"
-								strokeLinecap="round"
-							/>
-						</svg>
-					</button>
-					<button
-						type="button"
-						className={styles.vscodeActivity}
-						title="Control de código fuente"
-						aria-label="Control de código fuente"
-					>
-						<svg
-							width="22"
-							height="22"
-							viewBox="0 0 24 24"
-							fill="none"
-							aria-hidden="true"
-						>
-							<circle
-								cx="6.5"
-								cy="5.5"
-								r="2"
-								stroke="currentColor"
-								strokeWidth="1.3"
-							/>
-							<circle
-								cx="6.5"
-								cy="18.5"
-								r="2"
-								stroke="currentColor"
-								strokeWidth="1.3"
-							/>
-							<circle
-								cx="17"
-								cy="9"
-								r="2"
-								stroke="currentColor"
-								strokeWidth="1.3"
-							/>
-							<path
-								d="M6.5 7.5v9M17 11c-4 0-6.5-1.4-7.5-3M17 7c-4 0-6.5 1.4-7.5 3"
-								stroke="currentColor"
-								strokeWidth="1.3"
-								strokeLinecap="round"
-							/>
-						</svg>
-					</button>
-					<button
-						type="button"
-						className={styles.vscodeActivity}
-						title="Ejecutar y depurar"
-						aria-label="Ejecutar y depurar"
-					>
-						<svg
-							width="22"
-							height="22"
-							viewBox="0 0 24 24"
-							fill="none"
-							aria-hidden="true"
-						>
-							<path
-								d="M8 5v14l11-7L8 5Z"
-								stroke="currentColor"
-								strokeWidth="1.3"
-								strokeLinejoin="round"
-							/>
-						</svg>
-					</button>
-					<button
-						type="button"
-						className={styles.vscodeActivity}
-						title="Extensiones"
-						aria-label="Extensiones"
-					>
-						<svg
-							width="22"
-							height="22"
-							viewBox="0 0 24 24"
-							fill="none"
-							aria-hidden="true"
-						>
-							<rect
-								x="4"
-								y="4"
-								width="6.5"
-								height="6.5"
-								stroke="currentColor"
-								strokeWidth="1.3"
-							/>
-							<rect
-								x="13.5"
-								y="4"
-								width="6.5"
-								height="6.5"
-								stroke="currentColor"
-								strokeWidth="1.3"
-							/>
-							<rect
-								x="4"
-								y="13.5"
-								width="6.5"
-								height="6.5"
-								stroke="currentColor"
-								strokeWidth="1.3"
-							/>
-							<rect
-								x="13.5"
-								y="13.5"
-								width="6.5"
-								height="6.5"
-								stroke="currentColor"
-								strokeWidth="1.3"
-							/>
-						</svg>
-					</button>
-				</aside>
-
-				<aside className={styles.vscodeSidebar}>
-					<div className={styles.vscodeSidebarHead}>
-						<span className={styles.vscodeSidebarTitle}>Explorador</span>
-						<span className={styles.vscodeSidebarActions} aria-hidden="true">
-							<svg
-								width="14"
-								height="14"
-								viewBox="0 0 16 16"
-								fill="none"
-								aria-hidden="true"
-							>
-								<path
-									d="M8 3v10M3 8h10"
-									stroke="currentColor"
-									strokeWidth="1.3"
-									strokeLinecap="round"
-								/>
-							</svg>
-							<svg
-								width="14"
-								height="14"
-								viewBox="0 0 16 16"
-								fill="none"
-								aria-hidden="true"
-							>
-								<path
-									d="M2 4.5h4l1 1.5h7v7.5H2V4.5Z"
-									stroke="currentColor"
-									strokeWidth="1.1"
-									strokeLinejoin="round"
-								/>
-							</svg>
-							<svg
-								width="14"
-								height="14"
-								viewBox="0 0 16 16"
-								fill="none"
-								aria-hidden="true"
-							>
-								<path
-									d="M13 8a5 5 0 1 1-1.5-3.5"
-									stroke="currentColor"
-									strokeWidth="1.2"
-									strokeLinecap="round"
-								/>
-								<path
-									d="M13 2v3h-3"
-									stroke="currentColor"
-									strokeWidth="1.2"
-									strokeLinecap="round"
-									strokeLinejoin="round"
-								/>
-							</svg>
-						</span>
-					</div>
-
-					<div className={styles.vscodeTreeScroll}>
+		<CaseVsCodeShell
+			rootName="API_ANDINAPAY"
+			files={paths}
+			selected={selected}
+			onSelect={setSelected}
+			lineCount={lines.length}
+			language={language}
+			dataTestId="andinapay-vscode"
+			editorAnnotationTarget={annotationTarget}
+			sidebarExtra={
+				<details className={styles.incidentMaterials}>
+					<summary>Materiales del incidente</summary>
+					{ANDINAPAY_ARTIFACTS.map((artifact) => (
 						<button
+							key={artifact.path}
 							type="button"
-							className={styles.vscodeRoot}
-							onClick={() => toggleFolder('__root__')}
-							aria-expanded={!collapsed.has('__root__')}
+							className={styles.vscodeRow}
+							onClick={() => setSelected(artifact.path)}
+							aria-current={selected === artifact.path ? 'true' : undefined}
 						>
-							<span className={styles.vscodeTwistie}>
-								<VsCodeChevron open={!collapsed.has('__root__')} />
-							</span>
-							<VsCodeFolderIcon />
-							<span className={styles.vscodeRootName}>API_ANDINAPAY</span>
+							<span className={styles.vscodeLabel}>{artifact.path}</span>
 						</button>
-
-						{!collapsed.has('__root__') ? (
-							<div className={styles.vscodeTree}>
-								<VsCodeTree
-									nodes={tree}
-									depth={0}
-									selected={selected}
-									collapsed={collapsed}
-									onSelect={setSelected}
-									onToggle={toggleFolder}
-								/>
-							</div>
-						) : null}
-					</div>
-
-					<details className={styles.incidentMaterials}>
-						<summary>Materiales del incidente</summary>
-						{ANDINAPAY_ARTIFACTS.map((artifact) => (
-							<button
-								key={artifact.path}
-								type="button"
-								className={styles.vscodeRow}
-								onClick={() => setSelected(artifact.path)}
-								aria-current={selected === artifact.path ? 'true' : undefined}
-							>
-								<VsCodeFileIcon
-									name={artifact.path.split('/').pop() ?? artifact.path}
-								/>
-								<span className={styles.vscodeLabel}>{artifact.path}</span>
-							</button>
-						))}
-					</details>
-				</aside>
-
-				<div className={styles.vscodeEditor}>
-					<div className={styles.vscodeTabs}>
-						<span className={styles.vscodeTabActive}>
-							<VsCodeFileIcon name={selected.split('/').pop() ?? selected} />
-							<span className={styles.vscodeTabLabel}>
-								{selected.split('/').pop() ?? selected}
-							</span>
-						</span>
-					</div>
-					<p className={styles.vscodeBreadcrumb}>
-						API_ANDINAPAY <span aria-hidden="true">›</span>{' '}
-						{selected.split('/').join(' › ')}
-					</p>
-					<section
-						className={styles.vscodeCode}
-						aria-label={`Contenido de ${selected}`}
-						{...annotationTarget}
-					>
-						{lines.map((line, index) => (
-							<div
-								// biome-ignore lint/suspicious/noArrayIndexKey: las líneas son posicionales y estáticas por material.
-								key={`${selected}-${index}`}
-								className={styles.codeLine}
-							>
-								<span className={styles.lineNumber}>{index + 1}</span>
-								<span>{line || '\u00a0'}</span>
-							</div>
-						))}
-					</section>
-					<div className={styles.vscodeStatusbar}>
-						<span>UTF-8</span>
-						<span>{language}</span>
-						<span>Ln {lines.length}</span>
-						<span className={styles.vscodeStatusSpacer} />
-					</div>
+					))}
+				</details>
+			}
+		>
+			{lines.map((line, index) => (
+				<div
+					// biome-ignore lint/suspicious/noArrayIndexKey: las líneas son posicionales y estáticas por material.
+					key={`${selected}-${index}`}
+					className={styles.codeLine}
+				>
+					<span className={styles.lineNumber}>{index + 1}</span>
+					<span>{line || '\u00a0'}</span>
 				</div>
-			</div>
-		</div>
+			))}
+		</CaseVsCodeShell>
 	)
 }
+
 function repositoryTreeRows(
 	nodes: readonly VsTreeNode[],
 	depth: number,

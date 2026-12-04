@@ -103,6 +103,17 @@ Ejemplos de AndinaPay:
 - revisión: `andinapay:repository:AP-H1`;
 - prueba: `andinapay:test:<record>/<key>/v1:<key>`.
 
+BibliotecaViva usa un prefijo propio para no registrar sus elementos como recursos
+de AndinaPay:
+
+- correo: `bibliotecaviva:mail:<mailId>`;
+- archivo: `bibliotecaviva:file:src/historial.py` con
+  `artifactVersion = R1`, padre `bibliotecaviva:project:BIBLIOTECAVIVA`;
+- bloque de consulta: `bibliotecaviva:file:src/historial.py:block:buscar_prestamos`;
+- revisión: `bibliotecaviva:revision:R1`;
+- búsqueda: `bibliotecaviva:search:BV-018`;
+- aplicación: `bibliotecaviva:tool:portal`.
+
 Elementos de escritorio y redes usan las mismas referencias desde cualquier
 vista, de modo que una nota abierta en la escena 3D continúa en Redes o en el
 escritorio:
@@ -218,7 +229,7 @@ El editor permite varias notas por recurso y la nota general; cada nota queda
 asociada al recurso desde el que se abrió. No exige clasificar
 observación/hipótesis/conclusión. El texto libre es suficiente para guardar.
 
-## Entregables desde notas (AndinaPay)
+## Entregables desde notas (AndinaPay y BibliotecaViva)
 
 - «Partida» prepara el diagnóstico, la justificación de intervención, la
   interpretación y el informe eligiendo la revisión actual de una nota principal
@@ -240,18 +251,20 @@ observación/hipótesis/conclusión. El texto libre es suficiente para guardar.
 
 - El estudiante guarda notas sobre los elementos seleccionados; la asociación
   entre nota y elemento se conserva automáticamente en cada revisión. No existe
-  un paso adicional para «adjuntar», «citar» o «conservar referencias» en AndinaPay.
-  La familiarización requiere consultar el aviso, sin una lista separada de
-  fuentes ni un número mínimo de notas. El diagnóstico mantiene su selección
-  explícita de notas o la elección de no adjuntar ninguna.
+  un paso adicional para «adjuntar», «citar» o «conservar referencias» en los
+  casos que usan este flujo. La familiarización requiere consultar el aviso, sin
+  una lista separada de fuentes ni un número mínimo de notas. El diagnóstico
+  mantiene su selección explícita de notas o la elección de no adjuntar ninguna.
 - Los campos históricos `evidence`, `diagnosisEvidence` y los archivos ya
   conservados siguen siendo legibles/exportables para no perder intentos previos;
   no son requisitos del nuevo flujo. Las nuevas notas y entregas conservan sus
   elementos asociados en `resourceRefs`, sin pedir al estudiante que los gestione.
-- En AndinaPay, el diagnóstico se prepara con una lista única de casillas de
-  Observaciones, sin distinción entre nota principal y apoyos. Se selecciona al
-  menos una nota, salvo que el estudiante marque explícitamente «No usar ninguna
-  nota en este diagnóstico». Esta opción vacía y deshabilita la selección.
+- En AndinaPay y BibliotecaViva, el diagnóstico se prepara con una lista única de
+  casillas de Observaciones, sin distinción entre nota principal y apoyos. Se
+  selecciona al menos una nota, salvo que el estudiante marque explícitamente
+  «No usar ninguna nota en este diagnóstico». Esta opción vacía y deshabilita la
+  selección. BibliotecaViva ofrece además declarar «No lo sé», que se conserva
+  como diagnóstico presentado sin notas y sin certificar su corrección.
 - El comentario adicional es opcional en ambos modos y se conserva separado de
   las copias de notas (`notes`, `additionalText`, `omitNotes`). El texto compuesto
   completo respeta el límite del expediente, sin truncamiento. Las entregas

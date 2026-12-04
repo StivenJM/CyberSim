@@ -1,7 +1,7 @@
 import type {
-	AndinaPayDeliverableKind,
-	AndinaPayDeliverables,
-	AndinaPayNoteRevisionCopy,
+	CaseDeliverableKind,
+	CaseDeliverables,
+	CaseNoteRevisionCopy,
 } from '@cybersim/exercises'
 import type { ActivityNoteType } from '@cybersim/scenario-contract'
 import { computeActivityHash } from '@cybersim/scenario-contract'
@@ -10,7 +10,7 @@ import { prisma } from '../../auth/infrastructure/db/prisma.js'
 import { ServiceError } from '../../integrations/config.js'
 
 const ALLOWED_TYPES: Readonly<
-	Record<AndinaPayDeliverableKind, readonly ActivityNoteType[]>
+	Record<CaseDeliverableKind, readonly ActivityNoteType[]>
 > = {
 	diagnosis: ['observation'],
 	decision: ['action'],
@@ -30,8 +30,8 @@ type RevisionRow = {
 }
 
 function copiesOf(
-	selection: AndinaPayDeliverables[AndinaPayDeliverableKind],
-): readonly AndinaPayNoteRevisionCopy[] {
+	selection: CaseDeliverables[CaseDeliverableKind],
+): readonly CaseNoteRevisionCopy[] {
 	if (!selection) return []
 	return 'notes' in selection
 		? selection.notes
@@ -46,9 +46,9 @@ function copiesOf(
  */
 export async function validateDeliverableNoteSelections(
 	ledgerAttemptId: string,
-	deliverables: AndinaPayDeliverables,
+	deliverables: CaseDeliverables,
 ): Promise<void> {
-	const requested = new Map<string, AndinaPayNoteRevisionCopy>()
+	const requested = new Map<string, CaseNoteRevisionCopy>()
 	for (const kind of [
 		'diagnosis',
 		'decision',

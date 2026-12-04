@@ -30,6 +30,7 @@ import VistaDocente from './features/admin-docente-y-estudiante/pages/VistaDocen
 import VistaPerfil from './features/admin-docente-y-estudiante/pages/VistaPerfil.tsx'
 import { AgentMalvadoProvider } from './features/agent-malvado/presentation/context/AgentMalvadoContext.tsx'
 import { AndinaPayPersistence } from './features/andinapay/components/AndinaPayPersistence'
+import { BibliotecaVivaPersistence } from './features/bibliotecaviva/components/BibliotecaVivaPersistence'
 import { ChatProvider } from './features/chat/context/ChatContext.tsx'
 import EventLogsPanel from './features/escenarios-simulados/components/EventLogsPanel.tsx'
 import TarjetaLogNuevo from './features/escenarios-simulados/components/TarjetaLogNuevo.tsx'
@@ -62,6 +63,7 @@ function GameProvidersLayout() {
 			<EscenarioProvider>
 				<ActivityRegistryProvider>
 					<AndinaPayPersistence />
+					<BibliotecaVivaPersistence />
 					<ModalProvider>
 						<ChatProvider>
 							<FasesProvider>

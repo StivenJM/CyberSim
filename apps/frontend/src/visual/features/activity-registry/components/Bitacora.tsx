@@ -36,6 +36,8 @@ const EVENT_LABELS: Record<ActivityEventType, string> = {
 	'action.requested': 'Acción solicitada',
 	'action.result': 'Resultado de la acción',
 	'change.applied': 'Cambio aplicado',
+	'revision.saved': 'Revisión guardada',
+	'revision.applied': 'Revisión aplicada',
 	'test.executed': 'Prueba ejecutada',
 	'aid.shown': 'Ayuda mostrada',
 	'feedback.shown': 'Retroalimentación mostrada',

@@ -1,6 +1,13 @@
 # BibliotecaViva — investigar y corregir las consultas de préstamos
 
-**Especificación propuesta 2.0, no implementada ni validada con estudiantes.** Caso CWE-89 derivado de la [propuesta del compañero](fuentes/escenarios-companero.md), sección «INJECTION». Se aplica el núcleo del [marco de evaluación](../marco-evaluacion-ciberseguridad.md): D1–D4, A0–A3 y niveles ordinales 0–3/NE. El [registro de investigación de este caso](investigacion/89-bibliotecaviva.md) distingue respaldo científico, decisiones de autoría y comprobaciones realmente realizadas.
+**Especificación completa 2.0.** La versión integrada en la oficina 3D es un
+perfil simplificado y está descrita en
+[`bibliotecaviva-alcance-implementado.md`](./bibliotecaviva-alcance-implementado.md).
+Este documento conserva la ficha amplia: varios filtros, paginación, permisos,
+sondas y análisis del préstamo disputado. Esos controles **no** son requisitos
+de la versión implementada y no deben conectarse a su criterio de cierre.
+
+Caso CWE-89 derivado de la [propuesta del compañero](fuentes/escenarios-companero.md), sección «INJECTION». Se aplica el núcleo del [marco de evaluación](../marco-evaluacion-ciberseguridad.md): D1–D4, A0–A3 y niveles ordinales 0–3/NE. El [registro de investigación de este caso](investigacion/89-bibliotecaviva.md) distingue respaldo científico, decisiones de autoría y comprobaciones realmente realizadas.
 
 ## 1. Qué se conserva y qué se concreta
 

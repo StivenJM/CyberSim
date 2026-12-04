@@ -1,9 +1,9 @@
 import {
-	type AndinaPayDiagnosisSelection,
-	type AndinaPayNoteRevisionCopy,
-	type AndinaPayNoteSelection,
-	selectionNotes,
-	selectionText,
+	type CaseDiagnosisSelection,
+	type CaseNoteRevisionCopy,
+	type CaseNoteSelection,
+	caseSelectionNotes,
+	caseSelectionText,
 } from '@cybersim/exercises'
 import type { ActivityNote } from '../../activity-registry/ActivityRegistryProvider'
 import styles from '../styles/AndinaPayPartida.module.css'
@@ -18,14 +18,14 @@ export function DiagnosisNotesPanel({
 	initialText,
 }: {
 	readonly notes: readonly ActivityNote[]
-	readonly selection: AndinaPayNoteSelection | null
-	readonly onChange: (selection: AndinaPayNoteSelection | null) => void
+	readonly selection: CaseNoteSelection | null
+	readonly onChange: (selection: CaseNoteSelection | null) => void
 	readonly onCreateNote?: () => void
 	readonly disabled: boolean
 	readonly maxChars: number
 	readonly initialText: string
 }) {
-	const selected = selectionNotes(selection)
+	const selected = caseSelectionNotes(selection)
 	const additionalText = selection
 		? 'notes' in selection
 			? selection.additionalText
@@ -34,7 +34,7 @@ export function DiagnosisNotesPanel({
 	const omitNotes = Boolean(
 		selection && 'notes' in selection && selection.omitNotes,
 	)
-	const change = (patch: Partial<AndinaPayDiagnosisSelection>) =>
+	const change = (patch: Partial<CaseDiagnosisSelection>) =>
 		onChange({
 			notes: selected,
 			additionalText,
@@ -47,7 +47,7 @@ export function DiagnosisNotesPanel({
 			const latest = note.revisions.at(-1)
 			if (!latest || (latest.noteType ?? 'observation') !== 'observation')
 				return []
-			const copy: AndinaPayNoteRevisionCopy = selected.find(
+			const copy: CaseNoteRevisionCopy = selected.find(
 				(entry) => entry.noteId === note.id,
 			) ?? {
 				noteId: note.id,
@@ -64,7 +64,7 @@ export function DiagnosisNotesPanel({
 			available.push({ title: 'Nota seleccionada anteriormente', copy })
 		}
 	}
-	const text = selectionText(selection)
+	const text = caseSelectionText(selection)
 	const overflow = text.length > maxChars
 	return (
 		<section

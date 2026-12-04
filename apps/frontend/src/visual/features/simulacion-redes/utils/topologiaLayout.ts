@@ -136,25 +136,31 @@ function calcularPosicionesZona(
 		})
 	})
 
-	// Nodo de Internet (debajo de la zona)
-	nodes.push({
-		id: `internet-${zona.id}`,
-		type: 'device',
-		position: {
-			x: xOffset + groupWidth / 2 - 20,
-			y: config.bottomY + 150,
-		},
-		data: {
-			label: 'Internet',
-			tipo: 'Internet',
-			conectado: true,
-			...(internetEntidadId !== undefined
-				? { entidadId: internetEntidadId }
-				: {}),
-		},
-		draggable: false,
-		selectable: false,
-	})
+	// Nodo de Internet solo cuando la zona declara esa red y algún equipo
+	// pertenece a ella. Una red local aislada no dibuja una conexión externa.
+	const tieneInternet = zona.nodos.some((nodo) =>
+		nodo.redes.some((red) => red.nombre === 'Internet'),
+	)
+	if (tieneInternet) {
+		nodes.push({
+			id: `internet-${zona.id}`,
+			type: 'device',
+			position: {
+				x: xOffset + groupWidth / 2 - 20,
+				y: config.bottomY + 150,
+			},
+			data: {
+				label: 'Internet',
+				tipo: 'Internet',
+				conectado: true,
+				...(internetEntidadId !== undefined
+					? { entidadId: internetEntidadId }
+					: {}),
+			},
+			draggable: false,
+			selectable: false,
+		})
+	}
 
 	return { nodes, groupWidth }
 }

@@ -37,4 +37,47 @@ describe('investigated exercise catalog', () => {
 		expect(new Set(ids).size).toBe(ids.length)
 		expect(new Set(slugs).size).toBe(slugs.length)
 	})
+
+	it('places BibliotecaViva after AndinaPay without revealing the fix', () => {
+		const published = scenarioCatalog.list()
+		const andinaIndex = published.findIndex((entry) => entry.id === 101)
+		const bibliotecaIndex = published.findIndex((entry) => entry.id === 102)
+		expect(andinaIndex).toBeGreaterThanOrEqual(0)
+		expect(bibliotecaIndex).toBe(andinaIndex + 1)
+		const biblioteca = scenarioCatalog.getById(102)
+		expect(biblioteca?.titulo).toBe('BibliotecaViva: un historial inesperado')
+		expect(biblioteca?.descripcion).toBe(
+			'La biblioteca recibió un reporte sobre resultados inesperados en el historial de préstamos. Investiga lo ocurrido, realiza una intervención y comprueba sus efectos.',
+		)
+		const card =
+			`${biblioteca?.titulo} ${biblioteca?.descripcion}`.toLowerCase()
+		expect(card).not.toContain('sql injection')
+		expect(card).not.toContain('consulta vulnerable')
+		expect(card).not.toContain('concatenación insegura')
+		expect(card).not.toContain('parametrizar')
+	})
+
+	it('builds the BibliotecaViva office with four devices on its own network', () => {
+		const biblioteca = scenarioCatalog.getById(102)
+		const zone = biblioteca?.zonas[0]
+		expect(zone?.redes.map((network) => network.nombre)).toEqual([
+			'BibliotecaViva',
+		])
+		const devices = zone?.oficinas.flatMap((office) =>
+			office.espacios.flatMap((space) => space.dispositivos),
+		)
+		expect(devices?.map((device) => device.nombre)).toEqual([
+			'PC de BibliotecaViva',
+			'Servidor de BibliotecaViva',
+			'Servidor de datos',
+			'Router de la oficina',
+		])
+		expect(
+			devices?.every((device) => device.redes.includes('BibliotecaViva')),
+		).toBe(true)
+		expect(
+			devices?.find((device) => device.nombre === 'Router de la oficina')
+				?.conectadoAInternet,
+		).toBeFalsy()
+	})
 })

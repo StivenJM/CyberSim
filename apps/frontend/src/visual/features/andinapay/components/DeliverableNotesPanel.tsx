@@ -1,9 +1,9 @@
 import {
-	type AndinaPayDeliverableKind,
-	type AndinaPayDeliverableSelection,
-	type AndinaPayNoteRevisionCopy,
-	type AndinaPayNoteSelection,
-	selectionText,
+	type CaseDeliverableKind,
+	type CaseDeliverableSelection,
+	type CaseNoteRevisionCopy,
+	type CaseNoteSelection,
+	caseSelectionText,
 } from '@cybersim/exercises'
 import type { ActivityNoteType } from '@cybersim/scenario-contract'
 import type { ActivityNote } from '../../activity-registry/ActivityRegistryProvider'
@@ -15,7 +15,7 @@ const TYPE_LABEL: Record<ActivityNoteType, string> = {
 	action: 'Acciones',
 }
 
-function revisionCopy(note: ActivityNote): AndinaPayNoteRevisionCopy | null {
+function revisionCopy(note: ActivityNote): CaseNoteRevisionCopy | null {
 	const latest = note.revisions.at(-1)
 	if (!latest) return null
 	return {
@@ -38,11 +38,11 @@ export function DeliverableNotesPanel({
 	maxChars = 5000,
 	initialText = '',
 }: {
-	readonly kind: AndinaPayDeliverableKind
+	readonly kind: CaseDeliverableKind
 	readonly allowedTypes: readonly ActivityNoteType[]
 	readonly notes: readonly ActivityNote[]
-	readonly selection: AndinaPayNoteSelection | null
-	readonly onChange: (selection: AndinaPayNoteSelection | null) => void
+	readonly selection: CaseNoteSelection | null
+	readonly onChange: (selection: CaseNoteSelection | null) => void
 	readonly onCreateNote?: () => void
 	readonly disabled?: boolean
 	readonly maxChars?: number
@@ -61,7 +61,7 @@ export function DeliverableNotesPanel({
 			/>
 		)
 	}
-	const selection: AndinaPayDeliverableSelection | null =
+	const selection: CaseDeliverableSelection | null =
 		inputSelection && 'principal' in inputSelection ? inputSelection : null
 	const available = notes
 		.filter((note) => note.state === 'active')
@@ -70,17 +70,17 @@ export function DeliverableNotesPanel({
 			if (!copy || !allowedTypes.includes(copy.noteType)) return []
 			return [{ note, copy }]
 		})
-	const text = selectionText(selection)
+	const text = caseSelectionText(selection)
 	const overflow = text.length > maxChars
 	const principalId = selection?.principal.noteId
 
-	const choosePrincipal = (copy: AndinaPayNoteRevisionCopy) => {
+	const choosePrincipal = (copy: CaseNoteRevisionCopy) => {
 		const supporting = (selection?.supporting ?? []).filter(
 			(entry) => entry.noteId !== copy.noteId,
 		)
 		onChange({ principal: copy, supporting })
 	}
-	const toggleSupport = (copy: AndinaPayNoteRevisionCopy, checked: boolean) => {
+	const toggleSupport = (copy: CaseNoteRevisionCopy, checked: boolean) => {
 		if (!selection) return
 		const supporting = checked
 			? [

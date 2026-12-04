@@ -79,13 +79,15 @@ const ECSSceneRenderer: React.FC = () => {
 
 	const processedEntities = processEntities()
 	const focusedExercise = useRef(false)
-	const isAndinaPayCase = escenario?.exercise?.caseId === 'cwe-321-andinapay'
+	const isFocusedExercise =
+		escenario?.exercise?.caseId === 'cwe-321-andinapay' ||
+		escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva'
 
-	// El caso de ejercicio tiene una sola zona y una estación; enfocar la
-	// estación al entrar evita que la cámara general deje el equipo detrás del
-	// muro del edificio.
+	// Los casos investigados tienen una sola zona y una estación principal;
+	// enfocar la estación al entrar evita que la cámara general deje el equipo
+	// detrás del muro del edificio.
 	useEffect(() => {
-		if (focusedExercise.current || !isAndinaPayCase) return
+		if (focusedExercise.current || !isFocusedExercise) return
 		const workstation = processedEntities.find(
 			(entity) =>
 				String(entity.objetoConTipo?.tipo ?? '').toUpperCase() ===
@@ -94,13 +96,13 @@ const ECSSceneRenderer: React.FC = () => {
 		if (!workstation?.position) return
 		focusedExercise.current = true
 		inspectDevice(workstation.position)
-	}, [isAndinaPayCase, processedEntities, inspectDevice])
+	}, [isFocusedExercise, processedEntities, inspectDevice])
 
 	const handleBackgroundClick = () => {
 		setClickedEntityId(null)
 		setDispositivoSeleccionado(null)
 		setMenuOpenForEntity(null)
-		if (!isAndinaPayCase) clearInspect()
+		if (!isFocusedExercise) clearInspect()
 	}
 
 	// Dispositivo en zona no interactiva: solo abre el aviso de "no accesible",

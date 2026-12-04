@@ -1,9 +1,22 @@
 import {
-	type ActivityResourceRef,
 	type CaseCheckpoint,
 	computeAttemptContentHash,
 	isCaseObject,
 } from '@cybersim/scenario-contract'
+import {
+	assertCaseDeliverables,
+	type CaseDeliverableKind,
+	type CaseDeliverableSelection,
+	type CaseDeliverables,
+	type CaseDiagnosisSelection,
+	type CaseNoteRevisionCopy,
+	type CaseNoteSelection,
+	caseDiagnosisSelectionReady,
+	caseDiagnosisWithoutNotes,
+	caseSelectionNotes,
+	caseSelectionText,
+	emptyCaseDeliverables,
+} from '../caseNotes.js'
 import type { ExerciseReport } from '../core.js'
 import { type AndinaPayKeyId, envelopeFor } from './fixtures.js'
 import {
@@ -39,50 +52,18 @@ export interface AndinaPayTechnicalDelivery {
 	readonly tests: readonly AndinaPayTestObservation[]
 }
 
-export interface AndinaPayNoteRevisionCopy {
-	readonly noteId: string
-	readonly revision: number
-	readonly noteType: 'observation' | 'action'
-	readonly text: string
-	readonly resourceRefs: readonly ActivityResourceRef[]
-}
+export type AndinaPayNoteRevisionCopy = CaseNoteRevisionCopy
+export type AndinaPayDeliverableKind = CaseDeliverableKind
+export type AndinaPayDeliverableSelection = CaseDeliverableSelection
+export type AndinaPayDiagnosisSelection = CaseDiagnosisSelection
+export type AndinaPayNoteSelection = CaseNoteSelection
+export type AndinaPayDeliverables = CaseDeliverables
 
-export type AndinaPayDeliverableKind =
-	| 'diagnosis'
-	| 'decision'
-	| 'interpretation'
-	| 'report'
-
-export interface AndinaPayDeliverableSelection {
-	readonly principal: AndinaPayNoteRevisionCopy
-	readonly supporting: readonly AndinaPayNoteRevisionCopy[]
-}
-
-export interface AndinaPayDiagnosisSelection {
-	readonly notes: readonly AndinaPayNoteRevisionCopy[]
-	readonly additionalText: string
-	readonly omitNotes: boolean
-}
-
-export type AndinaPayNoteSelection =
-	| AndinaPayDeliverableSelection
-	| AndinaPayDiagnosisSelection
-
-export type AndinaPayDeliverables = Readonly<{
-	diagnosis: AndinaPayNoteSelection | null
-	decision: AndinaPayDeliverableSelection | null
-	interpretation: AndinaPayDeliverableSelection | null
-	report: AndinaPayDeliverableSelection | null
-}>
-
-export function emptyAndinaPayDeliverables(): AndinaPayDeliverables {
-	return {
-		diagnosis: null,
-		decision: null,
-		interpretation: null,
-		report: null,
-	}
-}
+export const emptyAndinaPayDeliverables = emptyCaseDeliverables
+export const selectionText = caseSelectionText
+export const selectionNotes = caseSelectionNotes
+export const diagnosisSelectionReady = caseDiagnosisSelectionReady
+export const diagnosisWithoutNotes = caseDiagnosisWithoutNotes
 
 export interface AndinaPayCaseWork {
 	readonly briefingAcknowledged: boolean
@@ -279,141 +260,6 @@ export function assertAndinaPayState(
 	assert(strings(value.audit, 5000, 500), 'Historial de operaciones inválido.')
 }
 
-function assertDeliverableCopy(
-	value: unknown,
-	label: string,
-): asserts value is AndinaPayNoteRevisionCopy {
-	assert(isCaseObject(value), `${label}: selección inválida.`)
-	assert(
-		typeof value.noteId === 'string' &&
-			value.noteId.length <= 64 &&
-			Number.isSafeInteger(value.revision) &&
-			Number(value.revision) >= 1 &&
-			(value.noteType === 'observation' || value.noteType === 'action') &&
-			typeof value.text === 'string' &&
-			value.text.length <= 10_000 &&
-			Array.isArray(value.resourceRefs) &&
-			value.resourceRefs.length <= 30,
-		`${label}: copia de nota inválida.`,
-	)
-	for (const ref of value.resourceRefs) {
-		assert(
-			isCaseObject(ref) &&
-				typeof ref.resourceId === 'string' &&
-				typeof ref.resourceKind === 'string' &&
-				typeof ref.scenarioRevisionId === 'string' &&
-				typeof ref.label === 'string',
-			`${label}: referencia de nota inválida.`,
-		)
-	}
-}
-
-function assertDeliverableSelection(
-	value: unknown,
-	label: string,
-	diagnosis = false,
-): void {
-	assert(isCaseObject(value), `${label}: preparación inválida.`)
-	if (diagnosis && 'notes' in value) {
-		assert(
-			Array.isArray(value.notes) &&
-				value.notes.length <= 11 &&
-				typeof value.additionalText === 'string' &&
-				value.additionalText.length <= 5000 &&
-				typeof value.omitNotes === 'boolean' &&
-				(!value.omitNotes || value.notes.length === 0),
-			`${label}: selección de diagnóstico inválida.`,
-		)
-		for (const [index, copy] of value.notes.entries()) {
-			assertDeliverableCopy(copy, `${label}.notes[${index}]`)
-			assert(
-				copy.noteType === 'observation',
-				`${label}: selecciona notas de Observaciones.`,
-			)
-		}
-		assert(
-			new Set(value.notes.map((copy) => copy.noteId)).size ===
-				value.notes.length,
-			`${label}: hay notas repetidas.`,
-		)
-		return
-	}
-	assertDeliverableCopy(value.principal, `${label}.principal`)
-	assert(
-		Array.isArray(value.supporting) && value.supporting.length <= 10,
-		`${label}: demasiadas notas de apoyo.`,
-	)
-	for (const [index, copy] of value.supporting.entries()) {
-		assertDeliverableCopy(copy, `${label}.supporting[${index}]`)
-	}
-}
-
-function assertDeliverables(value: unknown, label: string): void {
-	assert(isCaseObject(value), `${label}: entregables inválidos.`)
-	for (const kind of [
-		'diagnosis',
-		'decision',
-		'interpretation',
-		'report',
-	] as const) {
-		const selection = value[kind]
-		if (selection !== null)
-			assertDeliverableSelection(
-				selection,
-				`${label}.${kind}`,
-				kind === 'diagnosis',
-			)
-	}
-}
-
-export function selectionText(
-	selection: AndinaPayNoteSelection | null,
-): string {
-	if (!selection) return ''
-	const notesText = selectionNotes(selection)
-		.map((copy) => copy.text.trim())
-		.filter(Boolean)
-		.join('\n\n')
-		.trim()
-	return [
-		notesText,
-		'notes' in selection ? selection.additionalText.trim() : '',
-	]
-		.filter(Boolean)
-		.join('\n\n')
-}
-
-export function selectionNotes(
-	selection: AndinaPayNoteSelection | null,
-): readonly AndinaPayNoteRevisionCopy[] {
-	if (!selection) return []
-	return 'notes' in selection
-		? selection.notes
-		: [selection.principal, ...selection.supporting]
-}
-
-export function diagnosisSelectionReady(
-	selection: AndinaPayNoteSelection | null,
-): boolean {
-	if (!selection) return false
-	return 'notes' in selection
-		? selection.omitNotes
-			? selection.notes.length === 0
-			: selection.notes.length > 0
-		: true
-}
-
-export function diagnosisWithoutNotes(
-	selection: AndinaPayNoteSelection | null,
-): boolean {
-	return Boolean(
-		selection &&
-			'notes' in selection &&
-			selection.omitNotes &&
-			selection.notes.length === 0,
-	)
-}
-
 export function parseAndinaPaySnapshot(value: unknown): AndinaPayCaseSnapshot {
 	assert(isCaseObject(value), 'Falta el expediente completo.')
 	assert(
@@ -464,8 +310,8 @@ export function parseAndinaPaySnapshot(value: unknown): AndinaPayCaseSnapshot {
 			typeof work.interventionReady === 'boolean',
 		'Estado de preparación inválido.',
 	)
-	assertDeliverables(work.deliverableDrafts, 'deliverableDrafts')
-	assertDeliverables(work.deliverables, 'deliverables')
+	assertCaseDeliverables(work.deliverableDrafts, 'deliverableDrafts')
+	assertCaseDeliverables(work.deliverables, 'deliverables')
 	const environmentNames = new Set(
 		ANDINAPAY_ENV_VARIABLES.map((variable) => variable.name),
 	)

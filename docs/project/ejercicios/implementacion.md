@@ -5,16 +5,18 @@ verificador propio en `packages/exercises`; el banco de pruebas ejecuta la bater
 
 ## Integración con los escenarios
 
-Los cinco escenarios siguen en el selector. AndinaPay incorpora sus ventanas y su flujo de trabajo
-en la oficina 3D. La integración de las interacciones y del registro de evidencias en los demás
-escenarios queda pendiente.
+Los cinco escenarios siguen en el selector. AndinaPay y BibliotecaViva incorporan sus ventanas,
+su flujo de trabajo y el registro de evidencias en la oficina 3D. BibliotecaViva usa un perfil
+simplificado de un solo filtro y SQLite en un worker; la ficha completa se conserva como
+especificación separada. La integración de las interacciones en los otros tres escenarios queda
+pendiente.
 
 ## Casos
 
 | Caso | Módulo | Estado inicial | Ruta de referencia | Comprobaciones |
 |---|---|---|---|---|
 | AndinaPay (CWE-321) | `src/andinapay` | K1 activa, índice R01/R02 con K1 | stage K2 → fuente restringida → recifrar R01/R02 → publicar → prevención | B1, B2, Q1–Q3, C1–C5 |
-| BibliotecaViva (CWE-89) | `src/bibliotecaviva` | concat + sesión + solo cliente + raw + read_write | named/positional, sesión, validación tipada, error público, solo lectura | B89, Q89, C89 |
+| BibliotecaViva (CWE-89) | `src/bibliotecaviva` | concat, un título, sesión S101, SQLite en worker | separar consulta y valores, identidad de sesión, prueba del reporte | BV-S-B, BV-S-Q, BV-S-C, BV-S-report |
 | TalentoAndino (CWE-434) | `src/talentoandino` | V0/L0/N0/S0/D0/P0 | V2/L1/N1 + S1 o S2 + D1 + P1, cuarentena y migración | TA-B1, TA-B2, TA-Q1–Q6, TA-C1 |
 | AndeanLogix (CWE-306) | `src/andeanlogix` | ui_only, bypass activo, ingreso público | server_roles, sin bypass, ops_only | B306, Q306, C306 |
 | NubeAndina (CWE-502) | `src/nubeandina` | N0, commit eager | N6 (o N3/N4) + staged | NA-B1, NA-B2, NA-Q1–Q6, NA-C1 |
@@ -24,9 +26,10 @@ escenarios queda pendiente.
 - **AndinaPay** descifra los siete envelopes AES-256-GCM publicados con WebCrypto y exige
   `ciphertext || tag`; una clave, tag o AAD incorrectos devuelven `AUTHENTICATION_FAILED` sin texto
   parcial. La recuperación completa exige recifrado con plaintext conservado y lectura posterior.
-- **BibliotecaViva** ejecuta SQLite real con `node:sqlite` en las pruebas del paquete. El verificador
-  comprueba la carga de contraste, la identidad por sesión, el manejo de errores y la restricción de
-  escritura. Aún no hay un banco SQL integrado en el escenario 3D.
+- **BibliotecaViva** ejecuta SQLite real con `node:sqlite` en el servidor y pruebas, y `sql.js` en
+  un worker aislado dentro del navegador. El perfil de la oficina comprueba las búsquedas
+  habituales, la sesión S102, el porcentaje literal, el apóstrofo, la búsqueda del reporte y la
+  ausencia de mutación. El modelo completo conserva su batería B89/Q89/C89 sin debilitarse.
 - **TalentoAndino** clasifica el catálogo inerte T01–T13 y el inventario LG01–LG03, aplica límites
   exactos, asigna IDs internos sin usar el nombre original y conserva la relación del propietario.
   La cuarentena bloquea la entrega y el contraste intercala la admisión provisional P0.

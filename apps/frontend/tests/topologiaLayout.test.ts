@@ -17,6 +17,13 @@ const topologia = {
 					redes: [],
 					entidadId: 3,
 				},
+				{
+					id: 'disp-4',
+					nombre: 'Router de la Oficina',
+					tipo: TipoDispositivo.ROUTER,
+					redes: [{ nombre: 'Internet', color: '#ef5350' }],
+					entidadId: 4,
+				},
 			],
 		},
 	],
@@ -37,10 +44,14 @@ describe('topology layout annotatable nodes', () => {
 		expect(internet?.data.entidadId).toBe(42)
 	})
 
-	it('omits the Internet entity id when the scenario has no Internet network', () => {
-		const internet = generarNodos({ zonas: topologia.zonas }).find(
-			(node) => node.id === 'internet-zona-1',
-		)
-		expect(internet?.data.entidadId).toBeUndefined()
+	it('does not draw an Internet node for a local network without Internet membership', () => {
+		const localZone = {
+			...topologia.zonas[0],
+			nodos: topologia.zonas[0].nodos.filter(
+				(node) => !node.redes.some((red) => red.nombre === 'Internet'),
+			),
+		}
+		const nodes = generarNodos({ zonas: [localZone] })
+		expect(nodes.some((node) => node.id === 'internet-zona-1')).toBe(false)
 	})
 })

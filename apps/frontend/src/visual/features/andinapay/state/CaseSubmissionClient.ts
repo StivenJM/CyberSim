@@ -6,11 +6,11 @@ import type {
 } from '@cybersim/scenario-contract'
 import { API_BASE_URL } from '../../../../shared/config/apiConfig'
 
-export interface PendingCaseSubmission {
+export interface PendingCaseSubmission<TSnapshot = AndinaPayCaseSnapshot> {
 	readonly operationId: string
 	readonly checkpoint: CaseCheckpoint
 	readonly expectedCaseRevision: number
-	readonly snapshot: AndinaPayCaseSnapshot
+	readonly snapshot: TSnapshot
 }
 
 export class CaseSubmissionError extends Error {
@@ -46,8 +46,17 @@ export class CaseSubmissionClient {
 			readonly onAuthenticationRequired?: () => void
 			readonly request?: typeof fetch
 			readonly uuid?: () => string
+			readonly caseId?: string
+			readonly versions?: Readonly<Record<string, string>>
+			readonly ledgerStoragePrefix?: string
 		},
 	) {}
+	private get caseId() {
+		return this.options.caseId ?? 'cwe-321-andinapay'
+	}
+	private get caseVersions() {
+		return this.options.versions ?? versions
+	}
 	get attemptId() {
 		return this.ledgerId
 	}
@@ -122,13 +131,13 @@ export class CaseSubmissionClient {
 			caseId: string | null
 			status?: string
 		}
-		if (activity.caseId !== 'cwe-321-andinapay')
+		if (activity.caseId !== this.caseId)
 			throw new CaseSubmissionError(
 				409,
 				'CASE_MISMATCH',
 				'El registro activo pertenece a otro caso.',
 			)
-		const key = `cybersim:andinapay:activity:${this.options.activityAttemptId}:ledger`
+		const key = `${this.options.ledgerStoragePrefix ?? 'cybersim:andinapay'}:activity:${this.options.activityAttemptId}:ledger`
 		let id = activity.ledgerAttemptId ?? this.options.storage.getItem(key)
 		if (!id) {
 			id = (this.options.uuid ?? (() => crypto.randomUUID()))()
@@ -138,8 +147,8 @@ export class CaseSubmissionClient {
 		if (activity.ledgerAttemptId) result = await this.api(`/attempts/${id}`)
 		else {
 			result = await this.api('/attempts', {
-				caseId: 'cwe-321-andinapay',
-				versions,
+				caseId: this.caseId,
+				versions: this.caseVersions,
 				practice: this.options.modality === 'practice',
 				requestedAttemptId: id,
 			})
@@ -149,11 +158,7 @@ export class CaseSubmissionClient {
 			)
 		}
 		const record = result.record as AttemptRecord | undefined
-		if (
-			!record ||
-			record.attemptId !== id ||
-			record.caseId !== 'cwe-321-andinapay'
-		)
+		if (!record || record.attemptId !== id || record.caseId !== this.caseId)
 			throw new CaseSubmissionError(
 				502,
 				'INVALID_RECEIPT',
@@ -180,7 +185,9 @@ export class CaseSubmissionClient {
 		}
 		return record.caseEvidence ?? null
 	}
-	async submit(pending: PendingCaseSubmission): Promise<CaseEvidence> {
+	async submit<TSnapshot>(
+		pending: PendingCaseSubmission<TSnapshot>,
+	): Promise<CaseEvidence> {
 		if (!this.ledgerId) await this.load()
 		const result = await this.api(
 			`/attempts/${this.ledgerId}/case-evidence`,

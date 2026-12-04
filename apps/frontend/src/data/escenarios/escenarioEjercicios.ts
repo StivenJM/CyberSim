@@ -13,6 +13,7 @@ import {
 } from '../../shared/types/DeviceEnums'
 import type { DefinicionEscenario } from '../../shared/types/EscenarioTypes'
 import { ANDINAPAY_PHASES } from '../../visual/features/andinapay/state/caseProgress'
+import { BIBLIOTECAVIVA_PHASES } from '../../visual/features/bibliotecaviva/state/phases'
 import { ColoresRed } from '../colores'
 
 /**
@@ -48,17 +49,12 @@ const SEEDS: readonly ExerciseSeed[] = [
 		id: 102,
 		caseId: 'cwe-89-bibliotecaviva',
 		slug: 'bibliotecaviva-consultas-seguras',
-		titulo: 'BibliotecaViva: consultas del historial',
+		titulo: 'BibliotecaViva: un historial inesperado',
 		descripcion:
-			'El filtro del buscador se ensambla como texto y altera el historial de préstamos. Separar datos y código sin romper la búsqueda legítima.',
-		zona: 'BibliotecaViva · Estación de Análisis',
-		dispositivo: 'BV-IR-01',
-		fases: [
-			'Familiarización',
-			'Diagnóstico D1',
-			'Consulta segura',
-			'Pruebas e informe',
-		],
+			'La biblioteca recibió un reporte sobre resultados inesperados en el historial de préstamos. Investiga lo ocurrido, realiza una intervención y comprueba sus efectos.',
+		zona: 'BibliotecaViva · Biblioteca universitaria',
+		dispositivo: 'PC de BibliotecaViva',
+		fases: BIBLIOTECAVIVA_PHASES.map((phase) => phase.name),
 	},
 	{
 		id: 103,
@@ -163,12 +159,83 @@ function dispositivoDeCaso(
 
 function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 	const isAndinaPay = seed.caseId === 'cwe-321-andinapay'
+	const isBibliotecaViva = seed.caseId === 'cwe-89-bibliotecaviva'
 	const redes = isAndinaPay
 		? [
 				{ nombre: 'LAB', color: ColoresRed.CIAN },
 				{ nombre: 'Internet', color: ColoresRed.ROJO },
 			]
-		: [{ nombre: 'LAB', color: ColoresRed.CIAN }]
+		: [
+				{
+					nombre: isBibliotecaViva ? 'BibliotecaViva' : 'LAB',
+					color: isBibliotecaViva ? ColoresRed.TURQUESA : ColoresRed.CIAN,
+				},
+			]
+
+	const redDeCaso = isBibliotecaViva ? 'BibliotecaViva' : 'LAB'
+
+	const espaciosBibliotecaViva = [
+		{
+			id: 1,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100,
+					TipoDispositivo.WORKSTATION,
+					'PC de BibliotecaViva',
+					'Correo, BibliotecaViva y Visual Studio Code',
+					{ x: 0, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 2,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 1,
+					TipoDispositivo.SERVER,
+					'Servidor de BibliotecaViva',
+					'Aplicación de préstamos',
+					{ x: -2.5, y: 0, z: 0, rotacionY: 180 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 3,
+			mueble: Mueble.LIBRE,
+			posicion: { x: 2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 2,
+					TipoDispositivo.SERVER,
+					'Servidor de datos',
+					'Almacenamiento de préstamos',
+					{ x: 2.5, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 4,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 3,
+					TipoDispositivo.ROUTER,
+					'Router de la oficina',
+					'Routing local',
+					{ x: 3, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+	]
 
 	const espacios = isAndinaPay
 		? [
@@ -234,23 +301,25 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 					],
 				},
 			]
-		: [
-				{
-					id: 1,
-					mueble: Mueble.MESA,
-					posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
-					dispositivos: [
-						dispositivoDeCaso(
-							seed.id * 100,
-							TipoDispositivo.WORKSTATION,
-							seed.dispositivo,
-							'Expediente, banco y verificador',
-							{ x: 0, y: 0, z: 0, rotacionY: 0 },
-							['LAB'],
-						),
-					],
-				},
-			]
+		: isBibliotecaViva
+			? espaciosBibliotecaViva
+			: [
+					{
+						id: 1,
+						mueble: Mueble.MESA,
+						posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
+						dispositivos: [
+							dispositivoDeCaso(
+								seed.id * 100,
+								TipoDispositivo.WORKSTATION,
+								seed.dispositivo,
+								'Expediente, banco y verificador',
+								{ x: 0, y: 0, z: 0, rotacionY: 0 },
+								['LAB'],
+							),
+						],
+					},
+				]
 
 	return {
 		id: seed.id,
@@ -267,7 +336,9 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 			nombre,
 			descripcion: isAndinaPay
 				? (ANDINAPAY_PHASES[index]?.description ?? nombre)
-				: nombre,
+				: isBibliotecaViva
+					? (BIBLIOTECAVIVA_PHASES[index]?.description ?? nombre)
+					: nombre,
 			faseActual: index === 0,
 			completada: false,
 			objetivos: isAndinaPay
@@ -275,7 +346,14 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 						descripcion,
 						completado: false,
 					}))
-				: [],
+				: isBibliotecaViva
+					? [
+							{
+								descripcion: BIBLIOTECAVIVA_PHASES[index]?.product ?? nombre,
+								completado: false,
+							},
+						]
+					: [],
 		})),
 		zonas: [
 			{

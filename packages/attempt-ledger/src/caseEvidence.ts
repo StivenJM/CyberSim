@@ -91,17 +91,23 @@ export function planCaseEvidence(
 			selection.notes.length === 0
 		if (
 			typeof state.sealedDiagnosis !== 'string' ||
-			(!state.sealedDiagnosis.trim() && !explicitlyWithoutNotes) ||
-			!Array.isArray(work.diagnosisEvidence)
+			(!state.sealedDiagnosis.trim() && !explicitlyWithoutNotes)
 		)
 			return fail('Falta la presentación del diagnóstico.')
 		if (record.diagnosis && record.diagnosis.claim !== state.sealedDiagnosis)
 			return fail('El diagnóstico inicial ya está sellado.')
+		const diagnosisEvidence = Array.isArray(work.diagnosisEvidence)
+			? work.diagnosisEvidence.filter(
+					(entry): entry is string => typeof entry === 'string',
+				)
+			: []
+		const frontierId =
+			record.caseId === 'cwe-321-andinapay' ? 'AP-F1' : `${record.caseId}-F1`
 		Object.assign(patch, {
 			diagnosis: record.diagnosis ?? {
-				frontierId: 'AP-F1',
+				frontierId,
 				claim: state.sealedDiagnosis,
-				citedArtifactIds: work.diagnosisEvidence,
+				citedArtifactIds: diagnosisEvidence,
 				sealedAt: now,
 				sealedBeforeMenu: true,
 				...(explicitlyWithoutNotes ? { withoutNotes: true } : {}),
@@ -156,7 +162,10 @@ export function planCaseEvidence(
 			explanations: [
 				...record.explanations,
 				{
-					promptId: 'andinapay-report',
+					promptId:
+						record.caseId === 'cwe-321-andinapay'
+							? 'andinapay-report'
+							: `${record.caseId}-report`,
 					recordedAt: now,
 					text: work.reportDraft,
 				},

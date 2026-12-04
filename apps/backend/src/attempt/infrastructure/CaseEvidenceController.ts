@@ -1,7 +1,12 @@
 import type { AttemptService, LedgerOutcome } from '@cybersim/attempt-ledger'
 import {
 	type AndinaPayCaseSnapshot,
+	type BibliotecaVivaCaseSnapshot,
+	BV_REPORT_TITLE,
+	BV_SIMPLIFIED_FIXTURES,
+	BV_SIMPLIFIED_VERIFIER,
 	prepareAndinaPaySnapshot,
+	prepareBibliotecaVivaSnapshot,
 } from '@cybersim/exercises'
 import {
 	CASE_CHECKPOINTS,
@@ -12,7 +17,92 @@ import {
 import { Router } from 'express'
 import { ServiceError } from '../../integrations/config.js'
 import { attemptPseudonym } from '../domain/pseudonym.js'
+import { createBibliotecaVivaPort } from './bibliotecavivaSqlite.js'
 import { validateDeliverableNoteSelections } from './noteSelections.js'
+
+interface CaseEvidenceHandler {
+	readonly fixtures: string
+	readonly verifier: string
+	readonly batteryId: string
+	readonly prepare: (input: {
+		readonly snapshot: unknown
+		readonly previous: unknown
+		readonly checkpoint: CaseCheckpoint
+		readonly serverRevision: number
+		readonly storedAt: string
+		readonly legacyDiagnosis?: string
+	}) => Promise<{
+		readonly snapshot: AndinaPayCaseSnapshot | BibliotecaVivaCaseSnapshot
+		readonly report: Awaited<
+			ReturnType<typeof prepareAndinaPaySnapshot>
+		>['report']
+	}>
+	readonly studentTests: (
+		snapshot: AndinaPayCaseSnapshot | BibliotecaVivaCaseSnapshot,
+	) => readonly {
+		readonly testId: string
+		readonly source: 'student'
+		readonly outcome: 'pass' | 'fail'
+		readonly fixtureId: string
+	}[]
+}
+
+const CASES: Readonly<Record<string, CaseEvidenceHandler>> = {
+	'cwe-321-andinapay': {
+		fixtures: 'andinapay-fixtures-1',
+		verifier: 'andinapay-verifier-1',
+		batteryId: 'andinapay-server-bqc-1',
+		prepare: (input) =>
+			prepareAndinaPaySnapshot({
+				...input,
+				previous: input.previous as AndinaPayCaseSnapshot | undefined,
+			}),
+		studentTests: (snapshot) => {
+			const value = snapshot as AndinaPayCaseSnapshot
+			const report = value.work.review
+			if (!report) return []
+			return report.checks
+				.filter((check) =>
+					value.state.checks.some((selected) => selected.checkId === check.id),
+				)
+				.map((check) => ({
+					testId: check.id,
+					source: 'student' as const,
+					outcome: check.passed ? ('pass' as const) : ('fail' as const),
+					fixtureId: `andinapay-fixtures-1:${check.id}`,
+				}))
+		},
+	},
+	'cwe-89-bibliotecaviva': {
+		fixtures: BV_SIMPLIFIED_FIXTURES,
+		verifier: BV_SIMPLIFIED_VERIFIER,
+		batteryId: 'bibliotecaviva-simple-server-bqc-1',
+		prepare: (input) =>
+			Promise.resolve(
+				prepareBibliotecaVivaSnapshot({
+					...input,
+					previous: input.previous as BibliotecaVivaCaseSnapshot | undefined,
+					createPort: createBibliotecaVivaPort,
+				}),
+			),
+		studentTests: (snapshot) => {
+			const value = snapshot as BibliotecaVivaCaseSnapshot
+			const selected = value.work.delivery?.executions ?? []
+			return selected.map((execution) => {
+				const isReport = execution.title.trim() === BV_REPORT_TITLE
+				const safeResult =
+					execution.status === 'ok' &&
+					(!isReport || execution.rows.length === 0)
+				return {
+					testId: `${execution.id}:${execution.title || 'historial completo'}`,
+					source: 'student' as const,
+					outcome: safeResult ? ('pass' as const) : ('fail' as const),
+					fixtureId: `${BV_SIMPLIFIED_FIXTURES}:${execution.revisionId}`,
+				}
+			})
+		},
+	},
+}
 
 export async function submitCaseEvidence(
 	service: AttemptService,
@@ -43,11 +133,11 @@ export async function submitCaseEvidence(
 	const existing = await service.read(attemptId, actor)
 	if (existing.status === 'rejected') return existing
 	const record = existing.record
-	if (record.caseId !== 'cwe-321-andinapay')
-		throw new ServiceError('UNSUPPORTED_CASE', 422)
+	const handler = CASES[record.caseId]
+	if (!handler) throw new ServiceError('UNSUPPORTED_CASE', 422)
 	if (
-		record.versions.fixtures !== 'andinapay-fixtures-1' ||
-		record.versions.verifier !== 'andinapay-verifier-1'
+		record.versions.fixtures !== handler.fixtures ||
+		record.versions.verifier !== handler.verifier
 	)
 		throw new ServiceError('CASE_VERSION_MISMATCH', 409)
 	const requestHash = computeAttemptContentHash({
@@ -74,13 +164,11 @@ export async function submitCaseEvidence(
 				'Hay otra revisión del expediente en el servidor. Conserva tu copia local antes de recuperarla.',
 			],
 		}
-	let prepared: Awaited<ReturnType<typeof prepareAndinaPaySnapshot>>
+	let prepared: Awaited<ReturnType<CaseEvidenceHandler['prepare']>>
 	try {
-		prepared = await prepareAndinaPaySnapshot({
+		prepared = await handler.prepare({
 			snapshot: body.snapshot,
-			previous: previous?.snapshot as unknown as
-				| AndinaPayCaseSnapshot
-				| undefined,
+			previous: previous?.snapshot as unknown,
 			checkpoint: body.checkpoint as CaseCheckpoint,
 			serverRevision: (previous?.revision ?? 0) + 1,
 			storedAt: now,
@@ -96,10 +184,8 @@ export async function submitCaseEvidence(
 		)
 	}
 	const report = prepared.report
-	await validateDeliverableNoteSelections(
-		attemptId,
-		prepared.snapshot.work.deliverables,
-	)
+	const deliverables = prepared.snapshot.work.deliverables
+	await validateDeliverableNoteSelections(attemptId, deliverables)
 	return service.execute(attemptId, actor, {
 		kind: 'save-case-evidence',
 		operationId: body.operationId,
@@ -111,26 +197,15 @@ export async function submitCaseEvidence(
 		...(report
 			? {
 					teacherBattery: {
-						batteryId: 'andinapay-server-bqc-1',
+						batteryId: handler.batteryId,
 						tests: report.checks.map((check) => ({
 							testId: check.id,
 							source: 'teacher' as const,
 							outcome: check.passed ? ('pass' as const) : ('fail' as const),
-							fixtureId: `andinapay-fixtures-1:${check.id}`,
+							fixtureId: `${handler.fixtures}:${check.id}`,
 						})),
 					},
-					studentTests: report.checks
-						.filter((check) =>
-							prepared.snapshot.state.checks.some(
-								(selected) => selected.checkId === check.id,
-							),
-						)
-						.map((check) => ({
-							testId: check.id,
-							source: 'student' as const,
-							outcome: check.passed ? ('pass' as const) : ('fail' as const),
-							fixtureId: `andinapay-fixtures-1:${check.id}`,
-						})),
+					studentTests: handler.studentTests(prepared.snapshot),
 				}
 			: {}),
 	})

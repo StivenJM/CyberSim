@@ -3,7 +3,16 @@ import { useNavigate } from 'react-router'
 import MonitorDesktopOverlay from '../../../common/components/MonitorDesktopOverlay'
 import { useEscenario } from '../../../common/contexts'
 import { useScreenTransition } from '../../../common/contexts/ScreenTransitionContext'
+import { scenarioRevisionId } from '../../activity-registry/core/resources'
 import { andinaPayStore } from '../../andinapay/state/caseProgress'
+import { BibliotecaVivaNotice } from '../../bibliotecaviva/components/BibliotecaVivaNotice'
+import { isBibliotecaVivaBriefingAcknowledged } from '../../bibliotecaviva/state/briefing'
+import { bibliotecaVivaStore } from '../../bibliotecaviva/state/caseProgress'
+import {
+	clearBvLaunch,
+	hasPendingBvLaunch,
+	subscribeBvLaunch,
+} from '../../bibliotecaviva/windowRequests'
 import Escena3D from '../components/Escena3D'
 import TarjetaEntidadSeleccionada from '../components/TarjetaEntidadSeleccionada'
 import TarjetaZonaActual from '../components/TarjetaZonaActual'
@@ -16,8 +25,13 @@ function VistaOficina() {
 		useEscenario()
 	const navigate = useNavigate()
 	const needsBriefing =
-		escenario?.exercise?.caseId === 'cwe-321-andinapay' &&
-		!andinaPayStore().getSnapshot().work.briefingAcknowledged
+		(escenario?.exercise?.caseId === 'cwe-321-andinapay' &&
+			!andinaPayStore().getSnapshot().work.briefingAcknowledged) ||
+		(escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva' &&
+			!bibliotecaVivaStore(
+				escenario ? scenarioRevisionId(escenario) : 'unknown',
+			).getSnapshot().work.briefingAcknowledged &&
+			!isBibliotecaVivaBriefingAcknowledged())
 	useEffect(() => {
 		if (needsBriefing) navigate('/fases-partida', { replace: true })
 	}, [needsBriefing, navigate])
@@ -27,8 +41,10 @@ function VistaOficina() {
 		consumePendingZoom,
 		startZoom,
 		exitDesktopMode,
+		requestZoomToDevice,
 	} = useScreenTransition()
-	const { zonaActual, siguienteZona, anteriorZona } = useECSSceneContext()
+	const { zonaActual, siguienteZona, anteriorZona, processEntities } =
+		useECSSceneContext()
 	const zonaAnteriorRef = useRef(zonaActual)
 
 	// ArrowLeft / ArrowRight navegan entre zonas; deshabilitado dentro del overlay de monitor.
@@ -57,6 +73,37 @@ function VistaOficina() {
 		}
 	}, [pendingZoom, startZoom, consumePendingZoom])
 
+	const processEntitiesRef = useRef(processEntities)
+	processEntitiesRef.current = processEntities
+	useEffect(() => {
+		const launch = () => {
+			if (!hasPendingBvLaunch()) return
+			if (escenario?.exercise?.caseId !== 'cwe-89-bibliotecaviva') return
+			const target = processEntitiesRef
+				.current()
+				.find(
+					(entity) =>
+						entity.objetoConTipo?.tipo?.toUpperCase() === 'WORKSTATION' &&
+						entity.objetoConTipo?.nombre === 'PC de BibliotecaViva' &&
+						entity.esInteractiva,
+				)
+			if (!target) return
+			setDispositivoSeleccionado({
+				objetoConTipo: target.objetoConTipo,
+				entidadId: target.entidadId,
+				entidadCompleta: target.entidadCompleta,
+			})
+			requestZoomToDevice(target.position, target.rotacionY)
+			clearBvLaunch()
+		}
+		const unsubscribe = subscribeBvLaunch(launch)
+		const timer = window.setTimeout(launch, 250)
+		return () => {
+			unsubscribe()
+			window.clearTimeout(timer)
+		}
+	}, [escenario, requestZoomToDevice, setDispositivoSeleccionado])
+
 	if (needsBriefing) return null
 	return (
 		<div className={styles.contenedor}>
@@ -65,6 +112,9 @@ function VistaOficina() {
 				<TarjetaEntidadSeleccionada visible={!!dispositivoSeleccionado} />
 			)}
 			{!desktopMode && <TarjetaZonaActual visible={true} />}
+			{escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva' ? (
+				<BibliotecaVivaNotice />
+			) : null}
 			<MonitorDesktopOverlay machineName={dispositivoSeleccionado?.nombre} />
 		</div>
 	)

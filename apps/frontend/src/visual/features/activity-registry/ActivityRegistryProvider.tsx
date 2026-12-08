@@ -177,7 +177,6 @@ export interface AnnotationSession {
 	readonly noteType: ActivityNoteType
 	readonly editorState: EditorState
 	readonly message: string | null
-	readonly remoteDraft: StoredDraft | null
 }
 
 export interface AnnotationTargetDescriptor {
@@ -235,7 +234,6 @@ export interface ActivityRegistry {
 	readonly updateAnnotationText: (text: string) => void
 	readonly updateAnnotationType: (noteType: ActivityNoteType) => void
 	readonly saveAnnotation: () => Promise<void>
-	readonly useRemoteDraft: () => void
 	readonly closeAnnotation: () => void
 	readonly setBitacoraOpen: (open: boolean) => void
 	readonly refreshNotes: () => Promise<void>
@@ -490,6 +488,81 @@ export function ActivityRegistryProvider({
 		[],
 	)
 
+	const loadNotes = useCallback(async (id: string): Promise<ActivityNote[]> => {
+		const response = (await registryRequest<{ notes: ActivityNote[] }>(
+			`/${id}/notes?includeArchived=1`,
+		)) as { notes: ActivityNote[] }
+		return response.notes
+	}, [])
+
+	/**
+	 * A 409 is not a decision for the student. Rebase the queued operation on the
+	 * latest server revision (notes) or drop it when the server already applied it.
+	 * Returns false only when the operation cannot be reconciled and must not block
+	 * the rest of the queue.
+	 */
+	const rebaseOperation = useCallback(
+		async (operation: StoredOperation): Promise<boolean> => {
+			const storage = storageRef.current
+			const id = attemptRef.current
+			if (!storage || !id) return false
+			if (
+				operation.kind === 'save-note' ||
+				operation.kind === 'archive-note' ||
+				operation.kind === 'restore-note'
+			) {
+				const noteId = operation.body.noteId
+				if (typeof noteId !== 'string') return false
+				const notes = await loadNotes(id)
+				const note = notes.find((entry) => entry.id === noteId)
+				if (!note) return false
+				const operationId = randomId()
+				await storage.putOperation({
+					...operation,
+					id: operationId,
+					body: {
+						...operation.body,
+						operationId,
+						expectedRevision: note.currentRevision,
+					},
+				})
+				await storage.deleteOperation(operation.id)
+				return true
+			}
+			if (operation.kind === 'diagnosis') {
+				const response = (await registryRequest<{
+					diagnosis: ActivityDiagnosis[]
+				}>(`/${id}/diagnosis`)) as { diagnosis: ActivityDiagnosis[] }
+				if (
+					response.diagnosis.some((entry) => entry.operationId === operation.id)
+				) {
+					await storage.deleteOperation(operation.id)
+					return true
+				}
+				const operationId = randomId()
+				await storage.putOperation({
+					...operation,
+					id: operationId,
+					body: { ...operation.body, operationId },
+				})
+				await storage.deleteOperation(operation.id)
+				return true
+			}
+			if (operation.kind === 'delivery') {
+				const response = (await registryRequest<{
+					delivery: ActivityDelivery | null
+				}>(`/${id}/delivery`)) as { delivery: ActivityDelivery | null }
+				if (response.delivery) {
+					setDelivery(response.delivery)
+					await storage.deleteOperation(operation.id)
+					return true
+				}
+			}
+			return false
+		},
+		[loadNotes],
+	)
+
 	const applyNote = useCallback((note: ActivityNote) => {
 		setNotes((previous) => {
 			const next = previous.filter((entry) => entry.id !== note.id)
@@ -511,6 +584,7 @@ export function ActivityRegistryProvider({
 		flushingRef.current = true
 		try {
 			let progressed = false
+			let rebased = false
 			const operations = await storage.listOperations(id)
 			for (const operation of operations) {
 				if (signInRequiredRef.current) return
@@ -537,14 +611,28 @@ export function ActivityRegistryProvider({
 					progressed = true
 				} catch (cause) {
 					if (isApiError(cause) && cause.status === 409) {
-						setSyncState('conflict')
+						if (await rebaseOperation(operation)) {
+							progressed = true
+							rebased = true
+							continue
+						}
+						// One irreconcilable operation must not block the whole queue.
+						await storage.putOperationDead({
+							...operation,
+							error: 'No se pudo reconciliar la operación con el servidor.',
+						})
+						await storage.deleteOperation(operation.id)
 						setError(
-							'Hay una versión más reciente. Revisa el contenido antes de reintentar.',
+							'Una operación quedó en cuarentena; el resto del registro continúa.',
 						)
-						return
+						continue
 					}
 					throw cause
 				}
+			}
+			if (rebased) {
+				if (flushTimer.current) clearTimeout(flushTimer.current)
+				flushTimer.current = setTimeout(() => void flush(), 250)
 			}
 
 			const events = await storage.listEvents(id)
@@ -603,8 +691,12 @@ export function ActivityRegistryProvider({
 						await storage.putEvent(restamped)
 						outgoing.push(restamped)
 					}
+					let response: {
+						accepted: string[]
+						rejected: { eventId: string; errors: string[] }[]
+					}
 					try {
-						const response = (await registryRequest<{
+						response = (await registryRequest<{
 							accepted: string[]
 							rejected: { eventId: string; errors: string[] }[]
 						}>(`/${id}/events`, {
@@ -617,38 +709,51 @@ export function ActivityRegistryProvider({
 							accepted: string[]
 							rejected: { eventId: string; errors: string[] }[]
 						}
-						await storage.deleteEvents(response.accepted)
-						for (const rejected of response.rejected) {
-							const entry = outgoing.find(
-								(item) => item.event.eventId === rejected.eventId,
-							)
-							if (entry) {
-								await storage.deleteEvents([entry.id])
-								await storage.putDead({
-									...entry,
-									error: rejected.errors.join('; '),
-								})
-							}
-						}
-						progressed = true
-						if (response.rejected.length > 0) {
-							setError(
-								'Algunos eventos fueron rechazados y se conservaron en cuarentena.',
-							)
-						}
 					} catch (cause) {
-						if (isApiError(cause)) {
+						if (isApiError(cause) && cause.status === 409) {
+							// A sequence conflict is recoverable: keep the event ids and send
+							// them again with fresh sequences instead of blocking the log.
+							const restampedOutgoing: StoredEvent[] = []
+							for (const entry of outgoing) {
+								const restamped: StoredEvent = {
+									...entry,
+									event: {
+										...entry.event,
+										sessionId: current.id,
+										clientSequence: bumpClientSequence(sequenceRef, current.id),
+									},
+								}
+								await storage.putEvent(restamped)
+								restampedOutgoing.push(restamped)
+							}
+							outgoing.length = 0
+							outgoing.push(...restampedOutgoing)
+							try {
+								response = (await registryRequest<{
+									accepted: string[]
+									rejected: { eventId: string; errors: string[] }[]
+								}>(`/${id}/events`, {
+									body: {
+										sessionId: current.id,
+										generation: current.generation,
+										events: outgoing.map((entry) => entry.event),
+									},
+								})) as {
+									accepted: string[]
+									rejected: { eventId: string; errors: string[] }[]
+								}
+							} catch {
+								throw new RetryableError(
+									2_000,
+									'El registro se reorganizará y reintentará.',
+								)
+							}
+						} else if (isApiError(cause)) {
 							if (cause.status === 401) throw cause
 							if (cause.status === 403 || cause.status === 404) {
 								throw new StopFlushError(
 									'blocked',
 									'El intento no está disponible para esta cuenta. No se recreará automáticamente.',
-								)
-							}
-							if (cause.status === 409) {
-								throw new StopFlushError(
-									'conflict',
-									'El servidor detectó un conflicto de contenido. Revisa antes de reintentar.',
 								)
 							}
 							if (cause.status === 413) {
@@ -669,8 +774,29 @@ export function ActivityRegistryProvider({
 							if (cause.status >= 500) {
 								throw new RetryableError(5_000, 'Servidor no disponible.')
 							}
+							throw new RetryableError(3_000, 'Sin conexión con el servidor.')
+						} else {
+							throw new RetryableError(3_000, 'Sin conexión con el servidor.')
 						}
-						throw new RetryableError(3_000, 'Sin conexión con el servidor.')
+					}
+					await storage.deleteEvents(response.accepted)
+					for (const rejected of response.rejected) {
+						const entry = outgoing.find(
+							(item) => item.event.eventId === rejected.eventId,
+						)
+						if (entry) {
+							await storage.deleteEvents([entry.id])
+							await storage.putDead({
+								...entry,
+								error: rejected.errors.join('; '),
+							})
+						}
+					}
+					progressed = true
+					if (response.rejected.length > 0) {
+						setError(
+							'Algunos eventos fueron rechazados y se conservaron en cuarentena.',
+						)
 					}
 				}
 			}
@@ -785,7 +911,6 @@ export function ActivityRegistryProvider({
 									expectedRevision: current.currentRevision,
 									editorState: 'clean',
 									message: null,
-									remoteDraft: null,
 								}
 							: previous,
 					)
@@ -1144,7 +1269,6 @@ export function ActivityRegistryProvider({
 			const scopeKey = scopeKeyOf(refs)
 			let text = ''
 			let noteType: ActivityNoteType = 'observation'
-			let remoteDraft: StoredDraft | null = null
 			const storage = storageRef.current
 			const id = attemptRef.current
 			if (storage && id) {
@@ -1160,8 +1284,10 @@ export function ActivityRegistryProvider({
 					const remote = response.drafts.find(
 						(entry) => entry.scopeKey === scopeKey,
 					)
-					if (remote && remote.text !== text) {
-						remoteDraft = remote
+					// Drafts are last-write-wins: present the newest copy, no prompt.
+					if (remote && (!local || remote.updatedAt > local.updatedAt)) {
+						text = remote.text
+						noteType = remote.noteType ?? noteType
 					}
 				} catch {
 					// Remote draft recovery is best effort; the local copy remains.
@@ -1177,7 +1303,6 @@ export function ActivityRegistryProvider({
 				noteType,
 				editorState: text ? 'draft' : 'clean',
 				message: null,
-				remoteDraft,
 			})
 			void record('resource.selected', refs, {
 				resourceId: refs[0]?.resourceId ?? 'general',
@@ -1263,7 +1388,6 @@ export function ActivityRegistryProvider({
 			noteType: latest.noteType ?? 'observation',
 			editorState: 'clean',
 			message: null,
-			remoteDraft: null,
 		})
 	}, [])
 
@@ -1368,8 +1492,9 @@ export function ActivityRegistryProvider({
 			})
 			return
 		}
-		const operationId = randomId()
-		const body = {
+		let operationId = randomId()
+		let expectedRevision = current.expectedRevision
+		const makeBody = () => ({
 			operationId,
 			noteId: current.noteId ?? undefined,
 			scopeKey: current.scopeKey,
@@ -1377,17 +1502,16 @@ export function ActivityRegistryProvider({
 			text: current.text,
 			noteType: current.noteType,
 			resourceRefs: current.refs,
-			expectedRevision: current.expectedRevision ?? undefined,
-		}
-		const operation: StoredOperation = {
+			expectedRevision: expectedRevision ?? undefined,
+		})
+		let operation: StoredOperation = {
 			id: operationId,
 			attemptId: id,
 			kind: 'save-note',
-			body,
+			body: makeBody(),
 			createdAt: new Date().toISOString(),
 		}
 		savingNoteRef.current = true
-		await storage.putOperation(operation)
 		await storage.putDraft({
 			key: `${id}:${current.scopeKey}`,
 			attemptId: id,
@@ -1400,9 +1524,35 @@ export function ActivityRegistryProvider({
 		setAnnotation({ ...current, editorState: 'saving', message: 'Guardando…' })
 		await refreshPending()
 		try {
-			const response = (await sendOperation(operation)) as {
-				note: ActivityNote
+			let response: { note: ActivityNote } | null = null
+			for (let attempt = 0; attempt < 2 && !response; attempt += 1) {
+				operation = { ...operation, id: operationId, body: makeBody() }
+				await storage.putOperation(operation)
+				try {
+					response = (await sendOperation(operation)) as {
+						note: ActivityNote
+					}
+				} catch (cause) {
+					// The server is the truth: append a new revision on top of the
+					// latest one instead of asking the student to resolve a conflict.
+					if (
+						isApiError(cause) &&
+						cause.status === 409 &&
+						attempt === 0 &&
+						current.noteId
+					) {
+						const notes = await loadNotes(id)
+						const latest = notes.find((entry) => entry.id === current.noteId)
+						if (!latest) throw cause
+						expectedRevision = latest.currentRevision
+						operationId = randomId()
+						await storage.deleteOperation(operation.id)
+						continue
+					}
+					throw cause
+				}
 			}
+			if (!response) throw new Error('No se pudo guardar la anotación.')
 			await storage.deleteOperation(operation.id)
 			await storage.deleteDraft(`${id}:${current.scopeKey}`)
 			void registryRequest(
@@ -1430,22 +1580,12 @@ export function ActivityRegistryProvider({
 			}
 			await refreshPending()
 			setSyncState('synchronized')
-		} catch (cause) {
-			if (isApiError(cause) && cause.status === 409) {
-				setAnnotation({
-					...current,
-					editorState: 'conflict',
-					message:
-						'Hay una versión más reciente. Revisa el contenido antes de guardar.',
-				})
-				setSyncState('conflict')
-				return
-			}
+		} catch {
 			setAnnotation({
 				...current,
 				editorState: 'error',
 				message: storage.durable
-					? 'Guardado en este navegador. Pendiente de sincronizar.'
+					? 'Guardado en este navegador. Se sincronizará automáticamente.'
 					: 'No se pudo guardar. Mantén esta pantalla abierta y reintenta.',
 			})
 			setSyncState(storage.durable ? 'pending' : 'blocked')
@@ -1453,20 +1593,7 @@ export function ActivityRegistryProvider({
 		} finally {
 			savingNoteRef.current = false
 		}
-	}, [applyNote, refreshPending, scheduleFlush, sendOperation])
-
-	const useRemoteDraft = useCallback(() => {
-		const current = annotationRef.current
-		if (!current?.remoteDraft) return
-		setAnnotation({
-			...current,
-			text: current.remoteDraft.text,
-			noteType: current.remoteDraft.noteType ?? current.noteType,
-			editorState: 'draft',
-			message: 'Versión remota cargada. Revísala antes de guardar.',
-			remoteDraft: null,
-		})
-	}, [])
+	}, [applyNote, loadNotes, refreshPending, scheduleFlush, sendOperation])
 
 	const closeAnnotation = useCallback(() => setAnnotation(null), [])
 
@@ -1699,7 +1826,6 @@ export function ActivityRegistryProvider({
 			updateAnnotationText,
 			updateAnnotationType,
 			saveAnnotation,
-			useRemoteDraft,
 			closeAnnotation,
 			setBitacoraOpen,
 			refreshNotes,
@@ -1766,7 +1892,6 @@ export function ActivityRegistryProvider({
 			toggleAnnotationMode,
 			updateAnnotationText,
 			updateAnnotationType,
-			useRemoteDraft,
 		],
 	)
 

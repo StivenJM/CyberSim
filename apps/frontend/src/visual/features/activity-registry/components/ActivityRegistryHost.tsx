@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useLocation } from 'react-router'
 
 import { useActivityRegistry } from '../ActivityRegistryProvider'
@@ -7,13 +7,8 @@ import { AnnotationModeControl } from './AnnotationModeControl'
 import { AnnotationPanel } from './AnnotationPanel'
 import { Bitacora } from './Bitacora'
 
-function noticeKey(attemptId: string): string {
-	return `cybersim:registro:notice:${attemptId}`
-}
-
 export function ActivityRegistryHost() {
 	const registry = useActivityRegistry()
-	const [showNotice, setShowNotice] = useState(false)
 	const location = useLocation()
 	const record = registry.record
 	const lastScreen = useRef<string | null>(null)
@@ -52,30 +47,12 @@ export function ActivityRegistryHost() {
 		return () => document.removeEventListener('click', onClick, true)
 	}, [record, location.pathname])
 
-	useEffect(() => {
-		if (!registry.attemptId || registry.status !== 'ready') return
-		try {
-			if (!localStorage.getItem(noticeKey(registry.attemptId))) {
-				setShowNotice(true)
-			}
-		} catch {
-			setShowNotice(true)
-		}
-	}, [registry.attemptId, registry.status])
-
-	const dismissNotice = () => {
-		if (registry.attemptId) {
-			try {
-				localStorage.setItem(noticeKey(registry.attemptId), '1')
-			} catch {
-				// The notice can be shown again if storage is blocked.
-			}
-		}
-		setShowNotice(false)
-	}
-
 	return (
-		<div data-activity-ignore style={{ display: 'contents' }}>
+		<div
+			data-activity-ignore
+			data-registry-status={registry.status}
+			style={{ display: 'contents' }}
+		>
 			<button
 				type="button"
 				className={styles.bitacoraButton}
@@ -119,48 +96,6 @@ export function ActivityRegistryHost() {
 					>
 						Reintentar
 					</button>
-				</div>
-			) : null}
-
-			{showNotice && registry.status !== 'auth-required' ? (
-				<div
-					className={styles.gates}
-					role="dialog"
-					aria-modal="true"
-					aria-labelledby="registro-aviso"
-				>
-					<div className={styles.gateCard}>
-						<h2 id="registro-aviso" className={styles.drawerTitle}>
-							Registro de tu recorrido
-						</h2>
-						<p>
-							Se registrarán tus interacciones con los recursos del escenario,
-							las notas que guardes y tus entregas. El docente podrá revisar
-							este registro.
-						</p>
-						<ul>
-							<li>
-								Las notas guardadas y sus revisiones forman parte del registro.
-							</li>
-							<li>
-								Al guardar una anotación, se envía al servidor y queda
-								registrada.
-							</li>
-							<li>
-								Las horas indican cuándo se registró la actuación o declaración.
-							</li>
-							<li>No es obligatorio escribir una nota por cada recurso.</li>
-						</ul>
-						<div className={styles.gateActions}>
-							<button
-								type="button"
-								className={styles.primaryButton}
-								onClick={dismissNotice}
-							>
-								Entendido
-							</button>
-						</div>
-					</div>
 				</div>
 			) : null}
 

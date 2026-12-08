@@ -141,10 +141,6 @@ test.beforeEach(async ({ page }) => {
 
 async function openPortal(page: import('@playwright/test').Page) {
 	await page.goto('/')
-	await page
-		.getByRole('button', { name: 'Entendido', exact: true })
-		.click({ timeout: 30_000 })
-		.catch(() => undefined)
 	await page.getByRole('button', { name: 'Dispositivos' }).click()
 	const portal = page.getByRole('button', { name: 'BibliotecaViva' })
 	await expect(portal).toBeVisible({ timeout: 40_000 })

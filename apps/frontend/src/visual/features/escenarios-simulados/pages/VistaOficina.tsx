@@ -18,19 +18,23 @@ import TarjetaZonaActual from '../components/TarjetaZonaActual'
 import { useECSSceneContext } from '../context/ECSSceneContext'
 import { useZonaKeyboardNav } from '../hooks/useZonaKeyboardNav'
 import styles from '../styles/VistaOficina.module.css'
+import { isScenarioBriefingSeen } from '../utils/briefingGate'
 
 function VistaOficina() {
 	const { dispositivoSeleccionado, setDispositivoSeleccionado, escenario } =
 		useEscenario()
 	const navigate = useNavigate()
+	const briefingKey = escenario ? scenarioRevisionId(escenario) : null
+	const briefingSeen =
+		briefingKey !== null && isScenarioBriefingSeen(briefingKey)
 	const needsBriefing =
-		(escenario?.exercise?.caseId === 'cwe-321-andinapay' &&
+		!briefingSeen &&
+		((escenario?.exercise?.caseId === 'cwe-321-andinapay' &&
 			!andinaPayStore().getSnapshot().work.briefingAcknowledged) ||
-		(escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva' &&
-			!bibliotecaVivaStore(
-				escenario ? scenarioRevisionId(escenario) : 'unknown',
-			).getSnapshot().work.briefingAcknowledged &&
-			!isBibliotecaVivaBriefingAcknowledged())
+			(escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva' &&
+				!bibliotecaVivaStore(briefingKey ?? 'unknown').getSnapshot().work
+					.briefingAcknowledged &&
+				!isBibliotecaVivaBriefingAcknowledged()))
 	useEffect(() => {
 		if (needsBriefing) navigate('/fases-partida', { replace: true })
 	}, [needsBriefing, navigate])

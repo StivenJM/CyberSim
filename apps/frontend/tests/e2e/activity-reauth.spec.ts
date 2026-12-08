@@ -97,7 +97,7 @@ test('an event batch rejected for authentication is replayed after the same acco
 		return route.fulfill({ json: { accepted: ids, rejected: [] } })
 	})
 	await page.goto('/fases-partida')
-	await page.getByRole('button', { name: 'Entendido', exact: true }).click()
+	await expect(page.locator('[data-registry-status="ready"]')).toHaveCount(1)
 	requireRenewal = true
 	await page.getByRole('button', { name: /Familiarización/ }).click()
 	const signIn = page

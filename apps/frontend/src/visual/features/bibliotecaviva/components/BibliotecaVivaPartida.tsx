@@ -61,10 +61,6 @@ export default function BibliotecaVivaPartida() {
 	const requirements = bibliotecaVivaRequirements(snapshot)
 	const phase = BIBLIOTECAVIVA_PHASES[selected]
 	const canWork = selected <= current
-	const waitingConfirmation = Boolean(
-		snapshot.persistence?.pendingCheckpoint &&
-			snapshot.persistence.pendingCheckpoint !== 'draft',
-	)
 	const complete =
 		state.reportSubmitted && Boolean(snapshot.persistence?.finalReceipt)
 	const frozen = state.artifactSubmitted
@@ -272,64 +268,22 @@ export default function BibliotecaVivaPartida() {
 			</div>
 
 			{snapshot.persistence &&
-			snapshot.persistence.status !== 'synchronized' &&
-			snapshot.persistence.status !== 'initializing' ? (
+			(snapshot.persistence.status === 'offline' ||
+				snapshot.persistence.status === 'error') ? (
 				<section
 					className={styles.notice}
-					aria-label="Estado de los entregables"
+					aria-label="Estado de la sincronización"
 					aria-live="polite"
 				>
 					<strong>
-						{snapshot.persistence.status === 'sending' ||
-						snapshot.persistence.status === 'pending'
-							? 'Guardando los productos'
-							: snapshot.persistence.status === 'conflict'
-								? 'Hay otra versión del expediente'
-								: snapshot.persistence.status === 'offline'
-									? 'Sin conexión; se conserva tu trabajo'
-									: 'No se confirmó la recepción'}
+						{snapshot.persistence.status === 'offline'
+							? 'Sin conexión; tu trabajo se sincronizará automáticamente'
+							: 'No se pudo sincronizar; se reintentará automáticamente'}
 					</strong>
 					<p>
 						{snapshot.persistence.message ??
-							'Se conserva tu trabajo en este navegador.'}
+							'El servidor conserva la fuente de verdad del expediente.'}
 					</p>
-					{waitingConfirmation ? (
-						<p>
-							Se conserva la versión exacta que intentaste presentar. Reintenta
-							para comprobar si fue recibida antes de editarla.
-						</p>
-					) : null}
-					<button
-						type="button"
-						disabled={busy}
-						onClick={() =>
-							perform(
-								() => store.synchronize(),
-								'Sincronización comprobada. Los productos con recibo están guardados en el servidor.',
-							)
-						}
-					>
-						Reintentar sincronización
-					</button>
-					{snapshot.persistence?.status === 'conflict' ? (
-						<button
-							type="button"
-							disabled={busy}
-							onClick={() =>
-								perform(
-									() => store.restoreServerCopy(),
-									'Se conservó una copia local de respaldo y se recuperó el expediente del servidor.',
-								)
-							}
-						>
-							Conservar respaldo local y cargar versión del servidor
-						</button>
-					) : null}
-					{registry?.status === 'other-session' ? (
-						<button type="button" onClick={() => void registry.continueHere()}>
-							Continuar este registro aquí
-						</button>
-					) : null}
 				</section>
 			) : null}
 

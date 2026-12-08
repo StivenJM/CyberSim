@@ -290,6 +290,40 @@ observación/hipótesis/conclusión. El texto libre es suficiente para guardar.
 - Un timeout no duplica la entrega: la operación es idempotente por
   `operationId` y la entrega es única por intento.
 
+## Sincronización con el servidor
+
+El servidor es la fuente de verdad del expediente y del registro de actividad.
+La copia local es una proyección de solo lectura más una cola durable de
+operaciones pendientes; nunca compite con el servidor.
+
+- Al entrar, si el servidor tiene una revisión del expediente, esa revisión se
+  adopta. Una copia local antigua no produce un conflicto visible: se reemplaza
+  por la del servidor.
+- Las ediciones locales que todavía no se confirmaron se conservan en una cola
+  durable (`outbox`) con un `operationId` idempotente. La cola se drena en orden
+  FIFO; un reintento nunca duplica un producto.
+- Si la revisión base de una operación quedó atrás, el cliente la reancla a la
+  última revisión del servidor y la reenvía con un `operationId` nuevo. La
+  reconciliación es automática y no requiere una decisión del estudiante.
+- Si el servidor ya aplicó la operación (su `operationId` aparece en los
+  recibos), el cliente adopta el resultado sin reenviarla.
+- El servidor sigue imponiendo las reglas del dominio: el diagnóstico inicial no
+  se reemplaza y la entrega técnica congelada no se reescribe. Una presentación
+  obsoleta que el servidor rechaza hace que el cliente adopte esa verdad.
+- Las revisiones de notas son apéndices: ante una versión más reciente, el
+  cliente agrega una revisión nueva sobre la última del servidor. El texto no se
+  descarta y no se muestra un diálogo de conflicto.
+- Los borradores de anotación usan el último valor escrito. Al abrir la nota se
+  presenta la copia más reciente disponible, sin preguntar cuál usar.
+- Los eventos del registro son apéndices con secuencia por sesión. Un conflicto
+  de secuencia se renumera y se reintenta; un evento inválido se mueve a
+  cuarentena y no bloquea el resto de la cola.
+- La interfaz solo informa un estado no bloqueante: sin conexión o error con
+  reintento automático. El guardado normal y la reconciliación son silenciosos.
+
+El registro de las 32 situaciones evaluadas y su estado vive en
+[`odd/tasks/server-authoritative-sync.md`](../../odd/tasks/server-authoritative-sync.md).
+
 ## Contrato JSON
 
 Nombre: `cybersim-registro-{scenarioSlug}-{attemptId}-{exportTimestampUTC}.json`.

@@ -62,4 +62,25 @@ test.describe('Selección y progresión de niveles', () => {
 		// El recorrido nos lleva a la ruta del juego ('/').
 		await expect(page).toHaveURL(/\/$/)
 	})
+
+	test('el ejercicio de AndinaPay abre primero la partida', async ({
+		page,
+	}) => {
+		await mockDatosVacios(page)
+		await sembrarSesion(page, { role: 'estudiante', confirmado: true })
+
+		await page.goto('/seleccion-niveles')
+
+		await page
+			.getByRole('button', { name: /AndinaPay: un aviso por investigar/ })
+			.click()
+		await page
+			.getByRole('button', { name: /^(Empezar|Continuar|Repetir)$/ })
+			.click()
+
+		await expect(page).toHaveURL(/\/fases-partida$/)
+		await expect(
+			page.getByRole('heading', { name: 'Un aviso por investigar' }),
+		).toBeVisible()
+	})
 })

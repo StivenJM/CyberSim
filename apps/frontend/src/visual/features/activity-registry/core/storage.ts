@@ -120,6 +120,12 @@ export class ActivityStorage {
 		await this.put('operations', operation)
 	}
 
+	async putOperationDead(
+		operation: StoredOperation & { error: string },
+	): Promise<void> {
+		await this.put('dead', operation)
+	}
+
 	async listOperations(attemptId: string): Promise<readonly StoredOperation[]> {
 		const all = await this.all<StoredOperation>('operations')
 		return all

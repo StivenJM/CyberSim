@@ -220,9 +220,7 @@ test.beforeEach(async ({ page }) => {
 
 async function openDiagnosis(page: Page) {
 	await page.goto('/fases-partida')
-	const entendido = page.getByRole('button', { name: 'Entendido', exact: true })
-	await expect(entendido).toBeVisible({ timeout: 15_000 })
-	await entendido.click()
+	await expect(page.locator('[data-registry-status="ready"]')).toHaveCount(1)
 
 	await page.getByRole('button', { name: /Diagnóstico fundamentado/ }).click()
 	await expect(page.getByText('Al menos una fuente conservada')).toHaveCount(0)

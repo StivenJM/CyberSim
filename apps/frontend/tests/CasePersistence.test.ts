@@ -209,7 +209,40 @@ describe('confirmed phase persistence', () => {
 			'final-receipt',
 		)
 	})
-	it('does not overwrite another browser and preserves a local conflict backup before recovery', async () => {
+	it('adopts the server when the local copy is old, without a conflict prompt', async () => {
+		const h = await setup()
+		const a = h.make()
+		const b = h.make()
+		await a.store.connect(a.client, 'activity-1')
+		a.store.updateWork({ diagnosisDraft: 'Server-owned draft' })
+		await a.store.synchronize()
+		// B built an old local copy before the server advanced.
+		b.store.updateWork({ diagnosisDraft: 'Old local copy' })
+		expect(b.store.getSnapshot().persistence?.serverRevision).toBe(0)
+		await b.store.connect(b.client, 'activity-1')
+		expect(b.store.getSnapshot().persistence?.status).toBe('synchronized')
+		expect(b.store.getSnapshot().work.diagnosisDraft).toBe('Server-owned draft')
+	})
+	it('rebases a draft queued offline against a newer server revision', async () => {
+		const h = await setup()
+		const a = h.make()
+		const b = h.make()
+		await a.store.connect(a.client, 'activity-1')
+		await b.store.connect(b.client, 'activity-1')
+		h.setOffline(true)
+		b.store.updateWork({ diagnosisDraft: 'Offline draft from B' })
+		await expect(b.store.synchronize()).rejects.toThrow()
+		h.setOffline(false)
+		a.store.updateWork({ diagnosisDraft: 'Server advanced by A' })
+		await a.store.synchronize()
+		await b.store.synchronize()
+		expect(b.store.getSnapshot().persistence?.status).toBe('synchronized')
+		expect((await h.read()).caseEvidence?.snapshot).toHaveProperty(
+			'work.diagnosisDraft',
+			'Offline draft from B',
+		)
+	})
+	it('lets the server keep the last draft without asking the student to resolve', async () => {
 		const h = await setup()
 		const a = h.make(),
 			b = h.make()
@@ -218,23 +251,12 @@ describe('confirmed phase persistence', () => {
 		a.store.updateWork({ diagnosisDraft: 'Draft from browser A' })
 		await a.store.synchronize()
 		b.store.updateWork({ diagnosisDraft: 'Draft from browser B' })
-		await expect(b.store.synchronize()).rejects.toThrow()
-		expect(b.store.getSnapshot().persistence?.status).toBe('conflict')
+		await b.store.synchronize()
+		expect(b.store.getSnapshot().persistence?.status).toBe('synchronized')
 		expect((await h.read()).caseEvidence?.snapshot).toHaveProperty(
 			'work.diagnosisDraft',
-			'Draft from browser A',
+			'Draft from browser B',
 		)
-		await b.store.restoreServerCopy()
-		expect(b.store.getSnapshot().work.diagnosisDraft).toBe(
-			'Draft from browser A',
-		)
-		expect(
-			[...b.storage.values.entries()].some(
-				([key, value]) =>
-					key.includes('conflict-backup') &&
-					value.includes('Draft from browser B'),
-			),
-		).toBe(true)
 	})
 	it('does not report offline draft text as a received product', async () => {
 		const h = await setup()

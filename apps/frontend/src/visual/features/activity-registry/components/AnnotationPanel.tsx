@@ -134,8 +134,7 @@ export function AnnotationPanel() {
 					<div className={styles.statusLine}>
 						<span
 							className={`${styles.dot} ${
-								annotation.editorState === 'error' ||
-								annotation.editorState === 'conflict'
+								annotation.editorState === 'error'
 									? styles.dotError
 									: annotation.editorState === 'saving'
 										? styles.dotPending
@@ -147,19 +146,6 @@ export function AnnotationPanel() {
 						<span>{statusText}</span>
 						<span className={styles.meta}>{annotation.text.length}/10000</span>
 					</div>
-					{annotation.remoteDraft ? (
-						<div className={styles.banner}>
-							Hay una versión más reciente guardada en otro navegador.
-							<button
-								type="button"
-								className={styles.chipButton}
-								onClick={registry.useRemoteDraft}
-								style={{ marginLeft: 8 }}
-							>
-								Usar la versión remota
-							</button>
-						</div>
-					) : null}
 					{note && note.revisions.length > 1 ? (
 						<section>
 							<button

@@ -103,17 +103,6 @@ async function mockRegistro(page: Parameters<typeof mockDatosVacios>[0]) {
 	})
 }
 
-async function cerrarAvisoRegistro(
-	page: Parameters<typeof mockDatosVacios>[0],
-) {
-	const entendido = page.getByRole('button', {
-		name: 'Entendido',
-		exact: true,
-	})
-	await expect(entendido).toBeVisible({ timeout: 15_000 })
-	await entendido.click()
-}
-
 test.describe('Anotaciones con un único modo de selección', () => {
 	test.beforeEach(async ({ page }) => {
 		await mockDatosVacios(page)
@@ -133,7 +122,6 @@ test.describe('Anotaciones con un único modo de selección', () => {
 
 		const nodo = page.getByText('PC Director').first()
 		await expect(nodo).toBeVisible({ timeout: 15_000 })
-		await cerrarAvisoRegistro(page)
 
 		await page
 			.getByRole('button', { name: 'Activar modo anotación', exact: true })
@@ -203,7 +191,6 @@ test.describe('Anotaciones con un único modo de selección', () => {
 			.getByRole('button', { name: 'Este PC', exact: true })
 			.first()
 		await expect(icono).toBeVisible({ timeout: 15_000 })
-		await cerrarAvisoRegistro(page)
 
 		await page
 			.getByRole('button', { name: 'Activar modo anotación', exact: true })
@@ -222,7 +209,6 @@ test.describe('Anotaciones con un único modo de selección', () => {
 		page,
 	}) => {
 		await page.goto('/redes')
-		await cerrarAvisoRegistro(page)
 
 		const toggle = page.getByRole('button', { name: /modo anotación/i })
 		await expect(toggle).toBeVisible({ timeout: 15_000 })

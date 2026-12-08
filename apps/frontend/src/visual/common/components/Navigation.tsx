@@ -7,6 +7,7 @@ const NavigationLink: React.FC<{
 	icon: React.ReactNode
 	label: string
 	to: string
+	onClick?: () => void
 	forceInactive?: boolean
 	'data-tour'?: string
 	tooltipPosition?: 'top' | 'bottom' | 'left' | 'right'
@@ -14,6 +15,7 @@ const NavigationLink: React.FC<{
 	icon,
 	label,
 	to,
+	onClick,
 	forceInactive = false,
 	'data-tour': dataTour,
 	tooltipPosition = 'top',
@@ -23,6 +25,7 @@ const NavigationLink: React.FC<{
 			<NavLink
 				aria-label={label}
 				to={to}
+				onClick={onClick}
 				className={({ isActive }) =>
 					`${styles.dockItem} ${isActive && !forceInactive ? styles.active : ''}`
 				}

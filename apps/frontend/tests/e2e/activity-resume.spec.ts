@@ -75,9 +75,7 @@ test('a clean browser resumes the server-owned practice attempt instead of creat
 		})
 	})
 	await page.goto('/fases-partida')
-	await expect(
-		page.getByRole('heading', { name: 'Registro de tu recorrido' }),
-	).toBeVisible()
+	await expect(page.locator('[data-registry-status="ready"]')).toHaveCount(1)
 	expect(createRequests).toBe(1)
 	expect(opened).toEqual([`/api/registro/${id}/sessions`])
 	const mode = await page.evaluate(

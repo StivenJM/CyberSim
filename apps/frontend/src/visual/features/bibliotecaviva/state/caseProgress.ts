@@ -217,14 +217,27 @@ export function createBibliotecaVivaStore(
 			true,
 		)
 	const pendingKey = () => `${key}:pending:${client?.attemptId ?? 'unbound'}`
+	const releasePending = () => {
+		try {
+			storage.setItem(pendingKey(), 'null')
+		} catch {
+			// The in-memory release still allows a new attempt this session.
+		}
+		pending = null
+	}
 	const fail = (cause: unknown) => {
 		const status = cause instanceof CaseSubmissionError ? cause.status : null
+		const retryable =
+			status === 0 ||
+			status === 409 ||
+			(status !== null && status >= 500) ||
+			status === null
 		sync({
-			status: status === 409 ? 'conflict' : status === 0 ? 'offline' : 'error',
+			status: status === 0 ? 'offline' : retryable ? 'pending' : 'error',
 			message:
 				cause instanceof Error
 					? cause.message
-					: 'No se confirmó la recepción del expediente.',
+					: 'Se reintentará la sincronización automáticamente.',
 		})
 	}
 	const adopt = (evidence: CaseEvidence, preserveNewDraft = false) => {
@@ -251,7 +264,7 @@ export function createBibliotecaVivaStore(
 			true,
 		)
 	}
-	const sendPending = async () => {
+	const sendPending = async (attempt = 0): Promise<void> => {
 		if (!client || !pending)
 			throw new Error('El expediente aún no se ha conectado con el servidor.')
 		if (!writable)
@@ -264,7 +277,7 @@ export function createBibliotecaVivaStore(
 		sync({
 			status: 'sending',
 			pendingCheckpoint: sent.checkpoint,
-			message: 'Esperando confirmación de recepción.',
+			message: 'Sincronizando con el servidor.',
 		})
 		try {
 			const evidence = await client.submit(sent)
@@ -277,18 +290,60 @@ export function createBibliotecaVivaStore(
 			pending = null
 			adopt(evidence, newer && isLatest)
 		} catch (cause) {
+			if (
+				cause instanceof CaseSubmissionError &&
+				cause.status === 409 &&
+				attempt < 3
+			) {
+				const remote = await client.load().catch(() => null)
+				if (remote) {
+					if (
+						remote.receipts.some(
+							(entry) => entry.operationId === sent.operationId,
+						)
+					) {
+						releasePending()
+						adopt(remote)
+						return
+					}
+					const alreadySealed =
+						sent.checkpoint !== 'draft' &&
+						remote.checkpoints.some(
+							(entry) => entry.checkpoint === sent.checkpoint,
+						)
+					if (alreadySealed) {
+						releasePending()
+						adopt(remote)
+						return
+					}
+					pending = {
+						...sent,
+						operationId: crypto.randomUUID(),
+						expectedCaseRevision: remote.revision,
+					}
+					try {
+						storage.setItem(pendingKey(), JSON.stringify(pending))
+					} catch {
+						// The in-memory retry still carries the rebased request.
+					}
+					await sendPending(attempt + 1)
+					return
+				}
+			}
 			const nonRetryable =
 				cause instanceof CaseSubmissionError &&
 				(cause.status === 400 ||
 					cause.status === 422 ||
 					(cause.status === 409 && cause.code.startsWith('DELIVERABLE_')))
 			if (nonRetryable) {
-				try {
-					storage.setItem(pendingKey(), 'null')
-				} catch {
-					// The in-memory release still allows a new attempt this session.
+				releasePending()
+				const remote = await client.load().catch(() => null)
+				if (remote) {
+					adopt(remote)
+					return
 				}
-				pending = null
+				fail(cause)
+				throw cause
 			}
 			fail(cause)
 			throw cause
@@ -301,10 +356,6 @@ export function createBibliotecaVivaStore(
 		if (!client?.attemptId)
 			throw new Error(
 				'Conecta el expediente antes de confirmar un producto. Tus borradores se conservan.',
-			)
-		if (snapshot.persistence?.status === 'conflict')
-			throw new Error(
-				'Resuelve la diferencia con la copia del servidor antes de guardar.',
 			)
 		if (pending) await sendPending()
 		pending = {
@@ -320,6 +371,25 @@ export function createBibliotecaVivaStore(
 			throw new Error(
 				'No se pudo conservar la solicitud de entrega. Exporta tu copia local antes de reintentar.',
 			)
+		}
+		await sendPending()
+	}
+	const enqueueDraft = async (
+		baseRevision: number,
+		body: BibliotecaVivaCaseSnapshot,
+	) => {
+		if (!writable) return
+		save({ ...snapshot, state: body.state, work: body.work })
+		pending = {
+			operationId: crypto.randomUUID(),
+			checkpoint: 'draft',
+			expectedCaseRevision: baseRevision,
+			snapshot: body,
+		}
+		try {
+			storage.setItem(pendingKey(), JSON.stringify(pending))
+		} catch {
+			// The in-memory request still reaches the server this session.
 		}
 		await sendPending()
 	}
@@ -359,12 +429,23 @@ export function createBibliotecaVivaStore(
 			pending = JSON.parse(
 				storage.getItem(pendingKey()) ?? 'null',
 			) as PendingCaseSubmission<BibliotecaVivaCaseSnapshot> | null
+			const localPayload = payload(snapshot)
+			const localBase = snapshot.persistence?.serverRevision ?? 0
 			if (
+				remote &&
 				pending &&
-				remote?.receipts.some(
+				remote.receipts.some(
 					(entry) => entry.operationId === pending?.operationId,
 				)
 			) {
+				const stillNewer =
+					fingerprint(localPayload) !== fingerprint(pending.snapshot)
+				releasePending()
+				adopt(remote, stillNewer)
+				if (stillNewer) await enqueueDraft(remote.revision, localPayload)
+				return
+			}
+			if (remote && pending) {
 				await sendPending()
 				return
 			}
@@ -372,37 +453,20 @@ export function createBibliotecaVivaStore(
 				const remoteSnapshot = normalizeSnapshot(
 					remote.snapshot as unknown as BibliotecaVivaCaseSnapshot,
 				)
-				const same =
-					fingerprint(payload(snapshot)) === fingerprint(remoteSnapshot)
-				const localIsEmpty =
-					snapshot.revision === 0 &&
-					snapshot.state.executions.length === 0 &&
-					!snapshot.work.diagnosisDraft &&
-					!snapshot.state.sealedDiagnosis
-				if (
-					!same &&
-					!localIsEmpty &&
-					snapshot.persistence?.serverRevision !== remote.revision &&
-					snapshot.persistence?.contentHash !== remote.contentHash
-				) {
-					sync({
-						status: 'conflict',
-						message:
-							'El servidor contiene otra versión del expediente. Conserva tu copia local antes de cargar la versión guardada.',
-					})
-					return
-				}
-				adopt(remote, !same && !localIsEmpty)
-			} else {
-				sync({
-					serverRevision: 0,
-					contentHash: null,
-					status: 'pending',
-					message:
-						'Los borradores se conservan; los productos requieren confirmación del servidor.',
-				})
-				await submit('draft', snapshot)
+				const same = fingerprint(localPayload) === fingerprint(remoteSnapshot)
+				const localOnlyEdit = !same && localBase === remote.revision
+				adopt(remote)
+				if (localOnlyEdit) await enqueueDraft(remote.revision, localPayload)
+				return
 			}
+			sync({
+				serverRevision: 0,
+				contentHash: null,
+				status: 'pending',
+				message:
+					'Los borradores se conservan; el servidor confirmará los productos.',
+			})
+			await submit('draft', snapshot)
 		} catch (cause) {
 			fail(cause)
 		}

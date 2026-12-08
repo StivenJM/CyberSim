@@ -155,9 +155,9 @@ export function Bitacora() {
 			: registry.syncState === 'pending'
 				? `${registry.pendingCount} cambios pendientes`
 				: registry.syncState === 'offline'
-					? 'Sin conexión; los cambios quedan en este navegador'
+					? 'Sin conexión; los cambios se sincronizarán automáticamente'
 					: registry.syncState === 'conflict'
-						? 'Hay una versión más reciente'
+						? 'Sincronizando…'
 						: 'Sincronización bloqueada'
 
 	return (

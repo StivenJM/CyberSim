@@ -280,7 +280,14 @@ export default function LevelSelectionMenuList() {
 				escenarioCompleto.contentHash,
 			)
 			setSelectedEscenario(escenarioCompleto)
-			navigate('/')
+			// AndinaPay opens in Partida so the student reads the case before the
+			// office. Routing on entry also covers resumed attempts whose briefing
+			// was already acknowledged.
+			navigate(
+				escenarioCompleto.exercise?.caseId === 'cwe-321-andinapay'
+					? '/fases-partida'
+					: '/',
+			)
 		}
 	}
 

@@ -49,6 +49,30 @@ test('muestra primero el encargo sin controles de solución y permite consultar 
 	).toBe(true)
 })
 
+test('la navegación lateral entra a la oficina sin quedar atrapada en la partida', async ({
+	page,
+}) => {
+	await page.goto('/fases-partida')
+	await expect(
+		page.getByRole('heading', { name: 'Un aviso por investigar' }),
+	).toBeVisible()
+	await page.getByRole('link', { name: 'Oficina', exact: true }).click()
+	await expect(page).toHaveURL(/\/$/)
+	await expect(page.locator('canvas').first()).toBeVisible()
+})
+
+test('el acceso a Dispositivos desde la partida abre el puesto de trabajo', async ({
+	page,
+}) => {
+	await page.goto('/fases-partida')
+	await expect(
+		page.getByRole('heading', { name: 'Un aviso por investigar' }),
+	).toBeVisible()
+	await page.getByRole('button', { name: 'Dispositivos', exact: true }).click()
+	await expect(page).toHaveURL(/\/$/)
+	await expect(page.locator('canvas').first()).toBeVisible()
+})
+
 test('conserva borradores, contrasta una entrega con fallos y cierra sin simular aprobación', async ({
 	page,
 }) => {

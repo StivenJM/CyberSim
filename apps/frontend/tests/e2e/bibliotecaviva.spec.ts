@@ -32,6 +32,18 @@ test.beforeEach(async ({ page }) => {
 	await injectScenario(page)
 })
 
+test('la navegación lateral entra a la oficina desde la partida', async ({
+	page,
+}) => {
+	await page.goto('/fases-partida')
+	await expect(
+		page.getByRole('heading', { name: 'BibliotecaViva', exact: true }),
+	).toBeVisible()
+	await page.getByRole('link', { name: 'Oficina', exact: true }).click()
+	await expect(page).toHaveURL(/\/$/)
+	await expect(page.locator('canvas').first()).toBeVisible()
+})
+
 test('sigue el aviso hasta el portal y reproduce la exposición del reporte', {
 	tag: '@slow',
 }, async ({ page }) => {

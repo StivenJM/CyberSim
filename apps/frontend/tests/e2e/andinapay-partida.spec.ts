@@ -175,7 +175,7 @@ test('consultar el aviso permite avanzar sin adjuntar archivos por separado', {
 }, async ({ page }) => {
 	test.setTimeout(180_000)
 	await page.goto('/fases-partida')
-	await page.getByRole('link', { name: 'Ir al puesto de trabajo' }).click()
+	await page.getByRole('link', { name: 'Oficina', exact: true }).click()
 	await expect(page.locator('canvas').first()).toBeVisible({ timeout: 30_000 })
 	await page.getByRole('button', { name: 'Dispositivos', exact: true }).click()
 	const icon = page.getByRole('button', {

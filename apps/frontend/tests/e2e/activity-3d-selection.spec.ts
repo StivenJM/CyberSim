@@ -78,7 +78,7 @@ test('right-clicking the analyst PC sends a valid selection event', {
 		})
 	})
 	await page.goto('/fases-partida')
-	await page.getByRole('link', { name: 'Ir al puesto de trabajo' }).click()
+	await page.getByRole('link', { name: 'Oficina', exact: true }).click()
 	await expect(page.locator('canvas').first()).toBeVisible()
 	await expect(async () => {
 		if (!selection) {

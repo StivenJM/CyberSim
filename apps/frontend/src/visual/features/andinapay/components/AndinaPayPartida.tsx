@@ -10,7 +10,6 @@
 } from '@cybersim/exercises'
 import type { ActivityNoteType } from '@cybersim/scenario-contract'
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { useAndinaPayCase } from '../hooks/useAndinaPayCase'
 import {
@@ -319,20 +318,6 @@ export default function AndinaPayPartida() {
 							Puedes consultar esta consigna. Sus herramientas se habilitarán
 							cuando hayas registrado los productos de las fases anteriores.
 						</p>
-					)}
-					{selected === 0 && (
-						<div className={styles.actions}>
-							<Link
-								to="/"
-								onClick={() => update({ briefingAcknowledged: true })}
-							>
-								Ir al puesto de trabajo
-							</Link>
-							<p className={styles.muted}>
-								Lee el aviso del incidente en Correo. Puedes escribir notas
-								sobre los elementos que selecciones mientras investigas.
-							</p>
-						</div>
 					)}
 					{selected === 1 && canWork && (
 						<div className={styles.form}>

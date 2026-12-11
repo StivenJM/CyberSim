@@ -308,7 +308,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 					seed.id * 100 + 1,
 					TipoDispositivo.SERVER,
 					'Servidor AndeanLogix',
-					'Seguimiento p├║blico y panel administrativo',
+					'Seguimiento público y panel administrativo',
 					{ x: -2.5, y: 0, z: 0, rotacionY: 180 },
 					[redDeCaso],
 				),

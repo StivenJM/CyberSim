@@ -284,7 +284,8 @@ export default function LevelSelectionMenuList() {
 			// office. Routing on entry also covers resumed attempts whose briefing
 			// was already acknowledged.
 			navigate(
-				escenarioCompleto.exercise?.caseId === 'cwe-321-andinapay'
+				escenarioCompleto.exercise?.caseId === 'cwe-321-andinapay' ||
+					escenarioCompleto.exercise?.caseId === 'cwe-434-talentoandino'
 					? '/fases-partida'
 					: '/',
 			)

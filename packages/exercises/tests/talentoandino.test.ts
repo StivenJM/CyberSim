@@ -6,6 +6,7 @@ import {
 	TA_POLICY_INITIAL,
 	type TaPolicy,
 	type TaState,
+	talentoAndinoStateFor,
 	verifyTalentoAndino,
 } from '../src/talentoandino/model.js'
 
@@ -32,13 +33,24 @@ function delivered(policy: TaPolicy = REFERENCE): TaState {
 	return state
 }
 
+function withInventory(
+	policy: TaPolicy,
+	actions: readonly ('migrate:LG01' | 'quarantine:LG02' | 'quarantine:LG03')[],
+): TaState {
+	return talentoAndinoStateFor(policy, actions)
+}
+
 describe('talentoAndino exercise', () => {
-	it('starts accepting dangerous and oversized uploads', () => {
+	it('starts accepting dangerous and oversized uploads and without a controlled channel', () => {
 		const report = verifyTalentoAndino(createTalentoAndinoState())
 
-		expect(report.B).toBe(true)
+		// The initial policy accepts every legitimate document, but a direct public
+		// origin is the only retrieval path: the functional battery cannot pass
+		// without the mediated delivery.
+		expect(report.B).toBe(false)
 		expect(report.Q).toBe(false)
 		expect(report.C['TA-C1']).toBe(false)
+		expect(report.residualExposure).toBe(true)
 	})
 
 	it('reaches B, Q and C with V2/L1/N1 and a contained delivery', () => {
@@ -83,9 +95,37 @@ describe('talentoAndino exercise', () => {
 		expect(report.Q).toBe(false)
 	})
 
+	it('fails Q when private storage keeps an un-migrated historical public link', () => {
+		const report = verifyTalentoAndino(
+			withInventory(REFERENCE, ['quarantine:LG02', 'quarantine:LG03']),
+		)
+		// LG01 remains on its previous public origin until it is migrated.
+		expect(report.Q).toBe(false)
+	})
+
+	it('exposes content through the direct channel even when the handler is selected', () => {
+		const report = verifyTalentoAndino(
+			delivered({ ...REFERENCE, storage: 'S0', delivery: 'D1' }),
+		)
+		expect(report.Q).toBe(false)
+	})
+
 	it('fails C and reports residual exposure with provisional publication', () => {
 		const report = verifyTalentoAndino(
 			delivered({ ...REFERENCE, publication: 'P0' }),
+		)
+		expect(report.C['TA-C1']).toBe(false)
+		expect(report.residualExposure).toBe(true)
+	})
+
+	it('keeps C failing when private storage and the handler trust provisional admission', () => {
+		const report = verifyTalentoAndino(
+			delivered({
+				...REFERENCE,
+				storage: 'S2',
+				delivery: 'D1',
+				publication: 'P0',
+			}),
 		)
 		expect(report.C['TA-C1']).toBe(false)
 		expect(report.residualExposure).toBe(true)
@@ -104,6 +144,18 @@ describe('talentoAndino exercise', () => {
 		expect(verifyTalentoAndino(state).B).toBe(false)
 	})
 
+	it('checks the delivered inventory instead of applying the quarantine itself', () => {
+		const onlyLg02 = withInventory(REFERENCE, [
+			'quarantine:LG02',
+			'migrate:LG01',
+		])
+		const report = verifyTalentoAndino(onlyLg02)
+		expect(report.Q).toBe(false)
+		expect(report.checks.find((check) => check.id === 'TA-Q5')?.passed).toBe(
+			false,
+		)
+	})
+
 	it('rejects an unsupported policy value and an unknown fixture', () => {
 		const state = createTalentoAndinoState()
 		expect(
@@ -116,6 +168,13 @@ describe('talentoAndino exercise', () => {
 		expect(
 			applyTalentoAndino(state, { kind: 'receive', fixtureId: 'T99' }),
 		).toMatchObject({ ok: false, code: 'UNSUPPORTED_INPUT' })
+		expect(
+			applyTalentoAndino(state, {
+				kind: 'inventory',
+				action: 'destroy' as never,
+				id: 'LG02',
+			}),
+		).toMatchObject({ ok: false, code: 'INVENTORY_ACTION_REJECTED' })
 	})
 
 	it('assigns chronological handles independently from internal names', () => {
@@ -138,7 +197,41 @@ describe('talentoAndino exercise', () => {
 		expect(second.state.nextInternalId).toBe(100)
 	})
 
-	it('keeps the legacy inventory when the delivered policy is applied', () => {
+	it('resolves the same handle twice without duplicating the object', () => {
+		const received = applyTalentoAndino(createTalentoAndinoState(REFERENCE), {
+			kind: 'receive',
+			fixtureId: 'T01',
+		})
+		if (!received.ok) throw new Error(received.code)
+		const handle = received.state.pending.at(-1)?.handle ?? ''
+		const first = applyTalentoAndino(received.state, {
+			kind: 'resolve',
+			handle,
+		})
+		if (!first.ok) throw new Error(first.code)
+		const second = applyTalentoAndino(first.state, {
+			kind: 'resolve',
+			handle,
+		})
+		if (!second.ok) throw new Error(second.code)
+		expect(second.state.objects).toHaveLength(1)
+		expect(second.state.nextInternalId).toBe(101)
+		expect(second.effects).toContain(`replay:resolve:${handle}`)
+	})
+
+	it('does not let the assigned recruiter serve another owner', () => {
+		const state = withInventory(REFERENCE, ['migrate:LG01'])
+		expect(
+			applyTalentoAndino(state, {
+				kind: 'retrieve',
+				reference: 'LG03',
+				actor: 'reclutador-1',
+				channel: 'handler',
+			}),
+		).toMatchObject({ ok: false, code: 'FORBIDDEN' })
+	})
+
+	it('keeps the legacy inventory available when the delivered policy is applied', () => {
 		const report = verifyTalentoAndino(delivered())
 		expect(report.checks.find((check) => check.id === 'TA-B2')?.passed).toBe(
 			true,
@@ -154,5 +247,34 @@ describe('talentoAndino exercise', () => {
 			delivery: 'D0',
 			publication: 'P0',
 		})
+	})
+
+	it('admits a legitimate document exactly at the limit and rejects one byte over', () => {
+		const limit = verifyTalentoAndino(delivered())
+		expect(limit.checks.find((check) => check.id === 'TA-Q2')?.passed).toBe(
+			true,
+		)
+		const received = applyTalentoAndino(createTalentoAndinoState(REFERENCE), {
+			kind: 'receive',
+			fixtureId: 'T06',
+		})
+		if (!received.ok) throw new Error(received.code)
+		const handle = received.state.pending.at(-1)?.handle ?? ''
+		const resolved = applyTalentoAndino(received.state, {
+			kind: 'resolve',
+			handle,
+		})
+		if (!resolved.ok) throw new Error(resolved.code)
+		expect(resolved.effects).toContain('rejected_size')
+		expect(resolved.state.objects).toHaveLength(0)
+	})
+
+	it('does not count a technical failure as a rejected dangerous file', () => {
+		const state = createTalentoAndinoState(REFERENCE)
+		expect(
+			applyTalentoAndino(state, { kind: 'receive', fixtureId: 'T99' }),
+		).toMatchObject({ ok: false, code: 'UNSUPPORTED_INPUT' })
+		expect(state.rejected).toHaveLength(0)
+		expect(state.objects).toHaveLength(0)
 	})
 })

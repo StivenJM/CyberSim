@@ -14,6 +14,7 @@ import {
 import type { DefinicionEscenario } from '../../shared/types/EscenarioTypes'
 import { ANDINAPAY_PHASES } from '../../visual/features/andinapay/state/caseProgress'
 import { BIBLIOTECAVIVA_PHASES } from '../../visual/features/bibliotecaviva/state/phases'
+import { TA_PHASES } from '../../visual/features/talentoandino/state/phases'
 import { ColoresRed } from '../colores'
 
 /**
@@ -60,17 +61,12 @@ const SEEDS: readonly ExerciseSeed[] = [
 		id: 103,
 		caseId: 'cwe-434-talentoandino',
 		slug: 'talentoandino-cargas-seguras',
-		titulo: 'TalentoAndino: admisión de archivos',
+		titulo: 'TalentoAndino: archivos inesperados',
 		descripcion:
-			'El portal guarda lo que el candidato sube y lo sirve desde una carpeta pública. Implantar admisión, cuarentena y entrega mediada.',
+			'Reclutamiento reportó páginas inesperadas y archivos que no reconoce. Investiga la carga de documentos, realiza una intervención y comprueba que las postulaciones legítimas sigan funcionando.',
 		zona: 'TalentoAndino · Estación de Análisis',
-		dispositivo: 'TA-IR-01',
-		fases: [
-			'Familiarización',
-			'Diagnóstico D1',
-			'Admisión y cuarentena',
-			'Pruebas e informe',
-		],
+		dispositivo: 'PC de TalentoAndino',
+		fases: TA_PHASES.map((phase) => phase.name),
 	},
 	{
 		id: 104,
@@ -171,6 +167,7 @@ function dispositivoDeCaso(
 function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 	const isAndinaPay = seed.caseId === 'cwe-321-andinapay'
 	const isBibliotecaViva = seed.caseId === 'cwe-89-bibliotecaviva'
+	const isTalentoAndino = seed.caseId === 'cwe-434-talentoandino'
 	const redes = isAndinaPay
 		? [
 				{ nombre: 'LAB', color: ColoresRed.CIAN },
@@ -248,6 +245,39 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 		},
 	]
 
+	const espaciosTalentoAndino = [
+		{
+			id: 1,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100,
+					TipoDispositivo.WORKSTATION,
+					'PC de TalentoAndino',
+					'Correo, Portal TalentoAndino y Visual Studio Code',
+					{ x: 0, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 2,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 1,
+					TipoDispositivo.SERVER,
+					'Servidor de TalentoAndino',
+					'Servicio de documentos del portal',
+					{ x: -2.5, y: 0, z: 0, rotacionY: 180 },
+					[redDeCaso],
+				),
+			],
+		},
+	]
+
 	const espacios = isAndinaPay
 		? [
 				{
@@ -314,23 +344,25 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 			]
 		: isBibliotecaViva
 			? espaciosBibliotecaViva
-			: [
-					{
-						id: 1,
-						mueble: Mueble.MESA,
-						posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
-						dispositivos: [
-							dispositivoDeCaso(
-								seed.id * 100,
-								TipoDispositivo.WORKSTATION,
-								seed.dispositivo,
-								'Expediente, banco y verificador',
-								{ x: 0, y: 0, z: 0, rotacionY: 0 },
-								['LAB'],
-							),
-						],
-					},
-				]
+			: isTalentoAndino
+				? espaciosTalentoAndino
+				: [
+						{
+							id: 1,
+							mueble: Mueble.MESA,
+							posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
+							dispositivos: [
+								dispositivoDeCaso(
+									seed.id * 100,
+									TipoDispositivo.WORKSTATION,
+									seed.dispositivo,
+									'Expediente, banco y verificador',
+									{ x: 0, y: 0, z: 0, rotacionY: 0 },
+									['LAB'],
+								),
+							],
+						},
+					]
 
 	return {
 		id: seed.id,
@@ -353,7 +385,9 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				? (ANDINAPAY_PHASES[index]?.description ?? nombre)
 				: isBibliotecaViva
 					? (BIBLIOTECAVIVA_PHASES[index]?.description ?? nombre)
-					: nombre,
+					: isTalentoAndino
+						? (TA_PHASES[index]?.description ?? nombre)
+						: nombre,
 			faseActual: index === 0,
 			completada: false,
 			objetivos: isAndinaPay
@@ -368,7 +402,14 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 								completado: false,
 							},
 						]
-					: [],
+					: isTalentoAndino
+						? [
+								{
+									descripcion: TA_PHASES[index]?.product ?? nombre,
+									completado: false,
+								},
+							]
+						: [],
 		})),
 		zonas: [
 			{

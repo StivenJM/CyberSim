@@ -12,6 +12,11 @@ import {
 	hasPendingBvLaunch,
 	subscribeBvLaunch,
 } from '../../bibliotecaviva/windowRequests'
+import {
+	clearTaLaunch,
+	hasPendingTaLaunch,
+	subscribeTaLaunch,
+} from '../../talentoandino/windowRequests'
 import Escena3D from '../components/Escena3D'
 import TarjetaEntidadSeleccionada from '../components/TarjetaEntidadSeleccionada'
 import TarjetaZonaActual from '../components/TarjetaZonaActual'
@@ -100,6 +105,35 @@ function VistaOficina() {
 			clearBvLaunch()
 		}
 		const unsubscribe = subscribeBvLaunch(launch)
+		const timer = window.setTimeout(launch, 250)
+		return () => {
+			unsubscribe()
+			window.clearTimeout(timer)
+		}
+	}, [escenario, requestZoomToDevice, setDispositivoSeleccionado])
+
+	useEffect(() => {
+		const launch = () => {
+			if (!hasPendingTaLaunch()) return
+			if (escenario?.exercise?.caseId !== 'cwe-434-talentoandino') return
+			const target = processEntitiesRef
+				.current()
+				.find(
+					(entity) =>
+						entity.objetoConTipo?.tipo?.toUpperCase() === 'WORKSTATION' &&
+						entity.objetoConTipo?.nombre === 'PC de TalentoAndino' &&
+						entity.esInteractiva,
+				)
+			if (!target) return
+			setDispositivoSeleccionado({
+				objetoConTipo: target.objetoConTipo,
+				entidadId: target.entidadId,
+				entidadCompleta: target.entidadCompleta,
+			})
+			requestZoomToDevice(target.position, target.rotacionY)
+			clearTaLaunch()
+		}
+		const unsubscribe = subscribeTaLaunch(launch)
 		const timer = window.setTimeout(launch, 250)
 		return () => {
 			unsubscribe()

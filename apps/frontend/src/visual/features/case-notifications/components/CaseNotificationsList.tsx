@@ -44,12 +44,15 @@ function ObservedIcon() {
 
 export function CaseNotificationsList({
 	records,
+	sender,
 }: {
 	readonly records: readonly NotificationRecord[]
+	readonly sender?: string | null
 }) {
 	if (records.length === 0) return null
 	return (
 		<section className={styles.notifications} aria-label="Mensajes del caso">
+			{sender ? <p className={styles.sender}>{sender}</p> : null}
 			<ol className={styles.list}>
 				{records.map((record) => (
 					<li key={record.id} className={styles.listItem}>

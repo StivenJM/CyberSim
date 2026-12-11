@@ -42,7 +42,13 @@ const EventLogsPanel: React.FC = () => {
 	const caseId = escenario?.exercise?.caseId
 	const notifications = useCaseNotifications(caseId)
 	const isCasePanel =
-		caseId === 'cwe-321-andinapay' || caseId === 'cwe-89-bibliotecaviva'
+		caseId === 'cwe-321-andinapay' ||
+		caseId === 'cwe-89-bibliotecaviva' ||
+		caseId === 'cwe-434-talentoandino'
+	const notificationSender =
+		caseId === 'cwe-434-talentoandino'
+			? 'Diego Salazar · Coordinación técnica'
+			: null
 	const panelLabel = isCasePanel
 		? 'Mensajes del caso'
 		: 'Panel de registros de eventos'
@@ -110,7 +116,10 @@ const EventLogsPanel: React.FC = () => {
 				<section className={styles.logsContent}>
 					{isCasePanel ? (
 						<>
-							<CaseNotificationsList records={notifications.visibleRecords} />
+							<CaseNotificationsList
+								records={notifications.visibleRecords}
+								sender={notificationSender}
+							/>
 							{notifications.visibleRecords.length === 0 ? (
 								<p className={styles.emptyStateSubtext}>
 									{registry?.attemptId

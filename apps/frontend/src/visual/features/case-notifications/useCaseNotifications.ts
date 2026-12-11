@@ -7,6 +7,8 @@ import { useAndinaPayCase } from '../andinapay/hooks/useAndinaPayCase'
 import { andinaPayStorageKey } from '../andinapay/state/caseProgress'
 import { useBibliotecaVivaCase } from '../bibliotecaviva/hooks/useBibliotecaVivaCase'
 import { bibliotecaVivaStorageKey } from '../bibliotecaviva/state/caseProgress'
+import { useTalentoAndinoCase } from '../talentoandino/hooks/useTalentoAndinoCase'
+import { talentoAndinoStorageKey } from '../talentoandino/state/caseProgress'
 import {
 	ANDINAPAY_RESOLVED_PREFIXES,
 	andinaPayNotificationFacts,
@@ -24,6 +26,10 @@ import {
 	writeNotificationLedger,
 } from './ledger'
 import { caseNotificationScope } from './scope'
+import {
+	TALENTOANDINO_RESOLVED_PREFIXES,
+	talentoAndinoNotificationFacts,
+} from './talentoAndinoNotifications'
 import type { NotificationRecord } from './types'
 import { visibleNotificationRecords } from './visibility'
 
@@ -56,6 +62,7 @@ export function useCaseNotifications(
 	const { escenario } = useEscenario()
 	const andinaPay = useAndinaPayCase()
 	const bibliotecaViva = useBibliotecaVivaCase()
+	const talentoAndino = useTalentoAndinoCase()
 	const attemptId = registry?.attemptId ?? null
 	const scope = caseNotificationScope(caseId)
 	const caseKey =
@@ -63,12 +70,14 @@ export function useCaseNotifications(
 			? andinaPayStorageKey()
 			: scope === 'bibliotecaviva' && escenario
 				? bibliotecaVivaStorageKey(scenarioRevisionId(escenario))
-				: null
+				: scope === 'talentoandino' && escenario
+					? talentoAndinoStorageKey(scenarioRevisionId(escenario))
+					: null
 
 	// The case hooks return a new wrapper on every render; keep their latest
 	// snapshots in a ref and depend only on the persisted slices below.
-	const latest = useRef({ andinaPay, bibliotecaViva })
-	latest.current = { andinaPay, bibliotecaViva }
+	const latest = useRef({ andinaPay, bibliotecaViva, talentoAndino })
+	latest.current = { andinaPay, bibliotecaViva, talentoAndino }
 	const andinaPayState = andinaPay.state
 	const andinaPayWork = andinaPay.work
 	const andinaPayNoticeRead = andinaPay.noticeRead
@@ -76,6 +85,10 @@ export function useCaseNotifications(
 	const bibliotecaVivaState = bibliotecaViva.state
 	const bibliotecaVivaWork = bibliotecaViva.work
 	const bibliotecaVivaPersistence = bibliotecaViva.persistence
+	const talentoAndinoState = talentoAndino.state
+	const talentoAndinoWork = talentoAndino.work
+	const talentoAndinoPersistence = talentoAndino.persistence
+	const talentoAndinoStorageError = talentoAndino.storageError
 
 	const explored = scope
 		? hasExploredCaseResources(registry?.activity ?? [], scope)
@@ -91,7 +104,9 @@ export function useCaseNotifications(
 		const snapshot =
 			scope === 'andinapay'
 				? latest.current.andinaPay
-				: latest.current.bibliotecaViva
+				: scope === 'bibliotecaviva'
+					? latest.current.bibliotecaViva
+					: latest.current.talentoAndino
 		if (!isCaseSnapshotBoundToAttempt(snapshot, attemptId)) {
 			setRecords([])
 			return
@@ -102,10 +117,15 @@ export function useCaseNotifications(
 						attemptId,
 						explored,
 					})
-				: bibliotecaVivaNotificationFacts(latest.current.bibliotecaViva, {
-						attemptId,
-						explored,
-					})
+				: scope === 'bibliotecaviva'
+					? bibliotecaVivaNotificationFacts(latest.current.bibliotecaViva, {
+							attemptId,
+							explored,
+						})
+					: talentoAndinoNotificationFacts(latest.current.talentoAndino, {
+							attemptId,
+							explored,
+						})
 		const ledger = readNotificationLedger(storage, caseKey, attemptId)
 		const merged = mergeNotificationFacts(ledger?.records ?? [], facts, {
 			now: new Date().toISOString(),
@@ -115,11 +135,19 @@ export function useCaseNotifications(
 			resolvePrefixes:
 				scope === 'andinapay'
 					? ANDINAPAY_RESOLVED_PREFIXES
-					: BIBLIOTECAVIVA_RESOLVED_PREFIXES,
+					: scope === 'bibliotecaviva'
+						? BIBLIOTECAVIVA_RESOLVED_PREFIXES
+						: TALENTOANDINO_RESOLVED_PREFIXES,
 			resolveIds:
 				scope === 'andinapay'
 					? ['ap:confirmation-pending', 'ap:notice', 'ap:initial-explanation']
-					: ['bv:confirmation-pending', 'bv:notice', 'bv:initial-explanation'],
+					: scope === 'bibliotecaviva'
+						? ['bv:confirmation-pending', 'bv:notice', 'bv:initial-explanation']
+						: [
+								'ta:confirmation-pending',
+								'ta:notice',
+								'ta:initial-explanation',
+							],
 		})
 		if (!ledger || merged.changed) {
 			writeNotificationLedger(storage, caseKey, {
@@ -145,6 +173,10 @@ export function useCaseNotifications(
 		bibliotecaVivaState,
 		bibliotecaVivaWork,
 		bibliotecaVivaPersistence,
+		talentoAndinoState,
+		talentoAndinoWork,
+		talentoAndinoPersistence,
+		talentoAndinoStorageError,
 	])
 
 	const markSeen = useCallback(() => {

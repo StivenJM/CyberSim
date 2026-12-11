@@ -10,6 +10,8 @@ import ChatContainer from '../../features/chat/components/ChatContainer'
 import { useChatContext } from '../../features/chat/context/ChatContext'
 import { useECSSceneContext } from '../../features/escenarios-simulados/context/ECSSceneContext'
 import { markScenarioBriefingSeen } from '../../features/escenarios-simulados/utils/briefingGate'
+import { markNubeAndinaBriefingAcknowledged } from '../../features/nubeandina/state/briefing'
+import { nubeAndinaStore } from '../../features/nubeandina/state/caseProgress'
 import { useEscenario } from '../contexts'
 import { useScreenTransition } from '../contexts/ScreenTransitionContext'
 import DevicesIcon from '../icons/DevicesIcon'
@@ -49,6 +51,9 @@ const Sidebar: React.FC = () => {
 		} else if (caseId === 'cwe-89-bibliotecaviva') {
 			markBibliotecaVivaBriefingAcknowledged()
 			bibliotecaVivaStore(key).updateWork({ briefingAcknowledged: true })
+		} else if (caseId === 'cwe-502-nubeandina') {
+			markNubeAndinaBriefingAcknowledged()
+			nubeAndinaStore(key).updateWork({ briefingAcknowledged: true })
 		}
 	}
 

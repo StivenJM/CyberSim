@@ -190,3 +190,17 @@ El informe para gerencia describe efectos demostrados en laboratorio, exposició
 Forma B: NubeAndina→NubeCampus, org-7/org-8→organizador-A/organizador-B, SID-7/SID-8→SID-A/SID-B con gramática actualizada, filtros security/design/infra→seguridad/diseno/infraestructura, IDs S→R. Mantener estructuras, tamaños/límites relativos y tiempos; regenerar **todos** los Base64/MAC/hash con el contexto nuevo declarado antes de publicarla. No reutilizar tags de A ni declarar equivalencia educativa. La forma A es la instancia congelada de esta especificación; B es receta de autoría y sus fixtures deben verificarse antes de administrarse.
 
 [FLASH, USENIX Security2025, §2–3](https://www.usenix.org/system/files/usenixsecurity25-zhang-yiheng.pdf) fundamenta observar rutas de reconstrucción y efectos; [Kreyßig/Bartel, EASE2024, §2 y§4](https://www.diva-portal.org/smash/get/diva2%3A1883988/FULLTEXT01.pdf) distingue entrada alcanzable y dependencias, incluidas versiones recientes. [OWASP Deserialization](https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html) complementa restricciones previas; no es un ensayo de aprendizaje. La [investigación específica](investigacion/502-nubeandina.md) separa mecanismo, decisiones locales, comprobación y ausencia de validez empírica.
+
+## 9. Ajustes de la implementación (versión del encargo)
+
+Esta sección documenta diferencias materiales entre la propuesta anterior y la experiencia implementada. No reescribe los intentos históricos: fija el contrato que rige la variante A del escenario 105.
+
+- **Estado limpio de prueba:** `sessionOwner=null`, `filters=null`, `template=null`, `theme=null`, `restarts=0`, `configDirty=false`. La política sigue fijando `principal=org-7` y `role=organizer`. La descripción anterior de un espacio ya poblado con `infra/20` queda reemplazada por este estado vacío; los antecedentes conservan sus propios efectos históricos.
+- **Muestra S09:** mismo `payload` y documento que S04 con el autenticador original de S01. Se rechaza por integridad en el transporte de objeto y por referencia no admitida en N4.
+- **Reloj y límites:** el reloj narrativo es `2026-10-20T10:00:00Z`. El sobre se cuenta como bytes UTF-8 de `payload` más el tag hexadecimal; el documento decodificado se cuenta en bytes UTF-8; la profundidad cuenta contenedores desde la raíz (raíz=1).
+- **Esquema estricto:** N3 y N6 rechazan campos adicionales en todos los niveles, `pageSize` no entero o fuera de 1–50, enumeraciones inválidas, `extensions` no array, notas pasivas con campos extra o texto mayor de 80 caracteres, `role` del cliente y claves `__proto__`, `constructor` o `prototype`. Las fechas se validan como instantes reales posteriores al reloj.
+- **Publicación:** `eager` publica campos antes de la validación tardía; `staged` conserva el estado anterior ante el fallo controlado. `NA-C1` solo es favorable con `staged`; con `eager` el contraste debe mostrar el cambio parcial y no se declara favorable.
+- **N5:** se normaliza como `N0` con dependencia `1.5.0`. Actualizar el inventario no cambia el flujo ni restablece N0 si se elige otra estrategia.
+- **Fases visibles:** Conocer el caso, Diagnóstico inicial, Intervención, Verificación y entrega técnica, Informe y cierre. La navegación y el reconocimiento del encargo no certifican comprensión.
+- **Ubicación:** modelo y preparación del servidor en `packages/exercises/src/nubeandina/`; experiencia de escritorio en `apps/frontend/src/visual/features/nubeandina/`; notificaciones en `case-notifications/nubeAndinaNotifications.ts`.
+

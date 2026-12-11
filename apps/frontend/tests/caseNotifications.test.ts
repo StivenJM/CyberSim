@@ -1228,7 +1228,8 @@ describe('scope and independence from «Siguiente»', () => {
 		)
 		expect(caseNotificationScope('cwe-434-talentoandino')).toBe('talentoandino')
 		expect(caseNotificationScope('cwe-306-andeanlogix')).toBe('andeanlogix')
-		for (const other of ['cwe-502-nubeandina', null, undefined])
+		expect(caseNotificationScope('cwe-502-nubeandina')).toBe('nubeandina')
+		for (const other of [null, undefined])
 			expect(caseNotificationScope(other)).toBeNull()
 	})
 
@@ -1238,6 +1239,7 @@ describe('scope and independence from «Siguiente»', () => {
 			'bibliotecaVivaNotifications.ts',
 			'talentoAndinoNotifications.ts',
 			'andeanLogixNotifications.ts',
+			'nubeAndinaNotifications.ts',
 			'ledger.ts',
 			'visibility.ts',
 			'binding.ts',

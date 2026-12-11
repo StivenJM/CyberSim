@@ -15,6 +15,7 @@ import type { DefinicionEscenario } from '../../shared/types/EscenarioTypes'
 import { ANDEANLOGIX_PHASES } from '../../visual/features/andeanlogix/state/phases'
 import { ANDINAPAY_PHASES } from '../../visual/features/andinapay/state/caseProgress'
 import { BIBLIOTECAVIVA_PHASES } from '../../visual/features/bibliotecaviva/state/phases'
+import { NUBEANDINA_PHASES } from '../../visual/features/nubeandina/state/phases'
 import { TA_PHASES } from '../../visual/features/talentoandino/state/phases'
 import { ColoresRed } from '../colores'
 
@@ -84,17 +85,12 @@ const SEEDS: readonly ExerciseSeed[] = [
 		id: 105,
 		caseId: 'cwe-502-nubeandina',
 		slug: 'nubeandina-sesiones-no-confiables',
-		titulo: 'NubeAndina: restauración de sesiones',
+		titulo: 'NubeAndina: un reporte sobre sesiones',
 		descripcion:
-			'La restauración reconstruye tipos desde datos del cliente. Verificar integridad, esquema y autoridad antes de publicar.',
-		zona: 'NubeAndina · Estación de Análisis',
-		dispositivo: 'NA-IR-01',
-		fases: [
-			'Familiarización',
-			'Diagnóstico D1',
-			'Restauración segura',
-			'Pruebas e informe',
-		],
+			'Operaciones reportó cambios inesperados al retomar sesiones de trabajo. Investiga los materiales disponibles, prepara una intervención y comprueba sus efectos.',
+		zona: 'NubeAndina · Gestión de eventos',
+		dispositivo: 'PC de NubeAndina',
+		fases: NUBEANDINA_PHASES.map((phase) => phase.name),
 	},
 ]
 
@@ -165,6 +161,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 	const isBibliotecaViva = seed.caseId === 'cwe-89-bibliotecaviva'
 	const isTalentoAndino = seed.caseId === 'cwe-434-talentoandino'
 	const isAndeanLogix = seed.caseId === 'cwe-306-andeanlogix'
+	const isNubeAndina = seed.caseId === 'cwe-502-nubeandina'
 	const redes = isAndinaPay
 		? [
 				{ nombre: 'LAB', color: ColoresRed.CIAN },
@@ -172,12 +169,23 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 			]
 		: [
 				{
-					nombre: isBibliotecaViva ? 'BibliotecaViva' : 'LAB',
-					color: isBibliotecaViva ? ColoresRed.TURQUESA : ColoresRed.CIAN,
+					nombre: isBibliotecaViva
+						? 'BibliotecaViva'
+						: isNubeAndina
+							? 'NubeAndina'
+							: 'LAB',
+					color:
+						isBibliotecaViva || isNubeAndina
+							? ColoresRed.TURQUESA
+							: ColoresRed.CIAN,
 				},
 			]
 
-	const redDeCaso = isBibliotecaViva ? 'BibliotecaViva' : 'LAB'
+	const redDeCaso = isBibliotecaViva
+		? 'BibliotecaViva'
+		: isNubeAndina
+			? 'NubeAndina'
+			: 'LAB'
 
 	const espaciosBibliotecaViva = [
 		{
@@ -308,6 +316,39 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 		},
 	]
 
+	const espaciosNubeAndina = [
+		{
+			id: 1,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100,
+					TipoDispositivo.WORKSTATION,
+					'PC de NubeAndina',
+					'Correo, NubeAndina y Visual Studio Code',
+					{ x: 0, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 2,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 1,
+					TipoDispositivo.SERVER,
+					'Servidor de NubeAndina',
+					'Servicio de sesiones de trabajo',
+					{ x: -2.5, y: 0, z: 0, rotacionY: 180 },
+					[redDeCaso],
+				),
+			],
+		},
+	]
+
 	const espacios = isAndinaPay
 		? [
 				{
@@ -378,23 +419,25 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				? espaciosTalentoAndino
 				: isAndeanLogix
 					? espaciosAndeanLogix
-					: [
-							{
-								id: 1,
-								mueble: Mueble.MESA,
-								posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
-								dispositivos: [
-									dispositivoDeCaso(
-										seed.id * 100,
-										TipoDispositivo.WORKSTATION,
-										seed.dispositivo,
-										'Expediente, banco y verificador',
-										{ x: 0, y: 0, z: 0, rotacionY: 0 },
-										['LAB'],
-									),
-								],
-							},
-						]
+					: isNubeAndina
+						? espaciosNubeAndina
+						: [
+								{
+									id: 1,
+									mueble: Mueble.MESA,
+									posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
+									dispositivos: [
+										dispositivoDeCaso(
+											seed.id * 100,
+											TipoDispositivo.WORKSTATION,
+											seed.dispositivo,
+											'Expediente, banco y verificador',
+											{ x: 0, y: 0, z: 0, rotacionY: 0 },
+											['LAB'],
+										),
+									],
+								},
+							]
 
 	return {
 		id: seed.id,
@@ -421,7 +464,9 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 						? (TA_PHASES[index]?.description ?? nombre)
 						: isAndeanLogix
 							? (ANDEANLOGIX_PHASES[index]?.description ?? nombre)
-							: nombre,
+							: isNubeAndina
+								? (NUBEANDINA_PHASES[index]?.description ?? nombre)
+								: nombre,
 			faseActual: index === 0,
 			completada: false,
 			objetivos: isAndinaPay
@@ -450,7 +495,14 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 										completado: false,
 									},
 								]
-							: [],
+							: isNubeAndina
+								? [
+										{
+											descripcion: NUBEANDINA_PHASES[index]?.product ?? nombre,
+											completado: false,
+										},
+									]
+								: [],
 		})),
 		zonas: [
 			{

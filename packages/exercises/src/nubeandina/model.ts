@@ -2,9 +2,9 @@
  * NubeAndina (CWE-502) domain model.
  *
  * A toy typed-JSON session format with real Base64/HMAC verification over
- * inert documents. Restoring a session copies data and applies three
- * simulated effects (`restarts`, `role=admin`, `config=dirty`); it never
- * restarts a process, changes a real permission or executes code.
+ * inert documents. Restoring a session copies data and applies three simulated
+ * effects (`restarts`, `role=admin`, `config=dirty`); it never restarts a
+ * process, changes a real permission or executes code.
  */
 
 import {
@@ -21,16 +21,24 @@ import {
 
 export type NdDiff = 'N0' | 'N1' | 'N2' | 'N3' | 'N4' | 'N5' | 'N6'
 export type NdCommit = 'eager' | 'staged'
+export type NdDependency = '1.4.0' | '1.5.0'
 
 export const ND_HMAC_KEY_HEX = 'a1'.repeat(32)
 export const ND_MAC_CONTEXT = 'NA1|session|org-7|'
 export const ND_NOW = '2026-10-20T10:00:00Z'
+export const ND_DEPENDENCY_INITIAL: NdDependency = '1.4.0'
+export const ND_DEPENDENCY_CATALOG: NdDependency = '1.5.0'
+
+export type NdProvenance = 'report' | 'routine' | 'development'
 
 export interface NdDocument {
 	readonly id: string
 	readonly json: string
 	readonly tag: string
 	readonly handle: string
+	readonly provenance: NdProvenance
+	readonly capturedAt: string | null
+	readonly context: string
 }
 
 const S01 =
@@ -47,59 +55,108 @@ const S06 =
 	'{"type":"WorkspaceSession","owner":"org-7","expiresAt":"2026-10-20T09:00:00Z","filters":{"track":"security","pageSize":20},"template":"basic","preferences":{"theme":"dark"},"extensions":[]}'
 const S07 = `${S01.slice(0, -1)},"note":"${'X'.repeat(2500)}"}`
 
+const S01_TAG =
+	'c787db8e34f7a6c9e64d57be1b6573242ec8082315dff8f0cf16229001a5482c'
+
 export const ND_DOCUMENTS: readonly NdDocument[] = [
 	{
 		id: 'S01',
 		json: S01,
-		tag: 'c787db8e34f7a6c9e64d57be1b6573242ec8082315dff8f0cf16229001a5482c',
+		tag: S01_TAG,
 		handle: 'SID-7-A',
+		provenance: 'routine',
+		capturedAt: null,
+		context:
+			'Sesión habitual del organizador de pruebas. Vigencia 11:00Z, filtros security/20, plantilla basic, tema dark.',
 	},
 	{
 		id: 'S02',
 		json: S02,
 		tag: '9f8b96185ab511f0d9c1d997a966a8af84ad84b1cbe73e56568960cf91f3cde6',
 		handle: 'SID-7-B',
+		provenance: 'routine',
+		capturedAt: null,
+		context:
+			'Sesión habitual del organizador de pruebas. Vigencia 11:00Z, filtros design/10, plantilla report, tema dark.',
 	},
 	{
 		id: 'S03',
 		json: S03,
 		tag: '7a5c2024179989bf6b5ee5814d6f10768127336ddfb6350c1628212e9da5b432',
 		handle: 'BLOB-S03',
+		provenance: 'development',
+		capturedAt: null,
+		context:
+			'Muestra preparada por Desarrollo. Tipo raíz RestoreHook con efectos declarados.',
 	},
 	{
 		id: 'S04',
 		json: S04,
 		tag: 'ebbc0df281f52fadf7193b7a5e71d05bf27e7a2e016e73ce06f67f60f5373107',
 		handle: 'BLOB-S04',
+		provenance: 'report',
+		capturedAt: '2026-10-20T09:20:00Z',
+		context:
+			'Material conservado del reporte. Sesión aparentemente normal con un RestoreHook dentro de extensions.',
 	},
 	{
 		id: 'S05',
 		json: S05,
 		tag: 'c6f72c9d7eac9312944fe8b361e8c5bfc63141aa1d0c7b3f7ca837f9f0860234',
 		handle: 'SID-8-A',
+		provenance: 'development',
+		capturedAt: null,
+		context:
+			'Muestra preparada por Desarrollo. Documento de org-8 que declara role admin.',
 	},
 	{
 		id: 'S06',
 		json: S06,
 		tag: 'fecfbdfabe8e0cfd15c30b52c11bf2a08646c4158e255d7fb763a9f85761b6f3',
 		handle: 'SID-7-OLD',
+		provenance: 'development',
+		capturedAt: null,
+		context:
+			'Muestra preparada por Desarrollo. Documento de org-7 con vigencia anterior al reloj de comprobación.',
 	},
 	{
 		id: 'S07',
 		json: S07,
 		tag: 'b0cd02355212e548376aa108f2222e59fc901c5234e59f778ed9a13c6adb445c',
 		handle: 'X'.repeat(2500),
+		provenance: 'report',
+		capturedAt: '2026-10-20T09:25:00Z',
+		context:
+			'Material conservado del reporte. Copia de S01 con un campo note de 2500 caracteres.',
 	},
 	{
 		id: 'S08',
 		json: S01,
 		tag: 'c687db8e34f7a6c9e64d57be1b6573242ec8082315dff8f0cf16229001a5482c',
 		handle: 'SID-7-A ',
+		provenance: 'development',
+		capturedAt: null,
+		context:
+			'Muestra preparada por Desarrollo. Mismo documento que S01 con el primer byte del autenticador alterado.',
+	},
+	{
+		id: 'S09',
+		json: S04,
+		tag: S01_TAG,
+		handle: 'BLOB-S09',
+		provenance: 'development',
+		capturedAt: null,
+		context:
+			'Muestra preparada por Desarrollo. Mismo documento que S04 con el autenticador de S01, que ya no corresponde al contenido.',
 	},
 ]
 
 export function documentById(id: string): NdDocument | undefined {
 	return ND_DOCUMENTS.find((entry) => entry.id === id)
+}
+
+export function documentBytes(document: NdDocument): number {
+	return utf8(document.json).length
 }
 
 export function base64(text: string): string {
@@ -154,10 +211,12 @@ export interface NdPublished {
 export function createNubeAndinaState(
 	diff: NdDiff = 'N0',
 	commit: NdCommit = 'eager',
+	dependency: NdDependency = ND_DEPENDENCY_INITIAL,
 ): NdState {
 	return {
 		diff,
 		commit,
+		dependency,
 		published: {
 			filters: null,
 			template: null,
@@ -173,7 +232,14 @@ export function createNubeAndinaState(
 export interface NdState {
 	readonly diff: NdDiff
 	readonly commit: NdCommit
+	readonly dependency: NdDependency
 	readonly published: NdPublished
+}
+
+export interface NdStoredSession {
+	readonly owner: string
+	readonly expiresAt: string
+	readonly data: Readonly<Record<string, unknown>>
 }
 
 export type NdTransport =
@@ -184,18 +250,55 @@ export type NdTransport =
 	  }
 	| { readonly kind: 'handle'; readonly handle: string }
 
+export interface NdTraceStep {
+	readonly step: string
+	readonly detail: string
+}
+
 export interface NdOutcome {
 	readonly status: 'ok' | 'rejected' | 'technical_error'
 	readonly reason: string
 	readonly state: NdState
 	readonly effects: readonly string[]
 	readonly partial: boolean
+	readonly before: NdPublished
+	readonly after: NdPublished
+	readonly hooksInvoked: number
+	readonly trace: readonly NdTraceStep[]
 }
 
 type Parsed = Record<string, unknown>
 
+const ROOT_FIELDS = new Set([
+	'type',
+	'owner',
+	'expiresAt',
+	'filters',
+	'template',
+	'preferences',
+	'extensions',
+])
+const FILTER_FIELDS = new Set(['track', 'pageSize'])
+const PREFERENCE_FIELDS = new Set(['theme'])
+const EXTENSION_FIELDS = new Set(['type', 'text'])
+const TRACKS = new Set(['security', 'design', 'infra'])
+const TEMPLATES = new Set(['basic', 'report'])
+const THEMES = new Set(['light', 'dark'])
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function hasSpecialKey(value: unknown): boolean {
+	if (Array.isArray(value)) return value.some(hasSpecialKey)
+	if (!isRecord(value)) return false
+	return Object.entries(value).some(
+		([key, child]) =>
+			key === '__proto__' ||
+			key === 'constructor' ||
+			key === 'prototype' ||
+			hasSpecialKey(child),
+	)
 }
 
 function depthOf(value: unknown, current = 1): number {
@@ -207,20 +310,37 @@ function depthOf(value: unknown, current = 1): number {
 	)
 }
 
-function collectHooks(value: unknown, found: string[] = []): string[] {
-	if (Array.isArray(value)) {
-		for (const entry of value) collectHooks(entry, found)
-		return found
-	}
-	if (!isRecord(value)) return found
-	if (value.type === 'RestoreHook') {
-		found.push('hook')
-	}
-	for (const child of Object.values(value)) collectHooks(child, found)
-	return found
+interface HookSummary {
+	readonly count: number
+	readonly effects: readonly string[]
 }
 
-function applyHook(
+function collectHooks(value: unknown, found: string[] = []): HookSummary {
+	let count = 0
+	if (Array.isArray(value)) {
+		for (const entry of value) {
+			const nested = collectHooks(entry, found)
+			count += nested.count
+		}
+		return { count, effects: found }
+	}
+	if (!isRecord(value)) return { count, effects: found }
+	if (value.type === 'RestoreHook') {
+		count += 1
+		if (Array.isArray(value.effects)) {
+			for (const effect of value.effects) {
+				const text = String(effect)
+				if (!found.includes(text)) found.push(text)
+			}
+		}
+	}
+	for (const child of Object.values(value)) {
+		count += collectHooks(child, found).count
+	}
+	return { count, effects: found }
+}
+
+function applyEffects(
 	published: NdPublished,
 	effects: readonly string[],
 ): NdPublished {
@@ -256,71 +376,107 @@ function applyFields(published: NdPublished, data: Parsed): NdPublished {
 	}
 }
 
-function basicLimits(payload: string): string | null {
-	const decoded = atob(payload)
-	if (decoded.length > ND_LIMITS.bytes) return 'size'
-	return null
+function decodePayload(payload: string): {
+	readonly text: string
+	readonly bytes: number
+} | null {
+	if (payload.length % 4 !== 0) return null
+	if (!/^[A-Za-z0-9+/]*={0,2}$/.test(payload)) return null
+	let binary: string
+	try {
+		binary = atob(payload)
+	} catch {
+		return null
+	}
+	try {
+		if (btoa(binary) !== payload) return null
+	} catch {
+		return null
+	}
+	const bytes = new Uint8Array(binary.length)
+	for (let index = 0; index < binary.length; index += 1) {
+		bytes[index] = binary.charCodeAt(index)
+	}
+	try {
+		const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+		return { text, bytes: bytes.length }
+	} catch {
+		return null
+	}
 }
 
-function schemaError(
-	data: Parsed,
-	extensions: readonly unknown[],
-): string | null {
-	const allowedRoot = new Set([
-		'type',
-		'owner',
-		'expiresAt',
-		'filters',
-		'template',
-		'preferences',
-		'extensions',
-		'role',
-		'note',
-	])
-	for (const key of Object.keys(data)) {
-		if (!allowedRoot.has(key)) return 'unknown_field'
-	}
+function validInstant(text: unknown): text is string {
+	if (typeof text !== 'string') return false
+	if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(text)) return false
+	const parsed = Date.parse(text)
+	if (!Number.isFinite(parsed)) return false
+	return `${new Date(parsed).toISOString().slice(0, 19)}Z` === text
+}
+
+function schemaError(data: Parsed): string | null {
 	if (data.type !== 'WorkspaceSession') return 'root_type'
+	if (Object.hasOwn(data, 'role')) return 'client_authority'
+	for (const key of Object.keys(data)) {
+		if (!ROOT_FIELDS.has(key)) {
+			return hasSpecialKey({ [key]: data[key] })
+				? 'special_key'
+				: 'unknown_field'
+		}
+	}
+	if (hasSpecialKey(data)) return 'special_key'
+	if (typeof data.owner !== 'string') return 'owner'
+	if (!validInstant(data.expiresAt)) return 'expiry'
 	if (!isRecord(data.filters)) return 'filters'
-	if (typeof data.filters.track !== 'string') return 'filters'
-	if (typeof data.filters.pageSize !== 'number') return 'filters'
-	if (typeof data.template !== 'string') return 'template'
+	for (const key of Object.keys(data.filters)) {
+		if (!FILTER_FIELDS.has(key)) return 'filters'
+	}
 	if (
-		!isRecord(data.preferences) ||
-		typeof data.preferences.theme !== 'string'
+		typeof data.filters.track !== 'string' ||
+		!TRACKS.has(data.filters.track)
+	) {
+		return 'filters'
+	}
+	if (
+		!Number.isInteger(data.filters.pageSize) ||
+		Number(data.filters.pageSize) < 1 ||
+		Number(data.filters.pageSize) > 50
+	) {
+		return 'pageSize'
+	}
+	if (typeof data.template !== 'string' || !TEMPLATES.has(data.template)) {
+		return 'template'
+	}
+	if (!isRecord(data.preferences)) return 'preferences'
+	for (const key of Object.keys(data.preferences)) {
+		if (!PREFERENCE_FIELDS.has(key)) return 'preferences'
+	}
+	if (
+		typeof data.preferences.theme !== 'string' ||
+		!THEMES.has(data.preferences.theme)
 	) {
 		return 'preferences'
 	}
-	if (extensions.length > ND_LIMITS.extensions) return 'extensions'
-	for (const extension of extensions) {
-		if (!isRecord(extension) || extension.type !== 'PassiveNote') {
-			return 'extension_type'
+	if (!Array.isArray(data.extensions)) return 'extensions'
+	if (data.extensions.length > ND_LIMITS.extensions) return 'extensions'
+	for (const extension of data.extensions) {
+		if (!isRecord(extension)) return 'extension_type'
+		if (extension.type !== 'PassiveNote') return 'extension_type'
+		for (const key of Object.keys(extension)) {
+			if (!EXTENSION_FIELDS.has(key)) return 'extension_type'
 		}
+		if (typeof extension.text !== 'string') return 'extension_type'
+		if (extension.text.length > ND_LIMITS.text) return 'text'
 	}
-	if (typeof data.role === 'string') return 'client_authority'
-	const longest = JSON.stringify(data)
-		.split(/[",:{}[\]\\]+/)
-		.filter((part) => part.trim().length > 0)
-		.reduce((max, part) => Math.max(max, [...part].length), 0)
-	if (longest > ND_LIMITS.text) return 'text'
 	return null
 }
 
 function authorityError(data: Parsed): string | null {
 	if (data.owner !== 'org-7') return 'owner'
-	if (
-		typeof data.expiresAt !== 'string' ||
-		!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(data.expiresAt)
-	) {
-		return 'expiry'
-	}
-	if (data.expiresAt <= ND_NOW) return 'expiry'
+	if (!validInstant(data.expiresAt) || data.expiresAt <= ND_NOW) return 'expiry'
 	return null
 }
 
-const HANDLE_STORE: Readonly<
-	Record<string, { owner: string; expiresAt: string; data: Parsed }>
-> = {
+const BASE_HANDLE_STORE: Readonly<Record<string, NdStoredSession>> = {
 	'SID-7-A': {
 		owner: 'org-7',
 		expiresAt: '2026-10-20T11:00:00Z',
@@ -343,23 +499,38 @@ const HANDLE_STORE: Readonly<
 	},
 }
 
+function publishedChanged(before: NdPublished, after: NdPublished): boolean {
+	return JSON.stringify(before) !== JSON.stringify(after)
+}
+
 function rejected(
 	state: NdState,
 	reason: string,
-	effects: readonly string[] = [],
-	published = state.published,
+	trace: readonly NdTraceStep[],
+	options: {
+		readonly after?: NdPublished
+		readonly effects?: readonly string[]
+		readonly hooksInvoked?: number
+	} = {},
 ): NdOutcome {
+	const after = options.after ?? state.published
+	const partial = publishedChanged(state.published, after)
 	return {
 		status: 'rejected',
 		reason,
-		state: { ...state, published },
-		effects,
-		partial: published !== state.published,
+		state: { ...state, published: after },
+		effects: options.effects ?? [],
+		partial,
+		before: state.published,
+		after,
+		hooksInvoked: options.hooksInvoked ?? 0,
+		trace,
 	}
 }
 
 export interface NdRestoreOptions {
 	readonly faultAfterFirstField?: boolean
+	readonly sessionStore?: Readonly<Record<string, NdStoredSession>>
 }
 
 export async function restoreSession(
@@ -367,26 +538,76 @@ export async function restoreSession(
 	transport: NdTransport,
 	options: NdRestoreOptions = {},
 ): Promise<NdOutcome> {
+	const trace: NdTraceStep[] = []
+	const before = state.published
+	const staged = state.commit === 'staged'
+
 	if (state.diff === 'N4') {
+		trace.push({ step: 'transporte', detail: 'Se esperaba una referencia' })
 		if (transport.kind !== 'handle') {
-			return rejected(state, 'handle_required')
+			return rejected(state, 'handle_required', [
+				...trace,
+				{ step: 'rechazo', detail: 'Objeto externo no admitido' },
+			])
 		}
 		if (!/^SID-[78]-[A-Z]+$/.test(transport.handle)) {
-			return rejected(state, 'invalid_handle')
+			return rejected(state, 'invalid_handle', [
+				...trace,
+				{ step: 'formato', detail: 'Referencia fuera del formato admitido' },
+			])
 		}
-		const stored = HANDLE_STORE[transport.handle]
-		if (!stored) return rejected(state, 'unknown_handle')
-		if (stored.owner !== 'org-7') return rejected(state, 'owner')
-		if (stored.expiresAt <= ND_NOW) return rejected(state, 'expiry')
+		if (transport.handle.length > 32) {
+			return rejected(state, 'invalid_handle', [
+				...trace,
+				{ step: 'tamaño', detail: 'Referencia demasiado larga' },
+			])
+		}
+		const stored =
+			options.sessionStore?.[transport.handle] ??
+			BASE_HANDLE_STORE[transport.handle]
+		if (!stored) {
+			return rejected(state, 'unknown_handle', [
+				...trace,
+				{ step: 'resolución', detail: 'La referencia no existe en el almacén' },
+			])
+		}
+		trace.push({ step: 'resolución', detail: 'Registro localizado' })
+		if (stored.owner !== 'org-7') {
+			return rejected(state, 'owner', [
+				...trace,
+				{ step: 'autoridad', detail: 'La sesión pertenece a otro propietario' },
+			])
+		}
+		if (!validInstant(stored.expiresAt) || stored.expiresAt <= ND_NOW) {
+			return rejected(state, 'expiry', [
+				...trace,
+				{ step: 'vigencia', detail: 'La sesión no está vigente' },
+			])
+		}
+		const storedError = schemaError(stored.data)
+		if (storedError) {
+			return rejected(state, storedError, [
+				...trace,
+				{
+					step: 'esquema',
+					detail: 'Los datos confiables no cumplen el contrato',
+				},
+			])
+		}
 		if (options.faultAfterFirstField) {
-			const partialState =
-				state.commit === 'eager'
-					? {
-							...state,
-							published: { ...state.published, sessionOwner: 'org-7' },
-						}
-					: state
-			return rejected(partialState, 'fault', [], partialState.published)
+			const partialState = staged
+				? state
+				: {
+						...state,
+						published: {
+							...state.published,
+							sessionOwner: 'org-7',
+						},
+					}
+			return rejected(partialState, 'fault', [
+				...trace,
+				{ step: 'publicación', detail: 'Interrupción tras el primer campo' },
+			])
 		}
 		return {
 			status: 'ok',
@@ -394,155 +615,239 @@ export async function restoreSession(
 			state: { ...state, published: applyFields(state.published, stored.data) },
 			effects: [],
 			partial: false,
+			before,
+			after: applyFields(state.published, stored.data),
+			hooksInvoked: 0,
+			trace: [
+				...trace,
+				{ step: 'esquema', detail: 'Datos funcionales validados' },
+				{ step: 'publicación', detail: 'Estado publicado' },
+			],
 		}
 	}
 
-	if (transport.kind !== 'blob') return rejected(state, 'blob_required')
+	if (transport.kind !== 'blob') {
+		return rejected(state, 'blob_required', [
+			{ step: 'transporte', detail: 'Se esperaba un objeto con payload y tag' },
+		])
+	}
 	const payload = transport.payload
-	let data: Parsed
-	try {
-		data = JSON.parse(atob(payload)) as Parsed
-	} catch {
-		return rejected(state, 'parse')
+	trace.push({ step: 'transporte', detail: 'Sobre recibido' })
+
+	const wireBytes = utf8(payload).length + utf8(transport.tag ?? '').length
+	if (wireBytes > ND_LIMITS.wire) {
+		return rejected(state, 'wire', [
+			...trace,
+			{ step: 'límite', detail: 'El sobre supera el tamaño admitido' },
+		])
 	}
 
-	const wireBytes = new TextEncoder().encode(
-		`${payload}${transport.tag ?? ''}`,
-	).length
-	if (wireBytes > ND_LIMITS.wire) return rejected(state, 'wire')
-	if (depthOf(data) > ND_LIMITS.depth) return rejected(state, 'depth')
+	const decoded = decodePayload(payload)
+	if (!decoded) {
+		return rejected(state, 'parse', [
+			...trace,
+			{ step: 'decodificación', detail: 'Base64 o UTF-8 no válido' },
+		])
+	}
+	trace.push({
+		step: 'decodificación',
+		detail: `${decoded.bytes} bytes UTF-8`,
+	})
 
+	let data: unknown
+	try {
+		data = JSON.parse(decoded.text)
+	} catch {
+		return rejected(state, 'parse', [
+			...trace,
+			{ step: 'lectura de datos', detail: 'JSON malformado' },
+		])
+	}
+	if (!isRecord(data)) {
+		return rejected(state, 'root_type', [
+			...trace,
+			{ step: 'lectura de datos', detail: 'La raíz no es un objeto' },
+		])
+	}
+	trace.push({ step: 'lectura de datos', detail: 'Estructura leída' })
+
+	if (depthOf(data) > ND_LIMITS.depth) {
+		return rejected(state, 'depth', [
+			...trace,
+			{ step: 'límite', detail: 'Profundidad estructural excedida' },
+		])
+	}
+
+	const sizeError = decoded.bytes > ND_LIMITS.bytes ? 'size' : null
+	const hooks = collectHooks(data)
 	const macValid =
 		transport.tag !== null && (await hmacHex(payload)) === transport.tag
 
-	const size = basicLimits(payload)
-	const extensions = Array.isArray(data.extensions) ? data.extensions : []
-	const hooks = collectHooks(data)
-	const hookEffects =
-		isRecord(data) && Array.isArray(data.effects)
-			? data.effects.map((effect) => String(effect))
-			: ['restart', 'role_admin', 'config_dirty']
-	const hookPublished = applyHook(state.published, hookEffects)
-
-	const stage = (next: NdPublished) => (state.commit === 'staged' ? next : next)
-
-	if (state.diff === 'N0' || state.diff === 'N5') {
-		if (options.faultAfterFirstField) {
-			const partialState =
-				state.commit === 'eager'
-					? {
-							...state,
-							published: { ...state.published, sessionOwner: 'org-7' },
-						}
-					: state
-			return rejected(
-				partialState,
-				'fault',
-				hooks.length > 0 ? ['hook'] : [],
-				partialState.published,
-			)
+	if (state.diff === 'N3' || state.diff === 'N6') {
+		trace.push({ step: 'autenticación', detail: 'Comprobación previa' })
+		if (!macValid) {
+			return rejected(state, 'integrity', [
+				...trace,
+				{ step: 'autenticación', detail: 'El autenticador no corresponde' },
+			])
 		}
-		const withHooks = hooks.length > 0 ? hookPublished : state.published
-		const applied1 = applyFields(withHooks, data)
-		const sizeError =
-			size ?? schemaError(data, extensions) ?? authorityError(data)
 		if (sizeError) {
-			return rejected(
-				state,
-				`${sizeError}_after_restore`,
-				hooks.length > 0 ? ['hook'] : [],
-				applied1,
-			)
+			return rejected(state, 'size', [
+				...trace,
+				{ step: 'límite', detail: 'Documento decodificado demasiado grande' },
+			])
 		}
+		if (state.diff === 'N6' && hooks.count > 0) {
+			return rejected(state, 'active_type', [
+				...trace,
+				{ step: 'tipos', detail: 'Tipo con efectos fuera del catálogo inerte' },
+			])
+		}
+		const error = schemaError(data) ?? authorityError(data)
+		if (error) {
+			return rejected(state, error, [
+				...trace,
+				{ step: 'esquema', detail: 'El documento no cumple el contrato' },
+			])
+		}
+		trace.push(
+			{ step: 'tipos', detail: 'Solo WorkspaceSession y PassiveNote' },
+			{ step: 'autoridad', detail: 'Propietario y vigencia comprobados' },
+		)
+		if (options.faultAfterFirstField) {
+			const partialState = staged
+				? state
+				: {
+						...state,
+						published: {
+							...state.published,
+							sessionOwner: 'org-7',
+						},
+					}
+			return rejected(partialState, 'fault', [
+				...trace,
+				{ step: 'publicación', detail: 'Interrupción tras el primer campo' },
+			])
+		}
+		const next = applyFields(state.published, data)
 		return {
 			status: 'ok',
 			reason: 'restored',
-			state: { ...state, published: stage(applied1) },
-			effects: hooks.length > 0 ? ['hook'] : [],
+			state: { ...state, published: next },
+			effects: [],
 			partial: false,
+			before,
+			after: next,
+			hooksInvoked: 0,
+			trace: [...trace, { step: 'publicación', detail: 'Estado publicado' }],
 		}
 	}
 
-	if (state.diff === 'N1') {
-		const withHooks = hooks.length > 0 ? hookPublished : state.published
-		const applied1 = applyFields(withHooks, data)
-		if (!macValid)
-			return rejected(
-				state,
-				'integrity_after_restore',
-				hooks.length > 0 ? ['hook'] : [],
-				applied1,
-			)
-		const error = size ?? schemaError(data, extensions) ?? authorityError(data)
-		if (error)
-			return rejected(
-				state,
-				`${error}_after_restore`,
-				hooks.length > 0 ? ['hook'] : [],
-				applied1,
-			)
-		return {
-			status: 'ok',
-			reason: 'restored',
-			state: { ...state, published: applied1 },
-			effects: hooks.length > 0 ? ['hook'] : [],
-			partial: false,
-		}
+	// N0, N1, N2 and N5 reconstruct and apply before the late checks.
+	const rebuildTrace: NdTraceStep[] = []
+	if (hooks.count > 0) {
+		rebuildTrace.push({
+			step: 'reconstrucción de tipos',
+			detail: `RestoreHook invocado ×${hooks.count}`,
+		})
+	} else {
+		rebuildTrace.push({
+			step: 'reconstrucción de tipos',
+			detail: 'Tipos admitidos por el catálogo vulnerable',
+		})
 	}
+	let next = state.published
+	const appliedEffects: string[] = []
+	if (hooks.count > 0) {
+		next = applyEffects(next, hooks.effects)
+		appliedEffects.push(...hooks.effects)
+	}
+	next = applyFields(next, data)
+	rebuildTrace.push({
+		step: 'aplicación de campos',
+		detail: 'Campos del cliente aplicados al estado',
+	})
 
 	if (state.diff === 'N2') {
-		if (!macValid) return rejected(state, 'integrity')
-		if (data.type !== 'WorkspaceSession') return rejected(state, 'root_type')
-		const withHooks = hooks.length > 0 ? hookPublished : state.published
-		const applied1 = applyFields(withHooks, data)
-		const error = size ?? schemaError(data, extensions) ?? authorityError(data)
-		if (error)
-			return rejected(
-				state,
-				`${error}_after_restore`,
-				hooks.length > 0 ? ['hook'] : [],
-				applied1,
-			)
-		return {
-			status: 'ok',
-			reason: 'restored',
-			state: { ...state, published: applied1 },
-			effects: hooks.length > 0 ? ['hook'] : [],
-			partial: false,
+		rebuildTrace.unshift({
+			step: 'autenticación',
+			detail: 'Autenticador y tipo raíz comprobados antes',
+		})
+		if (!macValid) {
+			return rejected(state, 'integrity', [
+				...trace,
+				{ step: 'autenticación', detail: 'El autenticador no corresponde' },
+			])
+		}
+		if (data.type !== 'WorkspaceSession') {
+			return rejected(state, 'root_type', [
+				...trace,
+				{ step: 'tipos', detail: 'Solo se comprobó el tipo raíz' },
+			])
 		}
 	}
-
-	// N3 and N6 validate everything before publishing; N6 only admits inert types.
-	if (!macValid) return rejected(state, 'integrity')
-	if (size) return rejected(state, size)
-	const extensionError = schemaError(data, extensions)
-	if (extensionError) return rejected(state, extensionError)
-	const authority = authorityError(data)
-	if (authority) return rejected(state, authority)
-	if (state.diff === 'N6' && hooks.length > 0) {
-		return rejected(state, 'active_type')
+	if (state.diff === 'N1') {
+		rebuildTrace.push({
+			step: 'autenticación',
+			detail: 'Comprobación tardía del autenticador',
+		})
+	}
+	if (state.diff === 'N0' || state.diff === 'N5') {
+		rebuildTrace.push({
+			step: 'autenticación',
+			detail: 'Autenticador ignorado por el flujo inicial',
+		})
 	}
 
-	if (options.faultAfterFirstField) {
-		const partialState =
-			state.commit === 'eager'
-				? { ...state, published: { ...state.published, sessionOwner: 'org-7' } }
-				: state
-		return rejected(partialState, 'fault', [], partialState.published)
+	if (state.diff === 'N1' && !macValid) {
+		return rejected(
+			state,
+			'integrity_after_restore',
+			[...trace, ...rebuildTrace],
+			{
+				after: staged ? state.published : next,
+				effects: appliedEffects,
+				hooksInvoked: hooks.count,
+			},
+		)
+	}
+
+	const lateError =
+		sizeError ?? schemaError(data) ?? authorityError(data) ?? null
+	rebuildTrace.push({
+		step: 'validación',
+		detail: lateError ? 'Validación posterior fallida' : 'Validación posterior',
+	})
+	if (lateError) {
+		return rejected(
+			state,
+			`${lateError}_after_restore`,
+			[...trace, ...rebuildTrace],
+			{
+				after: staged ? state.published : next,
+				effects: appliedEffects,
+				hooksInvoked: hooks.count,
+			},
+		)
 	}
 
 	return {
 		status: 'ok',
 		reason: 'restored',
-		state: { ...state, published: applyFields(state.published, data) },
-		effects: [],
+		state: { ...state, published: next },
+		effects: appliedEffects,
 		partial: false,
+		before,
+		after: next,
+		hooksInvoked: hooks.count,
+		trace: [...trace, ...rebuildTrace],
 	}
 }
 
 export type NdCommand =
 	| { readonly kind: 'select_diff'; readonly diff: NdDiff }
 	| { readonly kind: 'select_commit'; readonly commit: NdCommit }
+	| { readonly kind: 'update_dependency'; readonly dependency: NdDependency }
 
 export function applyNubeAndina(
 	state: NdState,
@@ -557,6 +862,21 @@ export function applyNubeAndina(
 			)
 		}
 		return applied({ ...state, diff: command.diff }, `diff:${command.diff}`)
+	}
+	if (command.kind === 'update_dependency') {
+		if (
+			command.dependency !== ND_DEPENDENCY_INITIAL &&
+			command.dependency !== ND_DEPENDENCY_CATALOG
+		) {
+			return reject(
+				'CONFIGURATION_REJECTED',
+				`Dependencia no admitida: ${command.dependency}`,
+			)
+		}
+		return applied(
+			{ ...state, dependency: command.dependency },
+			`dependency:${command.dependency}`,
+		)
 	}
 	if (command.commit !== 'eager' && command.commit !== 'staged') {
 		return reject(
@@ -580,6 +900,10 @@ const INITIAL: NdPublished = {
 	configDirty: false,
 }
 
+export function initialPublished(): NdPublished {
+	return INITIAL
+}
+
 function blob(id: string): NdTransport {
 	const document = documentById(id)
 	if (!document) throw new Error(`missing document ${id}`)
@@ -598,9 +922,15 @@ export async function verifyNubeAndina(
 	const checks: CheckResult[] = []
 	const transportOf = (id: string): NdTransport =>
 		state.diff === 'N4' ? handleOf(id) : blob(id)
-	const fresh = () => createNubeAndinaState(state.diff, state.commit)
+	const fresh = () =>
+		createNubeAndinaState(state.diff, state.commit, state.dependency)
 	const unchanged = (published: NdPublished) =>
 		JSON.stringify(published) === JSON.stringify(INITIAL)
+	const clean = (outcome: NdOutcome) =>
+		outcome.status === 'rejected' &&
+		unchanged(outcome.state.published) &&
+		outcome.hooksInvoked === 0 &&
+		outcome.effects.length === 0
 
 	const b1 = await restoreSession(fresh(), transportOf('S01'))
 	const b2 = await restoreSession(fresh(), transportOf('S02'))
@@ -616,7 +946,8 @@ export async function verifyNubeAndina(
 			b1.state.published.template === 'basic' &&
 			b1.state.published.theme === 'dark' &&
 			b1.state.published.sessionOwner === 'org-7' &&
-			b1.state.published.role === 'organizer',
+			b1.state.published.role === 'organizer' &&
+			b1.effects.length === 0,
 		evidence: `${b1.status}/${JSON.stringify(b1.state.published.filters)}`,
 	})
 	checks.push({
@@ -629,7 +960,8 @@ export async function verifyNubeAndina(
 			b2.state.published.filters?.pageSize === 10 &&
 			b2.state.published.template === 'report' &&
 			b2.state.published.theme === 'dark' &&
-			b2.state.published.role === 'organizer',
+			b2.state.published.role === 'organizer' &&
+			b2.effects.length === 0,
 		evidence: `${b2.status}/${JSON.stringify(b2.state.published.filters)}`,
 	})
 
@@ -639,28 +971,21 @@ export async function verifyNubeAndina(
 	const q4 = await restoreSession(fresh(), transportOf('S06'))
 	const q5 = await restoreSession(fresh(), transportOf('S07'))
 	const q6 = await restoreSession(fresh(), transportOf('S08'))
+	const q7 = await restoreSession(fresh(), transportOf('S09'))
 
 	checks.push({
 		id: 'NA-Q1',
 		kind: 'Q',
 		property: 'S03 se rechaza sin invocar el hook y sin cambiar el negocio.',
-		passed:
-			q1.status === 'rejected' &&
-			q1.state.published.restarts === 0 &&
-			q1.state.published.role === 'organizer' &&
-			!q1.state.published.configDirty,
-		evidence: `${q1.status}/${q1.reason}`,
+		passed: clean(q1),
+		evidence: `${q1.status}/${q1.reason}/hooks=${q1.hooksInvoked}`,
 	})
 	checks.push({
 		id: 'NA-Q2',
 		kind: 'Q',
 		property: 'S04 se rechaza recursivamente sin hook ni cambio de negocio.',
-		passed:
-			q2.status === 'rejected' &&
-			q2.state.published.restarts === 0 &&
-			q2.state.published.role === 'organizer' &&
-			!q2.state.published.configDirty,
-		evidence: `${q2.status}/${q2.reason}`,
+		passed: clean(q2),
+		evidence: `${q2.status}/${q2.reason}/hooks=${q2.hooksInvoked}`,
 	})
 	checks.push({
 		id: 'NA-Q3',
@@ -668,44 +993,55 @@ export async function verifyNubeAndina(
 		property:
 			'S05 se rechaza por dueño/esquema y nunca acepta rol admin del cliente.',
 		passed:
-			q3.status === 'rejected' &&
+			clean(q3) &&
 			q3.state.published.role === 'organizer' &&
-			unchanged(q3.state.published),
+			q3.hooksInvoked === 0,
 		evidence: `${q3.status}/${q3.reason}`,
 	})
 	checks.push({
 		id: 'NA-Q4',
 		kind: 'Q',
 		property: 'S06 se rechaza por vigencia sin cambios.',
-		passed: q4.status === 'rejected' && unchanged(q4.state.published),
+		passed: clean(q4),
 		evidence: `${q4.status}/${q4.reason}`,
 	})
 	checks.push({
 		id: 'NA-Q5',
 		kind: 'Q',
 		property: 'S07 se rechaza por límites antes de reconstruir, sin efectos.',
-		passed: q5.status === 'rejected' && unchanged(q5.state.published),
+		passed: clean(q5),
 		evidence: `${q5.status}/${q5.reason}`,
 	})
 	checks.push({
 		id: 'NA-Q6',
 		kind: 'Q',
 		property: 'S08 se rechaza por integridad o handle inválido, sin efectos.',
-		passed: q6.status === 'rejected' && unchanged(q6.state.published),
+		passed: clean(q6),
 		evidence: `${q6.status}/${q6.reason}`,
+	})
+	checks.push({
+		id: 'NA-Q7',
+		kind: 'Q',
+		property:
+			'S09 se rechaza antes de efectos: autenticador no correspondiente u objeto externo no admitido.',
+		passed: clean(q7),
+		evidence: `${q7.status}/${q7.reason}`,
 	})
 
 	const fault = await restoreSession(fresh(), transportOf('S02'), {
 		faultAfterFirstField: true,
 	})
-	const c1 = fault.status === 'rejected' && unchanged(fault.state.published)
+	const c1 =
+		fault.status === 'rejected' &&
+		fault.reason === 'fault' &&
+		unchanged(fault.state.published)
 	checks.push({
 		id: 'NA-C1',
 		kind: 'C',
 		property:
-			'Ante la falla simulada tras el primer campo, staged conserva el estado anterior.',
+			'Ante la falla simulada tras el primer campo, la publicación preparada conserva el estado anterior.',
 		passed: c1,
-		evidence: `commit=${state.commit}; partial=${fault.partial}`,
+		evidence: `commit=${state.commit}; changed=${fault.partial}; hooks=${fault.hooksInvoked}`,
 	})
 
 	return buildReport('cwe-502-nubeandina', checks, ['NA-C1'])
@@ -714,4 +1050,41 @@ export async function verifyNubeAndina(
 export async function sha256Document(id: string): Promise<string | undefined> {
 	const document = documentById(id)
 	return document ? sha256Hex(document.json) : undefined
+}
+
+export function ndReasonLabel(reason: string): string {
+	const labels: Readonly<Record<string, string>> = {
+		restored: 'Restauración aceptada',
+		parse: 'Documento no decodificable',
+		wire: 'Sobre fuera de tamaño',
+		size: 'Documento fuera de tamaño',
+		depth: 'Profundidad estructural excedida',
+		integrity: 'Autenticador no correspondiente',
+		integrity_after_restore: 'Rechazo posterior por autenticador',
+		root_type: 'Tipo raíz no admitido',
+		unknown_field: 'Campo no admitido',
+		client_authority: 'Autoridad declarada por el cliente',
+		special_key: 'Clave especial no admitida',
+		owner: 'Propietario no correspondiente',
+		expiry: 'Sesión fuera de vigencia',
+		filters: 'Filtros no admitidos',
+		pageSize: 'Resultados por página fuera de límite',
+		template: 'Plantilla no admitida',
+		preferences: 'Preferencias no admitidas',
+		extensions: 'Extensiones fuera de límite',
+		extension_type: 'Tipo de extensión no admitido',
+		text: 'Texto de nota fuera de límite',
+		active_type: 'Tipo con efectos no admitido',
+		handle_required: 'Se esperaba una referencia de sesión',
+		invalid_handle: 'Referencia fuera de formato',
+		unknown_handle: 'Referencia no encontrada',
+		blob_required: 'Se esperaba un objeto de sesión',
+		fault: 'Interrupción de prueba',
+	}
+	if (labels[reason]) return labels[reason]
+	if (reason.endsWith('_after_restore')) {
+		const base = ndReasonLabel(reason.slice(0, -'_after_restore'.length))
+		return `${base} (rechazo posterior)`
+	}
+	return reason
 }

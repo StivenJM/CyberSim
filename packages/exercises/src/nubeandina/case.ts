@@ -1,0 +1,1041 @@
+import type { CaseCheckpoint } from '@cybersim/scenario-contract'
+import {
+	computeAttemptContentHash,
+	isCaseObject,
+} from '@cybersim/scenario-contract'
+
+import {
+	assertCaseDeliverables,
+	type CaseDeliverables,
+	caseSelectionText,
+	emptyCaseDeliverables,
+} from '../caseNotes.js'
+import type { ExerciseReport } from '../core.js'
+import {
+	createNubeAndinaState,
+	type NdCommit,
+	type NdDependency,
+	type NdDiff,
+	type NdOutcome,
+	type NdPublished,
+	type NdStoredSession,
+	type NdTraceStep,
+	restoreSession,
+	verifyNubeAndina,
+} from './model.js'
+
+export type NdExecutionOrigin = 'antecedent' | 'student' | 'verifier'
+export type NdProtocol = 'blob' | 'handle'
+
+export interface NdExecution {
+	readonly id: string
+	readonly at: string
+	readonly fixtureId: string
+	readonly fixtureVersion: string
+	readonly protocol: NdProtocol
+	readonly input: string
+	readonly tag: string | null
+	readonly sessionRef: string | null
+	readonly revisionId: string
+	readonly revisionNumber: number
+	readonly origin: NdExecutionOrigin
+	readonly status: NdOutcome['status']
+	readonly reason: string
+	readonly trace: readonly NdTraceStep[]
+	readonly before: NdPublished
+	readonly after: NdPublished
+	readonly effects: readonly string[]
+	readonly partial: boolean
+	readonly hooksInvoked: number
+	readonly interpretation: string
+	readonly expected: string
+	readonly detail?: string
+}
+
+export interface NdRevision {
+	readonly id: string
+	readonly number: number
+	readonly diff: NdDiff
+	readonly commit: NdCommit
+	readonly dependency: NdDependency
+	readonly label: string
+	readonly savedAt: string
+	readonly appliedAt: string | null
+}
+
+export interface NdSavedSession {
+	readonly id: string
+	readonly label: string
+	readonly sessionName: string
+	readonly protocol: NdProtocol
+	readonly payload: string
+	readonly tag: string | null
+	readonly handle: string
+	readonly session: NdStoredSession
+	readonly savedAt: string
+}
+
+export interface NdReportFields {
+	readonly summary: string
+	readonly cause: string
+	readonly intervention: string
+	readonly results: string
+	readonly dependency: string
+	readonly limits: string
+}
+
+export interface NdTechnicalDelivery {
+	readonly revision: number
+	readonly appliedRevision: NdRevision
+	readonly selectedExecutionIds: readonly string[]
+	readonly decision: string
+	readonly interpretation: string
+	readonly dependencyProposal: string
+	readonly pendingChecks: string | null
+	readonly verification: ExerciseReport
+	readonly executions: readonly NdExecution[]
+	readonly publication: NdCommit
+	readonly dependency: NdDependency
+}
+
+export interface NdFinalReceipt {
+	readonly id: string
+	readonly contentHash: string
+}
+
+export interface NubeAndinaCaseState {
+	readonly noticeRead: boolean
+	readonly noticeShown: boolean
+	readonly executions: readonly NdExecution[]
+	readonly seedReady: boolean
+	readonly draftRevision: NdRevision | null
+	readonly savedRevision: NdRevision | null
+	readonly appliedRevision: NdRevision
+	readonly revisions: readonly NdRevision[]
+	readonly savedSessions: readonly NdSavedSession[]
+	readonly sealedDiagnosis: string | null
+	readonly artifactSubmitted: boolean
+	readonly reportSubmitted: boolean
+	readonly reopenCount: number
+	readonly technicalFailure: string | null
+}
+
+export interface NubeAndinaCaseWork {
+	readonly briefingAcknowledged: boolean
+	readonly diagnosisDraft: string
+	readonly decision: string
+	readonly interpretation: string
+	readonly dependencyProposal: string
+	readonly requiresReview: boolean
+	readonly interventionReady: boolean
+	readonly pendingIntervention: boolean
+	readonly pendingChecks: string | null
+	readonly reportDraft: string
+	readonly reportFields: NdReportFields
+	readonly reportNotes: string
+	readonly verification: ExerciseReport | null
+	readonly submittedAt: string | null
+	readonly reportAt: string | null
+	readonly delivery: NdTechnicalDelivery | null
+	readonly supersededDeliveries: readonly NdTechnicalDelivery[]
+	readonly deliveryHash: string | null
+	readonly deliverableDrafts: CaseDeliverables
+	readonly deliverables: CaseDeliverables
+	readonly selectedRoutineExecutionId: string | null
+	readonly selectedContrastExecutionId: string | null
+	readonly lastSampleExecutionId: string | null
+	readonly closureReceipt: NdFinalReceipt | null
+}
+
+export interface NubeAndinaCaseSnapshot {
+	readonly state: NubeAndinaCaseState
+	readonly work: NubeAndinaCaseWork
+	readonly revision: number
+	readonly storageError: string | null
+}
+
+export const ND_INITIAL_REVISION: NdRevision = {
+	id: 'R0',
+	number: 0,
+	diff: 'N0',
+	commit: 'eager',
+	dependency: '1.4.0',
+	label: 'Revisión inicial',
+	savedAt: '2026-10-20T09:00:00Z',
+	appliedAt: null,
+}
+
+export function createNubeAndinaCaseState(): NubeAndinaCaseState {
+	return {
+		noticeRead: false,
+		noticeShown: false,
+		executions: [],
+		seedReady: false,
+		draftRevision: null,
+		savedRevision: null,
+		appliedRevision: ND_INITIAL_REVISION,
+		revisions: [],
+		savedSessions: [],
+		sealedDiagnosis: null,
+		artifactSubmitted: false,
+		reportSubmitted: false,
+		reopenCount: 0,
+		technicalFailure: null,
+	}
+}
+
+export function emptyNdReportFields(): NdReportFields {
+	return {
+		summary: '',
+		cause: '',
+		intervention: '',
+		results: '',
+		dependency: '',
+		limits: '',
+	}
+}
+
+export function emptyNubeAndinaWork(): NubeAndinaCaseWork {
+	return {
+		briefingAcknowledged: false,
+		diagnosisDraft: '',
+		decision: '',
+		interpretation: '',
+		dependencyProposal: '',
+		requiresReview: false,
+		interventionReady: false,
+		pendingIntervention: false,
+		pendingChecks: null,
+		reportDraft: '',
+		reportFields: emptyNdReportFields(),
+		reportNotes: '',
+		verification: null,
+		submittedAt: null,
+		reportAt: null,
+		delivery: null,
+		supersededDeliveries: [],
+		deliveryHash: null,
+		deliverableDrafts: emptyCaseDeliverables(),
+		deliverables: emptyCaseDeliverables(),
+		selectedRoutineExecutionId: null,
+		selectedContrastExecutionId: null,
+		lastSampleExecutionId: null,
+		closureReceipt: null,
+	}
+}
+
+export function ndRevisionLabel(
+	diff: NdDiff,
+	commit: NdCommit,
+	dependency: NdDependency,
+): string {
+	const strategy: Readonly<Record<NdDiff, string>> = {
+		N0: 'Mantener el flujo actual',
+		N1: 'Comprobar el autenticador al finalizar',
+		N2: 'Comprobar el autenticador y el tipo principal',
+		N3: 'Restaurar campos de datos definidos',
+		N4: 'Resolver una referencia de sesión',
+		N5: 'Actualización aislada de la dependencia',
+		N6: 'Reconstruir un conjunto delimitado de tipos',
+	}
+	const publication =
+		commit === 'eager' ? 'publicación por campo' : 'publicación preparada'
+	return `${strategy[diff]} · ${dependency} · ${publication}`
+}
+
+function assert(condition: unknown, message: string): asserts condition {
+	if (!condition) throw new Error(message)
+}
+
+const DIFFS: readonly NdDiff[] = ['N0', 'N1', 'N2', 'N3', 'N4', 'N5', 'N6']
+const COMMITS: readonly NdCommit[] = ['eager', 'staged']
+const DEPENDENCIES: readonly NdDependency[] = ['1.4.0', '1.5.0']
+const ORIGINS: readonly NdExecutionOrigin[] = [
+	'antecedent',
+	'student',
+	'verifier',
+]
+const STATUSES: readonly NdOutcome['status'][] = [
+	'ok',
+	'rejected',
+	'technical_error',
+]
+
+function validPublished(value: unknown): value is NdPublished {
+	return (
+		isCaseObject(value) &&
+		(value.filters === null ||
+			(isCaseObject(value.filters) &&
+				typeof value.filters.track === 'string' &&
+				typeof value.filters.pageSize === 'number')) &&
+		(value.template === null || typeof value.template === 'string') &&
+		(value.theme === null || typeof value.theme === 'string') &&
+		(value.role === 'organizer' || value.role === 'admin') &&
+		(value.sessionOwner === null || typeof value.sessionOwner === 'string') &&
+		Number.isSafeInteger(value.restarts) &&
+		typeof value.configDirty === 'boolean'
+	)
+}
+
+function validTrace(value: unknown): value is readonly NdTraceStep[] {
+	return (
+		Array.isArray(value) &&
+		value.length <= 40 &&
+		value.every(
+			(step) =>
+				isCaseObject(step) &&
+				typeof step.step === 'string' &&
+				step.step.length <= 80 &&
+				typeof step.detail === 'string' &&
+				step.detail.length <= 300,
+		)
+	)
+}
+
+function validExecution(value: unknown): value is NdExecution {
+	return (
+		isCaseObject(value) &&
+		typeof value.id === 'string' &&
+		value.id.length <= 60 &&
+		typeof value.at === 'string' &&
+		Number.isFinite(Date.parse(value.at)) &&
+		typeof value.fixtureId === 'string' &&
+		value.fixtureId.length <= 60 &&
+		typeof value.fixtureVersion === 'string' &&
+		value.fixtureVersion.length <= 60 &&
+		(value.protocol === 'blob' || value.protocol === 'handle') &&
+		typeof value.input === 'string' &&
+		value.input.length <= 20_000 &&
+		(value.tag === null || typeof value.tag === 'string') &&
+		(value.sessionRef === null || typeof value.sessionRef === 'string') &&
+		typeof value.revisionId === 'string' &&
+		Number.isSafeInteger(value.revisionNumber) &&
+		Number(value.revisionNumber) >= 0 &&
+		ORIGINS.includes(value.origin as NdExecutionOrigin) &&
+		STATUSES.includes(value.status as NdOutcome['status']) &&
+		typeof value.reason === 'string' &&
+		value.reason.length <= 120 &&
+		validTrace(value.trace) &&
+		validPublished(value.before) &&
+		validPublished(value.after) &&
+		Array.isArray(value.effects) &&
+		value.effects.length <= 10 &&
+		value.effects.every((effect) => typeof effect === 'string') &&
+		typeof value.partial === 'boolean' &&
+		Number.isSafeInteger(value.hooksInvoked) &&
+		typeof value.interpretation === 'string' &&
+		value.interpretation.length <= 5000 &&
+		typeof value.expected === 'string' &&
+		value.expected.length <= 2000 &&
+		(value.detail === undefined || typeof value.detail === 'string')
+	)
+}
+
+function validRevision(value: unknown): value is NdRevision {
+	return (
+		isCaseObject(value) &&
+		typeof value.id === 'string' &&
+		value.id.length <= 20 &&
+		Number.isSafeInteger(value.number) &&
+		Number(value.number) >= 0 &&
+		DIFFS.includes(value.diff as NdDiff) &&
+		COMMITS.includes(value.commit as NdCommit) &&
+		DEPENDENCIES.includes(value.dependency as NdDependency) &&
+		typeof value.label === 'string' &&
+		value.label.length <= 200 &&
+		typeof value.savedAt === 'string' &&
+		Number.isFinite(Date.parse(value.savedAt)) &&
+		(value.appliedAt === null ||
+			(typeof value.appliedAt === 'string' &&
+				Number.isFinite(Date.parse(value.appliedAt))))
+	)
+}
+
+function validStoredSession(value: unknown): value is NdStoredSession {
+	return (
+		isCaseObject(value) &&
+		typeof value.owner === 'string' &&
+		typeof value.expiresAt === 'string' &&
+		isCaseObject(value.data)
+	)
+}
+
+function validSavedSession(value: unknown): value is NdSavedSession {
+	return (
+		isCaseObject(value) &&
+		typeof value.id === 'string' &&
+		value.id.length <= 40 &&
+		typeof value.label === 'string' &&
+		value.label.length <= 120 &&
+		typeof value.sessionName === 'string' &&
+		value.sessionName.length <= 80 &&
+		(value.protocol === 'blob' || value.protocol === 'handle') &&
+		typeof value.payload === 'string' &&
+		value.payload.length <= 20_000 &&
+		(value.tag === null || typeof value.tag === 'string') &&
+		typeof value.handle === 'string' &&
+		value.handle.length <= 40 &&
+		validStoredSession(value.session) &&
+		typeof value.savedAt === 'string' &&
+		Number.isFinite(Date.parse(value.savedAt))
+	)
+}
+
+function validReport(value: unknown): value is ExerciseReport {
+	return (
+		isCaseObject(value) &&
+		value.caseId === 'cwe-502-nubeandina' &&
+		typeof value.B === 'boolean' &&
+		typeof value.Q === 'boolean' &&
+		typeof value.residualExposure === 'boolean' &&
+		isCaseObject(value.C) &&
+		Array.isArray(value.checks) &&
+		value.checks.every(
+			(check) =>
+				isCaseObject(check) &&
+				typeof check.id === 'string' &&
+				['B', 'Q', 'C'].includes(String(check.kind)) &&
+				typeof check.property === 'string' &&
+				typeof check.passed === 'boolean' &&
+				typeof check.evidence === 'string',
+		)
+	)
+}
+
+function validDelivery(value: unknown): value is NdTechnicalDelivery {
+	return (
+		isCaseObject(value) &&
+		Number.isSafeInteger(value.revision) &&
+		validRevision(value.appliedRevision) &&
+		Array.isArray(value.selectedExecutionIds) &&
+		value.selectedExecutionIds.length <= 10 &&
+		value.selectedExecutionIds.every((id) => typeof id === 'string') &&
+		typeof value.decision === 'string' &&
+		typeof value.interpretation === 'string' &&
+		typeof value.dependencyProposal === 'string' &&
+		(value.pendingChecks === null || typeof value.pendingChecks === 'string') &&
+		validReport(value.verification) &&
+		Array.isArray(value.executions) &&
+		value.executions.every(validExecution) &&
+		COMMITS.includes(value.publication as NdCommit) &&
+		DEPENDENCIES.includes(value.dependency as NdDependency)
+	)
+}
+
+function validReceipt(value: unknown): value is NdFinalReceipt {
+	return (
+		value === null ||
+		(isCaseObject(value) &&
+			typeof value.id === 'string' &&
+			typeof value.contentHash === 'string')
+	)
+}
+
+function validateState(value: unknown): NubeAndinaCaseState {
+	assert(isCaseObject(value), 'Falta el estado del caso.')
+	const expected = Object.keys(createNubeAndinaCaseState())
+	assert(
+		Object.keys(value).every((key) => expected.includes(key)),
+		'Estado con campos desconocidos.',
+	)
+	const state = {
+		...createNubeAndinaCaseState(),
+		...value,
+	} as NubeAndinaCaseState
+	assert(
+		typeof state.noticeRead === 'boolean' &&
+			typeof state.noticeShown === 'boolean',
+		'Estado del aviso inválido.',
+	)
+	assert(
+		Array.isArray(state.executions) &&
+			state.executions.length <= 500 &&
+			state.executions.every(validExecution) &&
+			new Set(state.executions.map((entry) => entry.id)).size ===
+				state.executions.length,
+		'Ejecuciones del servicio inválidas.',
+	)
+	assert(
+		typeof state.seedReady === 'boolean',
+		'Estado de antecedentes inválido.',
+	)
+	assert(
+		state.draftRevision === null || validRevision(state.draftRevision),
+		'Borrador de revisión inválido.',
+	)
+	assert(
+		state.savedRevision === null || validRevision(state.savedRevision),
+		'Revisión guardada inválida.',
+	)
+	assert(validRevision(state.appliedRevision), 'Revisión aplicada inválida.')
+	assert(
+		Array.isArray(state.revisions) &&
+			state.revisions.length <= 100 &&
+			state.revisions.every(validRevision),
+		'Historial de revisiones inválido.',
+	)
+	assert(
+		Array.isArray(state.savedSessions) &&
+			state.savedSessions.length <= 20 &&
+			state.savedSessions.every(validSavedSession),
+		'Sesiones guardadas inválidas.',
+	)
+	assert(
+		state.sealedDiagnosis === null ||
+			(typeof state.sealedDiagnosis === 'string' &&
+				state.sealedDiagnosis.length <= 5000),
+		'Diagnóstico inválido.',
+	)
+	assert(
+		typeof state.artifactSubmitted === 'boolean' &&
+			typeof state.reportSubmitted === 'boolean' &&
+			Number.isSafeInteger(state.reopenCount) &&
+			state.reopenCount >= 0,
+		'Estado de entrega inválido.',
+	)
+	assert(
+		state.technicalFailure === null ||
+			typeof state.technicalFailure === 'string',
+		'Incidencia técnica inválida.',
+	)
+	return state
+}
+
+function validateWork(value: unknown): NubeAndinaCaseWork {
+	assert(isCaseObject(value), 'Faltan los productos de las fases.')
+	const expected = Object.keys(emptyNubeAndinaWork())
+	assert(
+		Object.keys(value).every((key) => expected.includes(key)),
+		'Productos con campos desconocidos.',
+	)
+	const work = {
+		...emptyNubeAndinaWork(),
+		...value,
+	} as NubeAndinaCaseWork
+	for (const key of [
+		'diagnosisDraft',
+		'decision',
+		'interpretation',
+		'dependencyProposal',
+		'reportDraft',
+		'reportNotes',
+	] as const) {
+		assert(
+			typeof work[key] === 'string' && work[key].length <= 8000,
+			'Cada texto admite hasta 8000 caracteres.',
+		)
+	}
+	assert(
+		typeof work.briefingAcknowledged === 'boolean' &&
+			typeof work.requiresReview === 'boolean' &&
+			typeof work.interventionReady === 'boolean' &&
+			typeof work.pendingIntervention === 'boolean',
+		'Estado de preparación inválido.',
+	)
+	assert(
+		work.pendingChecks === null ||
+			(typeof work.pendingChecks === 'string' &&
+				work.pendingChecks.length <= 2000),
+		'Declaración de pruebas pendientes inválida.',
+	)
+	assert(isCaseObject(work.reportFields), 'Informe inválido.')
+	for (const key of [
+		'summary',
+		'cause',
+		'intervention',
+		'results',
+		'dependency',
+		'limits',
+	] as const) {
+		assert(
+			typeof work.reportFields[key] === 'string' &&
+				work.reportFields[key].length <= 4000,
+			'Los campos del informe admiten hasta 4000 caracteres.',
+		)
+	}
+	assertCaseDeliverables(work.deliverableDrafts, 'deliverableDrafts')
+	assertCaseDeliverables(work.deliverables, 'deliverables')
+	assert(
+		work.verification === null || validReport(work.verification),
+		'Comprobación técnica inválida.',
+	)
+	assert(
+		(work.submittedAt === null ||
+			(typeof work.submittedAt === 'string' &&
+				Number.isFinite(Date.parse(work.submittedAt)))) &&
+			(work.reportAt === null ||
+				(typeof work.reportAt === 'string' &&
+					Number.isFinite(Date.parse(work.reportAt)))),
+		'Fechas de entrega inválidas.',
+	)
+	assert(
+		work.delivery === null || validDelivery(work.delivery),
+		'Entrega técnica inválida.',
+	)
+	assert(
+		Array.isArray(work.supersededDeliveries) &&
+			work.supersededDeliveries.length <= 20 &&
+			work.supersededDeliveries.every(validDelivery),
+		'Entregas anteriores inválidas.',
+	)
+	assert(
+		work.deliveryHash === null || typeof work.deliveryHash === 'string',
+		'Hash de entrega inválido.',
+	)
+	for (const key of [
+		'selectedRoutineExecutionId',
+		'selectedContrastExecutionId',
+		'lastSampleExecutionId',
+	] as const) {
+		assert(
+			work[key] === null || typeof work[key] === 'string',
+			'Selección de ejecución inválida.',
+		)
+	}
+	assert(validReceipt(work.closureReceipt), 'Recibo de cierre inválido.')
+	return work
+}
+
+export function parseNubeAndinaSnapshot(
+	value: unknown,
+): NubeAndinaCaseSnapshot {
+	assert(isCaseObject(value), 'Falta el expediente completo.')
+	assert(
+		Object.keys(value).every((key) =>
+			['state', 'work', 'revision', 'storageError'].includes(key),
+		),
+		'Expediente con campos desconocidos.',
+	)
+	const state = validateState(value.state)
+	const work = validateWork(value.work)
+	assert(
+		Number.isSafeInteger(value.revision) &&
+			Number(value.revision) >= 0 &&
+			(value.storageError === null || typeof value.storageError === 'string'),
+		'Metadatos del expediente inválidos.',
+	)
+	assert(
+		new TextEncoder().encode(JSON.stringify(value)).length <= 1_500_000,
+		'El expediente supera 1,5 MB. Exporta la copia local y registra una incidencia.',
+	)
+	return { state, work, revision: Number(value.revision), storageError: null }
+}
+
+function executionById(
+	executions: readonly NdExecution[],
+	id: string | null,
+): NdExecution | undefined {
+	return id === null ? undefined : executions.find((entry) => entry.id === id)
+}
+
+function isLegitimateFixture(id: string): boolean {
+	return id === 'S01' || id === 'S02' || id.startsWith('SAVED-')
+}
+
+function isContrastFixture(id: string): boolean {
+	return /^S0[3-9]$/.test(id)
+}
+
+function buildStore(
+	saved: readonly NdSavedSession[],
+): Readonly<Record<string, NdStoredSession>> | undefined {
+	if (saved.length === 0) return undefined
+	return Object.fromEntries(
+		saved.map((session) => [session.handle, session.session]),
+	)
+}
+
+async function replayExecution(
+	execution: NdExecution,
+	revision: NdRevision,
+	savedSessions: readonly NdSavedSession[],
+): Promise<NdOutcome> {
+	const state = createNubeAndinaState(
+		revision.diff,
+		revision.commit,
+		revision.dependency,
+	)
+	const transport =
+		execution.protocol === 'handle'
+			? ({ kind: 'handle', handle: execution.input } as const)
+			: ({
+					kind: 'blob',
+					payload: execution.input,
+					tag: execution.tag,
+				} as const)
+	return restoreSession(state, transport, {
+		sessionStore: buildStore(savedSessions),
+	})
+}
+
+function stable(value: unknown): string {
+	return computeAttemptContentHash(value)
+}
+
+/**
+ * Server-side normalization for the NubeAndina case.
+ *
+ * The server freezes the chosen revision and replays the student's selected
+ * checks against it. The technical report always comes from the server
+ * verifier, never from the browser payload.
+ */
+export async function prepareNubeAndinaSnapshot(input: {
+	readonly snapshot: unknown
+	readonly previous?: NubeAndinaCaseSnapshot
+	readonly checkpoint: CaseCheckpoint
+	readonly serverRevision: number
+	readonly storedAt: string
+}): Promise<{
+	readonly snapshot: NubeAndinaCaseSnapshot
+	readonly report: ExerciseReport | null
+}> {
+	const candidate = parseNubeAndinaSnapshot(input.snapshot)
+	const previous = input.previous
+	const diagnosis =
+		previous?.state.sealedDiagnosis ?? candidate.state.sealedDiagnosis
+	if (
+		previous?.state.sealedDiagnosis !== null &&
+		previous?.state.sealedDiagnosis !== undefined &&
+		diagnosis !== previous.state.sealedDiagnosis
+	)
+		throw new Error('No se puede cambiar el diagnóstico inicial presentado.')
+	if (
+		diagnosis === null &&
+		candidate.state.sealedDiagnosis !== null &&
+		input.checkpoint !== 'diagnosis'
+	)
+		throw new Error('El diagnóstico necesita confirmación del servidor.')
+
+	const reopened =
+		previous?.state.artifactSubmitted === true &&
+		candidate.state.artifactSubmitted === false &&
+		candidate.state.reopenCount === previous.state.reopenCount + 1
+
+	let state: NubeAndinaCaseState = {
+		...candidate.state,
+		sealedDiagnosis: previous?.state.sealedDiagnosis ?? diagnosis,
+		artifactSubmitted: reopened
+			? false
+			: (previous?.state.artifactSubmitted ?? false),
+		reportSubmitted: previous?.state.reportSubmitted ?? false,
+		reopenCount: reopened
+			? candidate.state.reopenCount
+			: (previous?.state.reopenCount ?? 0),
+		technicalFailure: previous?.state.technicalFailure ?? null,
+	}
+	let work: NubeAndinaCaseWork = {
+		...candidate.work,
+		verification: previous?.work.verification ?? null,
+		submittedAt: previous?.work.submittedAt ?? null,
+		reportAt: previous?.work.reportAt ?? null,
+		delivery: previous?.work.delivery ?? null,
+		supersededDeliveries: previous?.work.supersededDeliveries ?? [],
+		deliveryHash: previous?.work.deliveryHash ?? null,
+		deliverables: {
+			diagnosis: previous?.work.deliverables.diagnosis ?? null,
+			decision: previous?.work.deliverables.decision ?? null,
+			interpretation: previous?.work.deliverables.interpretation ?? null,
+			report: previous?.work.deliverables.report ?? null,
+		},
+		closureReceipt: previous?.work.closureReceipt ?? null,
+	}
+
+	for (const kind of ['diagnosis', 'decision', 'interpretation'] as const) {
+		const selection = work.deliverableDrafts[kind]
+		if (!selection) continue
+		const text =
+			kind === 'diagnosis'
+				? work.diagnosisDraft
+				: kind === 'decision'
+					? work.decision
+					: work.interpretation
+		assert(
+			caseSelectionText(selection) === text.trim(),
+			`La preparación de ${kind} no coincide con el texto presentado.`,
+		)
+	}
+
+	if (
+		previous?.work.delivery &&
+		candidate.state.artifactSubmitted === false &&
+		!work.supersededDeliveries.some(
+			(entry) => stable(entry) === stable(previous.work.delivery),
+		)
+	) {
+		work = {
+			...work,
+			supersededDeliveries: [
+				...work.supersededDeliveries,
+				previous.work.delivery,
+			],
+		}
+	}
+
+	let report: ExerciseReport | null = null
+	if (input.checkpoint === 'technical') {
+		assert(
+			diagnosis !== null && work.decision.trim() && work.interventionReady,
+			'Conserva diagnóstico, decisión y paso a verificación antes de entregar.',
+		)
+		assert(
+			work.pendingIntervention || state.appliedRevision.number >= 1,
+			'Aplica una revisión del servicio antes de entregar.',
+		)
+		if (reopened) {
+			assert(
+				previous?.work.delivery !== null &&
+					previous?.work.delivery !== undefined,
+				'No hay una entrega técnica anterior para reabrir.',
+			)
+			const previousDelivery = previous.work.delivery as NdTechnicalDelivery
+			const alreadyListed = work.supersededDeliveries.some(
+				(entry) => stable(entry) === stable(previousDelivery),
+			)
+			work = {
+				...work,
+				supersededDeliveries: alreadyListed
+					? work.supersededDeliveries
+					: [...work.supersededDeliveries, previousDelivery],
+				delivery: null,
+				deliveryHash: null,
+				verification: null,
+				submittedAt: null,
+			}
+		}
+		const pending = work.pendingChecks?.trim()
+			? work.pendingChecks.trim()
+			: null
+		const routine = executionById(
+			state.executions,
+			work.selectedRoutineExecutionId,
+		)
+		const contrast = executionById(
+			state.executions,
+			work.selectedContrastExecutionId,
+		)
+		const selected = [routine, contrast].filter(
+			(entry): entry is NdExecution => entry !== undefined,
+		)
+		if (!pending) {
+			assert(
+				routine && contrast,
+				'Selecciona una comprobación legítima y una de contraste.',
+			)
+			assert(
+				routine.revisionId === state.appliedRevision.id &&
+					contrast.revisionId === state.appliedRevision.id,
+				'Las comprobaciones seleccionadas deben corresponder a la revisión aplicada.',
+			)
+			assert(
+				isLegitimateFixture(routine.fixtureId),
+				'La comprobación legítima debe usar una sesión del organizador de pruebas.',
+			)
+			assert(
+				isContrastFixture(contrast.fixtureId),
+				'La comprobación de contraste debe usar una muestra preparada.',
+			)
+			assert(routine.id !== contrast.id, 'Selecciona comprobaciones distintas.')
+		}
+		for (const execution of selected) {
+			assert(
+				execution.origin === 'student',
+				'La entrega solo admite comprobaciones elegidas por el estudiante.',
+			)
+			assert(
+				execution.revisionId === state.appliedRevision.id,
+				'Una comprobación seleccionada pertenece a otra revisión.',
+			)
+			const replay = await replayExecution(
+				execution,
+				state.appliedRevision,
+				state.savedSessions,
+			)
+			assert(
+				replay.status === execution.status &&
+					replay.reason === execution.reason &&
+					JSON.stringify(replay.after) === JSON.stringify(execution.after) &&
+					JSON.stringify(replay.effects) ===
+						JSON.stringify(execution.effects) &&
+					replay.hooksInvoked === execution.hooksInvoked,
+				`La comprobación ${execution.id} no coincide con la revisión aplicada.`,
+			)
+		}
+		report = await verifyNubeAndina(
+			createNubeAndinaState(
+				state.appliedRevision.diff,
+				state.appliedRevision.commit,
+				state.appliedRevision.dependency,
+			),
+		)
+		const delivery: NdTechnicalDelivery = {
+			revision: input.serverRevision,
+			appliedRevision: state.appliedRevision,
+			selectedExecutionIds: selected.map((execution) => execution.id),
+			decision: work.decision,
+			interpretation: work.interpretation,
+			dependencyProposal: work.dependencyProposal,
+			pendingChecks: pending,
+			verification: report,
+			executions: selected,
+			publication: state.appliedRevision.commit,
+			dependency: state.appliedRevision.dependency,
+		}
+		state = { ...state, artifactSubmitted: true }
+		work = {
+			...work,
+			verification: report,
+			submittedAt: input.storedAt,
+			delivery,
+			deliveryHash: stable(delivery),
+			deliverables: {
+				...work.deliverables,
+				decision:
+					work.deliverables.decision ?? work.deliverableDrafts.decision ?? null,
+				interpretation:
+					work.deliverables.interpretation ??
+					work.deliverableDrafts.interpretation ??
+					null,
+			},
+		}
+	}
+
+	if (previous?.state.artifactSubmitted && !reopened) {
+		assert(
+			stable({
+				revision: candidate.state.appliedRevision,
+				decision: candidate.work.decision,
+				interpretation: candidate.work.interpretation,
+				routine: candidate.work.selectedRoutineExecutionId,
+				contrast: candidate.work.selectedContrastExecutionId,
+			}) ===
+				stable({
+					revision: previous.state.appliedRevision,
+					decision: previous.work.decision,
+					interpretation: previous.work.interpretation,
+					routine: previous.work.selectedRoutineExecutionId,
+					contrast: previous.work.selectedContrastExecutionId,
+				}),
+			'La entrega técnica está congelada.',
+		)
+		state = previous.state
+		work = {
+			...previous.work,
+			reportDraft: candidate.work.reportDraft,
+			reportFields: candidate.work.reportFields,
+			reportNotes: candidate.work.reportNotes,
+			deliverableDrafts: {
+				...previous.work.deliverableDrafts,
+				report: candidate.work.deliverableDrafts.report,
+			},
+		}
+	}
+
+	if (input.checkpoint === 'diagnosis') {
+		assert(
+			candidate.state.noticeRead && work.diagnosisDraft.trim(),
+			'Consulta el aviso y presenta una explicación o declara que no lo sabes.',
+		)
+		assert(
+			diagnosis === null || diagnosis === work.diagnosisDraft.trim(),
+			'El diagnóstico inicial anterior debe conservarse.',
+		)
+		state = { ...state, sealedDiagnosis: work.diagnosisDraft.trim() }
+		work = {
+			...work,
+			diagnosisDraft: work.diagnosisDraft.trim(),
+			deliverables: {
+				...work.deliverables,
+				diagnosis:
+					work.deliverables.diagnosis ??
+					work.deliverableDrafts.diagnosis ??
+					null,
+			},
+		}
+	}
+
+	if (input.checkpoint === 'report') {
+		assert(
+			previous?.state.artifactSubmitted && work.reportDraft.trim(),
+			'Primero entrega la versión técnica y después el informe.',
+		)
+		state = { ...state, reportSubmitted: true }
+		work = {
+			...work,
+			reportDraft: work.reportDraft.trim(),
+			reportAt: input.storedAt,
+			deliverables: {
+				...work.deliverables,
+				report:
+					work.deliverables.report ?? work.deliverableDrafts.report ?? null,
+			},
+		}
+	}
+
+	return {
+		snapshot: {
+			state,
+			work,
+			revision: input.serverRevision,
+			storageError: null,
+		},
+		report,
+	}
+}
+
+export function ndExecutionSummary(execution: NdExecution): string {
+	const effects = execution.effects.length
+		? execution.effects.join(', ')
+		: 'sin efectos'
+	return `${execution.id} · ${execution.fixtureId} · ${execution.status}/${execution.reason} · ${effects}`
+}
+
+export function ndClosureMessages(
+	verification: ExerciseReport | null,
+): readonly string[] {
+	if (!verification)
+		return [
+			'La entrega quedó recibida, pero no fue posible completar todas las comprobaciones técnicas. Los resultados afectados permanecen sin comprobar y requieren revisión.',
+		]
+	const bFailed = verification.checks.some(
+		(check) => check.kind === 'B' && !check.passed,
+	)
+	const qFailed = verification.checks.some(
+		(check) => check.kind === 'Q' && !check.passed,
+	)
+	const cPassed = verification.C['NA-C1'] === true
+	if (qFailed)
+		return [
+			'La batería de la versión entregada encontró comportamientos que siguen fuera de lo admitido. Consulta los resultados conservados para distinguir qué se evitó, qué efectos permanecen y qué funcionamiento legítimo se mantiene.',
+		]
+	if (bFailed)
+		return [
+			'Las muestras no admitidas de la batería fueron contenidas, pero las sesiones legítimas no conservaron todo el funcionamiento esperado. La continuidad del trabajo de los organizadores sigue pendiente.',
+		]
+	if (cPassed)
+		return [
+			'En las comprobaciones de la versión entregada, las sesiones legítimas pudieron retomarse y las muestras no admitidas no produjeron los efectos representados. La interrupción controlada tampoco dejó una actualización parcial. Estas conclusiones se limitan al alcance comprobado.',
+		]
+	return [
+		'La versión entregada conservó las sesiones legítimas y rechazó las muestras no admitidas de la batería. Sin embargo, la interrupción controlada dejó una actualización parcial del estado. Ese aspecto permanece pendiente.',
+	]
+}
+
+/** Kept for adapters that need the exact profile version identifiers. */
+export const NUBEANDINA_CASE_VERSIONS = {
+	task: 'cybersim-2.0-nubeandina',
+	form: 'A',
+	fixtures: 'nubeandina-fixtures-1',
+	engine: 'ecs-1',
+	verifier: 'nubeandina-verifier-1',
+	rubric: 'nubeandina-rubric-1',
+	aids: 'A1-A3',
+} as const
+
+export const ND_REPORT_FIELDS = [
+	['summary', 'Resumen para Operaciones'],
+	['cause', 'Causa propuesta y evidencia'],
+	['intervention', 'Decisión e intervención entregada'],
+	['results', 'Resultados y funcionamiento legítimo'],
+	['dependency', 'Dependencia y prevención'],
+	['limits', 'Límites y asuntos pendientes'],
+] as const

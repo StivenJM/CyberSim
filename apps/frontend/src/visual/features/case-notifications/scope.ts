@@ -3,6 +3,7 @@ export type CaseNotificationScope =
 	| 'bibliotecaviva'
 	| 'talentoandino'
 	| 'andeanlogix'
+	| 'nubeandina'
 
 /**
  * Only the investigated cases that adopted the shared notification contract are
@@ -15,5 +16,6 @@ export function caseNotificationScope(
 	if (caseId === 'cwe-89-bibliotecaviva') return 'bibliotecaviva'
 	if (caseId === 'cwe-434-talentoandino') return 'talentoandino'
 	if (caseId === 'cwe-306-andeanlogix') return 'andeanlogix'
+	if (caseId === 'cwe-502-nubeandina') return 'nubeandina'
 	return null
 }

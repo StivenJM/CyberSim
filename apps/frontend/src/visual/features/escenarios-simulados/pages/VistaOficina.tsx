@@ -12,6 +12,13 @@ import {
 	hasPendingBvLaunch,
 	subscribeBvLaunch,
 } from '../../bibliotecaviva/windowRequests'
+import { isNubeAndinaBriefingAcknowledged } from '../../nubeandina/state/briefing'
+import { nubeAndinaStore } from '../../nubeandina/state/caseProgress'
+import {
+	clearNdLaunch,
+	hasPendingNdLaunch,
+	subscribeNdLaunch,
+} from '../../nubeandina/windowRequests'
 import {
 	clearTaLaunch,
 	hasPendingTaLaunch,
@@ -39,7 +46,11 @@ function VistaOficina() {
 			(escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva' &&
 				!bibliotecaVivaStore(briefingKey ?? 'unknown').getSnapshot().work
 					.briefingAcknowledged &&
-				!isBibliotecaVivaBriefingAcknowledged()))
+				!isBibliotecaVivaBriefingAcknowledged()) ||
+			(escenario?.exercise?.caseId === 'cwe-502-nubeandina' &&
+				!nubeAndinaStore(briefingKey ?? 'unknown').getSnapshot().work
+					.briefingAcknowledged &&
+				!isNubeAndinaBriefingAcknowledged()))
 	useEffect(() => {
 		if (needsBriefing) navigate('/fases-partida', { replace: true })
 	}, [needsBriefing, navigate])
@@ -113,27 +124,53 @@ function VistaOficina() {
 	}, [escenario, requestZoomToDevice, setDispositivoSeleccionado])
 
 	useEffect(() => {
+		const isTalentoLaunch =
+			escenario?.exercise?.caseId === 'cwe-434-talentoandino'
+		const isNubeAndinaLaunch =
+			escenario?.exercise?.caseId === 'cwe-502-nubeandina'
 		const launch = () => {
-			if (!hasPendingTaLaunch()) return
-			if (escenario?.exercise?.caseId !== 'cwe-434-talentoandino') return
-			const target = processEntitiesRef
-				.current()
-				.find(
-					(entity) =>
-						entity.objetoConTipo?.tipo?.toUpperCase() === 'WORKSTATION' &&
-						entity.objetoConTipo?.nombre === 'PC de TalentoAndino' &&
-						entity.esInteractiva,
-				)
-			if (!target) return
-			setDispositivoSeleccionado({
-				objetoConTipo: target.objetoConTipo,
-				entidadId: target.entidadId,
-				entidadCompleta: target.entidadCompleta,
-			})
-			requestZoomToDevice(target.position, target.rotacionY)
-			clearTaLaunch()
+			if (isTalentoLaunch && hasPendingTaLaunch()) {
+				const target = processEntitiesRef
+					.current()
+					.find(
+						(entity) =>
+							entity.objetoConTipo?.tipo?.toUpperCase() === 'WORKSTATION' &&
+							entity.objetoConTipo?.nombre === 'PC de TalentoAndino' &&
+							entity.esInteractiva,
+					)
+				if (!target) return
+				setDispositivoSeleccionado({
+					objetoConTipo: target.objetoConTipo,
+					entidadId: target.entidadId,
+					entidadCompleta: target.entidadCompleta,
+				})
+				requestZoomToDevice(target.position, target.rotacionY)
+				clearTaLaunch()
+			}
+			if (isNubeAndinaLaunch && hasPendingNdLaunch()) {
+				const target = processEntitiesRef
+					.current()
+					.find(
+						(entity) =>
+							entity.objetoConTipo?.tipo?.toUpperCase() === 'WORKSTATION' &&
+							entity.objetoConTipo?.nombre === 'PC de NubeAndina' &&
+							entity.esInteractiva,
+					)
+				if (!target) return
+				setDispositivoSeleccionado({
+					objetoConTipo: target.objetoConTipo,
+					entidadId: target.entidadId,
+					entidadCompleta: target.entidadCompleta,
+				})
+				requestZoomToDevice(target.position, target.rotacionY)
+				clearNdLaunch()
+			}
 		}
-		const unsubscribe = subscribeTaLaunch(launch)
+		const unsubscribe = isTalentoLaunch
+			? subscribeTaLaunch(launch)
+			: isNubeAndinaLaunch
+				? subscribeNdLaunch(launch)
+				: () => {}
 		const timer = window.setTimeout(launch, 250)
 		return () => {
 			unsubscribe()

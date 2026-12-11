@@ -42,6 +42,7 @@ import VistaFasesPartida from './features/escenarios-simulados/pages/VistaFasesP
 import VistaOficina from './features/escenarios-simulados/pages/VistaOficina.tsx'
 import VistaSeleccionNiveles from './features/escenarios-simulados/pages/VistaSeleccionNiveles.tsx'
 import Dispositivos from './features/hardening-de-dispositivos/pages/Dispositivos.tsx'
+import { NubeAndinaPersistence } from './features/nubeandina/components/NubeAndinaPersistence'
 import Redes from './features/simulacion-redes/pages/Redes.tsx'
 import { TalentoAndinoPersistence } from './features/talentoandino/components/TalentoAndinoPersistence'
 
@@ -68,6 +69,7 @@ function GameProvidersLayout() {
 					<BibliotecaVivaPersistence />
 					<TalentoAndinoPersistence />
 					<AndeanLogixPersistence />
+					<NubeAndinaPersistence />
 					<ModalProvider>
 						<ChatProvider>
 							<FasesProvider>

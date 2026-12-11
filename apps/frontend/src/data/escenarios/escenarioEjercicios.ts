@@ -162,24 +162,26 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 	const isTalentoAndino = seed.caseId === 'cwe-434-talentoandino'
 	const isAndeanLogix = seed.caseId === 'cwe-306-andeanlogix'
 	const isNubeAndina = seed.caseId === 'cwe-502-nubeandina'
+	const isEmpresaExercise = isTalentoAndino || isAndeanLogix || isNubeAndina
 	const redes = isAndinaPay
 		? [
 				{ nombre: 'LAB', color: ColoresRed.CIAN },
 				{ nombre: 'Internet', color: ColoresRed.ROJO },
 			]
-		: [
-				{
-					nombre: isBibliotecaViva
-						? 'BibliotecaViva'
-						: isNubeAndina
-							? 'NubeAndina'
-							: 'LAB',
-					color:
-						isBibliotecaViva || isNubeAndina
-							? ColoresRed.TURQUESA
-							: ColoresRed.CIAN,
-				},
-			]
+		: isEmpresaExercise
+			? [
+					{
+						nombre: isNubeAndina ? 'NubeAndina' : 'LAB',
+						color: isNubeAndina ? ColoresRed.TURQUESA : ColoresRed.CIAN,
+					},
+					{ nombre: 'Internet', color: ColoresRed.ROJO },
+				]
+			: [
+					{
+						nombre: isBibliotecaViva ? 'BibliotecaViva' : 'LAB',
+						color: isBibliotecaViva ? ColoresRed.TURQUESA : ColoresRed.CIAN,
+					},
+				]
 
 	const redDeCaso = isBibliotecaViva
 		? 'BibliotecaViva'
@@ -281,6 +283,82 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				),
 			],
 		},
+		{
+			id: 3,
+			mueble: Mueble.LIBRE,
+			posicion: { x: 2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 2,
+					TipoDispositivo.SERVER,
+					'Servidor de datos de TalentoAndino',
+					'Base de datos de postulaciones',
+					{ x: 2.5, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 4,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 3,
+					TipoDispositivo.SERVER,
+					'Servidor de respaldo de TalentoAndino',
+					'Respaldo y recuperación de archivos',
+					{ x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 5,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 4,
+					TipoDispositivo.SWITCH,
+					'Switch de TalentoAndino',
+					'Conmutación de la red local',
+					{ x: 3, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 6,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 5,
+					TipoDispositivo.ROUTER,
+					'Router de TalentoAndino',
+					'Routing, firewall e Internet',
+					{ x: 3, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso, 'Internet'],
+					{ conectadoAInternet: true },
+				),
+			],
+		},
+		{
+			id: 7,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 2.5, rotacionY: 180 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 6,
+					TipoDispositivo.WORKSTATION,
+					'PC de soporte de TalentoAndino',
+					'Correo y herramientas internas',
+					{ x: 0, y: 0, z: 2.5, rotacionY: 180 },
+					[redDeCaso],
+				),
+			],
+		},
 	]
 
 	const espaciosAndeanLogix = [
@@ -314,6 +392,82 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				),
 			],
 		},
+		{
+			id: 3,
+			mueble: Mueble.LIBRE,
+			posicion: { x: 2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 2,
+					TipoDispositivo.SERVER,
+					'Servidor de datos de AndeanLogix',
+					'Base de datos de operaciones',
+					{ x: 2.5, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 4,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 3,
+					TipoDispositivo.SERVER,
+					'Servidor de identidad de AndeanLogix',
+					'Autenticación y sesiones administrativas',
+					{ x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 5,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 4,
+					TipoDispositivo.SWITCH,
+					'Switch de AndeanLogix',
+					'Conmutación de la red local',
+					{ x: 3, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 6,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 5,
+					TipoDispositivo.ROUTER,
+					'Router de AndeanLogix',
+					'Routing, firewall e Internet',
+					{ x: 3, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso, 'Internet'],
+					{ conectadoAInternet: true },
+				),
+			],
+		},
+		{
+			id: 7,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 2.5, rotacionY: 180 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 6,
+					TipoDispositivo.WORKSTATION,
+					'PC de soporte de AndeanLogix',
+					'Correo y herramientas internas',
+					{ x: 0, y: 0, z: 2.5, rotacionY: 180 },
+					[redDeCaso],
+				),
+			],
+		},
 	]
 
 	const espaciosNubeAndina = [
@@ -343,6 +497,82 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 					'Servidor de NubeAndina',
 					'Servicio de sesiones de trabajo',
 					{ x: -2.5, y: 0, z: 0, rotacionY: 180 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 3,
+			mueble: Mueble.LIBRE,
+			posicion: { x: 2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 2,
+					TipoDispositivo.SERVER,
+					'Servidor de sesiones de NubeAndina',
+					'Almacén de sesiones de trabajo',
+					{ x: 2.5, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 4,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 3,
+					TipoDispositivo.SERVER,
+					'Servidor de eventos de NubeAndina',
+					'Registro y agenda de eventos',
+					{ x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 5,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 4,
+					TipoDispositivo.SWITCH,
+					'Switch de NubeAndina',
+					'Conmutación de la red local',
+					{ x: 3, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 6,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 5,
+					TipoDispositivo.ROUTER,
+					'Router de NubeAndina',
+					'Routing, firewall e Internet',
+					{ x: 3, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso, 'Internet'],
+					{ conectadoAInternet: true },
+				),
+			],
+		},
+		{
+			id: 7,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 2.5, rotacionY: 180 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 6,
+					TipoDispositivo.WORKSTATION,
+					'PC de soporte de NubeAndina',
+					'Correo y herramientas internas',
+					{ x: 0, y: 0, z: 2.5, rotacionY: 180 },
 					[redDeCaso],
 				),
 			],

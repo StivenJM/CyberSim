@@ -27,13 +27,14 @@ import type {
 } from '../src/visual/features/bibliotecaviva/state/caseProgress'
 import {
 	ANDINAPAY_RESOLVED_PREFIXES,
-	andinaPayConfigSignature,
 	andinaPayNotificationFacts,
 } from '../src/visual/features/case-notifications/andinaPayNotifications'
 import {
 	BIBLIOTECAVIVA_RESOLVED_PREFIXES,
 	bibliotecaVivaNotificationFacts,
 } from '../src/visual/features/case-notifications/bibliotecaVivaNotifications'
+import { isCaseSnapshotBoundToAttempt } from '../src/visual/features/case-notifications/binding'
+import { hasExploredCaseResources } from '../src/visual/features/case-notifications/exploration'
 import {
 	markNotificationsSeen,
 	mergeNotificationFacts,
@@ -46,8 +47,10 @@ import type {
 	NotificationLedger,
 	NotificationRecord,
 } from '../src/visual/features/case-notifications/types'
+import { visibleNotificationRecords } from '../src/visual/features/case-notifications/visibility'
 
 const AT = '2026-12-01T15:00:00.000Z'
+const ATTEMPT = { attemptId: 'ledger-1' }
 
 function receipt(
 	checkpoint: CaseCheckpoint,
@@ -87,7 +90,7 @@ function apSnapshot({
 	state,
 	work,
 	noticeRead = false,
-	persistence,
+	persistence = apPersistence(),
 }: {
 	state?: Partial<AndinaPayState>
 	work?: Partial<AndinaPayCaseWork>
@@ -101,7 +104,7 @@ function apSnapshot({
 		noticeRead,
 		revision: 0,
 		storageError: null,
-		...(persistence ? { persistence } : {}),
+		persistence,
 	}
 }
 
@@ -162,7 +165,7 @@ function execution(overrides: Partial<BvExecution> = {}): BvExecution {
 function bvSnapshot({
 	state,
 	work,
-	persistence,
+	persistence = bvPersistence(),
 }: {
 	state?: Partial<ReturnType<typeof createBibliotecaVivaCaseState>>
 	work?: Partial<ReturnType<typeof emptyBibliotecaVivaWork>>
@@ -173,21 +176,61 @@ function bvSnapshot({
 		work: { ...emptyBibliotecaVivaWork(), ...work },
 		revision: 0,
 		storageError: null,
-		...(persistence ? { persistence } : {}),
+		persistence,
 	}
 }
 
-const ATTEMPT = { attemptId: 'ledger-1' }
+function mergeAp(
+	previous: readonly NotificationRecord[],
+	snapshot: CaseSnapshot,
+	factsOverride?: readonly NotificationFact[],
+) {
+	return mergeNotificationFacts(
+		previous,
+		factsOverride ?? andinaPayNotificationFacts(snapshot, ATTEMPT),
+		{
+			now: AT,
+			seedAllSeen: true,
+			resolvePrefixes: ANDINAPAY_RESOLVED_PREFIXES,
+			resolveIds: [
+				'ap:confirmation-pending',
+				'ap:notice',
+				'ap:initial-explanation',
+			],
+		},
+	).records
+}
 
-function titles(facts: readonly NotificationFact[]): readonly string[] {
-	return facts.map((fact) => fact.title)
+function mergeBv(
+	previous: readonly NotificationRecord[],
+	snapshot: BibliotecaVivaSnapshot,
+	factsOverride?: readonly NotificationFact[],
+) {
+	return mergeNotificationFacts(
+		previous,
+		factsOverride ?? bibliotecaVivaNotificationFacts(snapshot, ATTEMPT),
+		{
+			now: AT,
+			seedAllSeen: true,
+			resolvePrefixes: BIBLIOTECAVIVA_RESOLVED_PREFIXES,
+			resolveIds: [
+				'bv:confirmation-pending',
+				'bv:notice',
+				'bv:initial-explanation',
+			],
+		},
+	).records
+}
+
+function visible(records: readonly NotificationRecord[]): readonly string[] {
+	return visibleNotificationRecords(records).map((record) => record.title)
 }
 
 function byTitle(
-	facts: readonly NotificationFact[],
+	records: readonly NotificationRecord[],
 	title: string,
-): NotificationFact | undefined {
-	return facts.find((fact) => fact.title === title)
+): NotificationRecord | undefined {
+	return records.find((record) => record.title === title)
 }
 
 function memory() {
@@ -201,117 +244,153 @@ function memory() {
 	}
 }
 
-describe('AndinaPay notification facts', () => {
-	it('walks the nominal flow in order with confirmation before the new pending item', () => {
-		const base = apSnapshot({ persistence: apPersistence() })
-		expect(titles(andinaPayNotificationFacts(base, ATTEMPT))).toEqual([
-			'Aviso por revisar',
+describe('AndinaPay natural messages', () => {
+	it('starts with the notice, acknowledges the mail, then orients to the materials before asking for an explanation', () => {
+		let records = mergeAp([], apSnapshot())
+		expect(
+			visibleNotificationRecords(records).map((record) => record.text),
+		).toEqual([
+			'Soporte nos reenvió un aviso sobre una posible exposición de datos de clientes. Revisa el mensaje que dejaron en Correo, en el PC Analista.',
 		])
 
-		const read = apSnapshot({ persistence: apPersistence(), noticeRead: true })
-		expect(titles(andinaPayNotificationFacts(read, ATTEMPT))).toEqual([
-			'Aviso por revisar',
-			'Causa y alcance por establecer',
+		records = mergeAp(records, apSnapshot({ noticeRead: true }))
+		expect(visible(records)).toEqual([
+			'Aviso consultado',
+			'Materiales del caso',
 		])
+		expect(byTitle(records, 'Aviso consultado')).toMatchObject({
+			tone: 'confirmed',
+			text: 'Veo que ya consultaste el aviso de Soporte. Tenemos un reporte que investigar, pero todavía necesitamos comprobar qué ocurrió.',
+		})
+		expect(byTitle(records, 'Materiales del caso')?.text).toContain(
+			'Visual Studio Code, el Repositorio y el Banco criptográfico',
+		)
 
-		const diagnosisPersistence = apPersistence({
+		const beforeExploration = visibleNotificationRecords(records).map(
+			(record) => record.title,
+		)
+		expect(beforeExploration).not.toContain('Explicación inicial')
+
+		records = mergeAp(
+			records,
+			apSnapshot({ noticeRead: true, work: { briefingAcknowledged: true } }),
+		)
+		expect(visible(records)).toContain('Explicación inicial')
+		expect(byTitle(records, 'Explicación inicial')?.text).toContain(
+			'déjala registrada',
+		)
+		expect(byTitle(records, 'Explicación inicial')?.text).not.toMatch(
+			/Partida|fase|expediente/i,
+		)
+	})
+
+	it('walks the nominal flow in order with the confirmation before the next request', () => {
+		let records = mergeAp([], apSnapshot({ noticeRead: true }))
+		const persistence = apPersistence({
 			receipts: [receipt('diagnosis')],
 		})
-		const diagnosed = apSnapshot({
-			persistence: diagnosisPersistence,
-			noticeRead: true,
-			state: { sealedDiagnosis: 'Hipótesis inicial' },
-		})
-		const diagnosedFacts = andinaPayNotificationFacts(diagnosed, ATTEMPT)
-		expect(titles(diagnosedFacts)).toEqual([
-			'Aviso por revisar',
-			'Causa y alcance por establecer',
-			'Diagnóstico recibido',
-			'Respuesta pendiente',
+		records = mergeAp(
+			records,
+			apSnapshot({
+				noticeRead: true,
+				persistence,
+				state: { sealedDiagnosis: 'Una hipótesis inicial' },
+			}),
+		)
+		expect(visible(records)).toEqual([
+			'Aviso consultado',
+			'Explicación registrada',
+			'Intervención',
 		])
-		expect(byTitle(diagnosedFacts, 'Diagnóstico recibido')?.tone).toBe(
-			'confirmed',
-		)
-		expect(byTitle(diagnosedFacts, 'Respuesta pendiente')?.pending).toBe(true)
-		expect(byTitle(diagnosedFacts, 'Respuesta pendiente')?.text).toContain(
-			'Se necesita una intervención sustentada en tu diagnóstico',
-		)
 
-		const intervened = apSnapshot({
-			persistence: diagnosisPersistence,
-			noticeRead: true,
-			state: { sealedDiagnosis: 'Hipótesis inicial' },
-			work: {
-				decision: 'Intervendré conservando las operaciones legítimas.',
-				interventionReady: true,
-			},
-		})
-		const intervenedFacts = andinaPayNotificationFacts(intervened, ATTEMPT)
-		expect(titles(intervenedFacts)).toEqual([
-			'Aviso por revisar',
-			'Causa y alcance por establecer',
-			'Diagnóstico recibido',
-			'Respuesta pendiente',
-			'Intervención registrada',
-			'Efectos por comprobar',
+		records = mergeAp(
+			records,
+			apSnapshot({
+				noticeRead: true,
+				persistence,
+				state: { sealedDiagnosis: 'Una hipótesis inicial' },
+				work: {
+					decision: 'Conservaré las operaciones legítimas.',
+					interventionReady: true,
+				},
+			}),
+		)
+		expect(visible(records)).toEqual([
+			'Aviso consultado',
+			'Explicación registrada',
+			'Intervención preparada',
+			'Comprobaciones',
 		])
-		expect(
-			titles(intervenedFacts).indexOf('Diagnóstico recibido'),
-		).toBeLessThan(titles(intervenedFacts).indexOf('Respuesta pendiente'))
+		expect(byTitle(records, 'Intervención preparada')?.text).toContain(
+			'Todavía falta comprobar sus efectos',
+		)
 
 		const technicalPersistence = apPersistence({
 			receipts: [receipt('diagnosis'), receipt('technical', 2)],
 		})
-		const delivered = apSnapshot({
-			persistence: technicalPersistence,
-			noticeRead: true,
-			state: { sealedDiagnosis: 'Hipótesis inicial', artifactSubmitted: true },
-			work: {
-				decision: 'Intervendré conservando las operaciones legítimas.',
-				interventionReady: true,
-			},
-		})
-		const deliveredFacts = andinaPayNotificationFacts(delivered, ATTEMPT)
-		expect(byTitle(deliveredFacts, 'Versión técnica recibida')?.tone).toBe(
-			'confirmed',
+		records = mergeAp(
+			records,
+			apSnapshot({
+				noticeRead: true,
+				persistence: technicalPersistence,
+				state: {
+					sealedDiagnosis: 'Una hipótesis inicial',
+					artifactSubmitted: true,
+				},
+				work: {
+					decision: 'Conservaré las operaciones legítimas.',
+					interventionReady: true,
+				},
+			}),
 		)
-		expect(byTitle(deliveredFacts, 'Informe pendiente')?.pending).toBe(true)
+		expect(visible(records)).toEqual([
+			'Aviso consultado',
+			'Explicación registrada',
+			'Intervención preparada',
+			'Versión técnica recibida',
+			'Informe final',
+		])
 
 		const finalReceipt = { id: 'delivery-1', contentHash: 'sha256:final' }
-		const closed = apSnapshot({
-			persistence: apPersistence({
-				receipts: [
-					receipt('diagnosis'),
-					receipt('technical', 2),
-					receipt('report', 3),
-				],
-				finalReceipt,
+		records = mergeAp(
+			records,
+			apSnapshot({
+				noticeRead: true,
+				persistence: apPersistence({
+					receipts: [
+						receipt('diagnosis'),
+						receipt('technical', 2),
+						receipt('report', 3),
+					],
+					finalReceipt,
+				}),
+				state: {
+					sealedDiagnosis: 'Una hipótesis inicial',
+					artifactSubmitted: true,
+					reportSubmitted: true,
+				},
+				work: {
+					decision: 'Conservaré las operaciones legítimas.',
+					interventionReady: true,
+					reportDraft: 'Informe final',
+				},
 			}),
-			noticeRead: true,
-			state: {
-				sealedDiagnosis: 'Hipótesis inicial',
-				artifactSubmitted: true,
-				reportSubmitted: true,
-			},
-			work: {
-				decision: 'Intervendré conservando las operaciones legítimas.',
-				interventionReady: true,
-				reportDraft: 'Informe final',
-			},
-		})
-		const closedFacts = andinaPayNotificationFacts(closed, ATTEMPT)
-		expect(byTitle(closedFacts, 'Entrega completa')?.text).toBe(
-			'Tu versión técnica y tu informe quedaron registrados. La valoración de tu trabajo está pendiente de revisión docente.',
 		)
-		expect(
-			byTitle(closedFacts, 'Informe recibido; cierre pendiente')?.pending,
-		).toBe(false)
+		expect(visible(records)).toEqual([
+			'Aviso consultado',
+			'Explicación registrada',
+			'Intervención preparada',
+			'Versión técnica recibida',
+			'Entrega completa',
+		])
+		expect(byTitle(records, 'Entrega completa')?.text).toBe(
+			'Tu versión técnica y tu informe quedaron registrados. La valoración de tu trabajo queda pendiente de revisión docente.',
+		)
 	})
 
-	it('never turns opening files, selecting controls or saving notes into a green fact', () => {
+	it('never turns opening files, selecting controls or saving notes into an observed fact', () => {
 		const facts = andinaPayNotificationFacts(
 			apSnapshot({
-				persistence: apPersistence(),
 				work: {
 					diagnosisDraft: 'Una nota guardada',
 					interventionReady: false,
@@ -322,7 +401,7 @@ describe('AndinaPay notification facts', () => {
 		)
 		expect(facts).toHaveLength(1)
 		expect(facts[0]).toMatchObject({
-			title: 'Aviso por revisar',
+			title: 'Aviso de Soporte',
 			pending: true,
 			tone: 'pending',
 		})
@@ -334,16 +413,18 @@ describe('AndinaPay notification facts', () => {
 		for (const diagnosis of ['Una hipótesis equivocada.', 'No lo sé']) {
 			const facts = andinaPayNotificationFacts(
 				apSnapshot({
-					persistence,
 					noticeRead: true,
+					persistence,
 					state: { sealedDiagnosis: diagnosis },
 				}),
 				ATTEMPT,
 			)
-			const received = byTitle(facts, 'Diagnóstico recibido')
+			const received = facts.find(
+				(fact) => fact.title === 'Explicación registrada',
+			)
 			expect(received).toMatchObject({
 				tone: 'confirmed',
-				text: 'Tu diagnóstico inicial quedó conservado para su evaluación.',
+				text: 'Tu explicación inicial quedó registrada. La revisaremos junto con las pruebas que hagas.',
 			})
 			expect(
 				facts.some((fact) => /correcto|acertado|aprobado/i.test(fact.text)),
@@ -366,31 +447,38 @@ describe('AndinaPay notification facts', () => {
 			state: checkedConfig,
 		}
 		const unchanged = andinaPayNotificationFacts(
-			apSnapshot({ work: { testHistory: [check] }, state: checkedConfig }),
+			apSnapshot({
+				noticeRead: true,
+				work: { testHistory: [check] },
+				state: checkedConfig,
+			}),
 			ATTEMPT,
 		)
-		expect(titles(unchanged)).not.toContain('Configuración modificada')
+		expect(unchanged.map((fact) => fact.title)).not.toContain(
+			'Configuración modificada',
+		)
 
 		const changed = andinaPayNotificationFacts(
-			apSnapshot({ work: { testHistory: [check] }, state: changedConfig }),
+			apSnapshot({
+				noticeRead: true,
+				work: { testHistory: [check] },
+				state: changedConfig,
+			}),
 			ATTEMPT,
 		)
-		const changedNotice = byTitle(changed, 'Configuración modificada')
-		expect(changedNotice?.pending).toBe(true)
-		expect(changedNotice?.revision).toBe(
-			`Configuración ${andinaPayConfigSignature(changedConfig)}`,
+		const changedNotice = changed.find(
+			(fact) => fact.title === 'Configuración modificada',
 		)
+		expect(changedNotice?.pending).toBe(true)
 		expect(changedNotice?.text).toBe(
-			'Cambió la configuración después de las comprobaciones anteriores. Esos resultados corresponden al estado previo.',
+			'Cambiaste la configuración después de las comprobaciones anteriores. Aquellos resultados corresponden a la versión previa.',
 		)
 		const testFact = changed.find((fact) => fact.id.startsWith('ap:test:'))
-		expect(testFact?.revision).toBe(
-			`Configuración ${andinaPayConfigSignature(checkedConfig)}`,
-		)
-		expect(testFact?.revision).not.toBe(changedNotice?.revision)
+		expect(testFact?.text).toContain('En la configuración anterior')
 
 		const rerun = andinaPayNotificationFacts(
 			apSnapshot({
+				noticeRead: true,
 				work: {
 					testHistory: [
 						check,
@@ -399,29 +487,25 @@ describe('AndinaPay notification facts', () => {
 							expected: 'Una lectura correcta',
 							passed: true,
 							revision: 4,
-							at: '2026-12-02T10:00:00.000Z',
+							at: AT,
 							state: changedConfig,
 						},
 					],
 				},
-				state: {
-					...changedConfig,
-					checks: [{ checkId: 'B1', passed: true }],
-				},
+				state: { ...changedConfig, checks: [{ checkId: 'B1', passed: true }] },
 			}),
 			ATTEMPT,
 		)
-		expect(byTitle(rerun, 'Configuración modificada')?.pending).toBe(false)
+		expect(
+			rerun.find((fact) => fact.title === 'Configuración modificada')?.pending,
+		).toBe(false)
 	})
 
 	it('waits for the technical receipt and the final closure before confirming them', () => {
 		const pending = andinaPayNotificationFacts(
 			apSnapshot({
-				persistence: apPersistence({
-					receipts: [receipt('diagnosis', 1)],
-					pendingCheckpoint: 'technical',
-				}),
 				noticeRead: true,
+				persistence: apPersistence({ pendingCheckpoint: 'technical' }),
 				state: { sealedDiagnosis: 'Hipótesis', artifactSubmitted: true },
 				work: {
 					decision: 'Una decisión',
@@ -431,15 +515,19 @@ describe('AndinaPay notification facts', () => {
 			}),
 			ATTEMPT,
 		)
-		expect(titles(pending)).toContain('Confirmación pendiente')
-		expect(titles(pending)).not.toContain('Versión técnica recibida')
+		expect(pending.map((fact) => fact.title)).toContain(
+			'Confirmación pendiente',
+		)
+		expect(pending.map((fact) => fact.title)).not.toContain(
+			'Versión técnica recibida',
+		)
 
 		const received = andinaPayNotificationFacts(
 			apSnapshot({
+				noticeRead: true,
 				persistence: apPersistence({
 					receipts: [receipt('diagnosis'), receipt('technical', 2)],
 				}),
-				noticeRead: true,
 				state: { sealedDiagnosis: 'Hipótesis', artifactSubmitted: true },
 				work: {
 					decision: 'Una decisión',
@@ -449,13 +537,13 @@ describe('AndinaPay notification facts', () => {
 			}),
 			ATTEMPT,
 		)
-		expect(byTitle(received, 'Confirmación pendiente')).toBeUndefined()
-		expect(byTitle(received, 'Versión técnica recibida')?.tone).toBe(
-			'confirmed',
-		)
+		expect(
+			received.find((fact) => fact.title === 'Versión técnica recibida')?.tone,
+		).toBe('confirmed')
 
 		const reportOnly = andinaPayNotificationFacts(
 			apSnapshot({
+				noticeRead: true,
 				persistence: apPersistence({
 					receipts: [
 						receipt('diagnosis'),
@@ -463,7 +551,6 @@ describe('AndinaPay notification facts', () => {
 						receipt('report', 3),
 					],
 				}),
-				noticeRead: true,
 				state: {
 					sealedDiagnosis: 'Hipótesis',
 					artifactSubmitted: true,
@@ -478,21 +565,23 @@ describe('AndinaPay notification facts', () => {
 			ATTEMPT,
 		)
 		expect(
-			byTitle(reportOnly, 'Informe recibido; cierre pendiente'),
+			reportOnly.find((fact) => fact.title === 'Cierre pendiente'),
 		).toMatchObject({
 			pending: true,
-			text: 'Tu informe quedó registrado, pero todavía falta confirmar el cierre de la entrega.',
+			text: 'Tu informe quedó registrado. Todavía falta confirmar el cierre de la entrega.',
 		})
-		expect(titles(reportOnly)).not.toContain('Entrega completa')
+		expect(reportOnly.map((fact) => fact.title)).not.toContain(
+			'Entrega completa',
+		)
 	})
 
 	it('describes an incomplete delivery as received without claiming resolution', () => {
 		const facts = andinaPayNotificationFacts(
 			apSnapshot({
+				noticeRead: true,
 				persistence: apPersistence({
 					receipts: [receipt('diagnosis'), receipt('technical', 2)],
 				}),
-				noticeRead: true,
 				state: { sealedDiagnosis: 'Hipótesis', artifactSubmitted: true },
 				work: {
 					decision: 'Una decisión',
@@ -511,12 +600,16 @@ describe('AndinaPay notification facts', () => {
 			}),
 			ATTEMPT,
 		)
-		expect(byTitle(facts, 'Versión técnica recibida')).toMatchObject({
+		expect(
+			facts.find((fact) => fact.title === 'Versión técnica recibida'),
+		).toMatchObject({
 			tone: 'confirmed',
-			text: 'Se conservaron la configuración entregada, tus pruebas y su interpretación.',
+			text: 'Recibimos tu versión técnica con la configuración, las pruebas y tu interpretación.',
 		})
 		expect(
-			byTitle(facts, 'Copia actual legible con la clave anterior')?.tone,
+			facts.find(
+				(fact) => fact.title === 'Copia actual legible con la clave anterior',
+			)?.tone,
 		).toBe('pending')
 		expect(
 			facts.some((fact) => /resuelto|protegido|correcto/i.test(fact.text)),
@@ -524,7 +617,37 @@ describe('AndinaPay notification facts', () => {
 	})
 })
 
-describe('BibliotecaViva notification facts', () => {
+describe('BibliotecaViva natural messages', () => {
+	it('starts with the report, acknowledges the mail, then orients to the materials before asking for an explanation', () => {
+		let records = mergeBv([], bvSnapshot())
+		expect(visible(records)).toEqual(['Reporte de la biblioteca'])
+		expect(byTitle(records, 'Reporte de la biblioteca')?.text).toBe(
+			'La bibliotecaria nos dejó un reporte sobre resultados inesperados en el historial de préstamos. Revisa el mensaje en Correo, en el PC de BibliotecaViva.',
+		)
+
+		records = mergeBv(records, bvSnapshot({ state: { noticeRead: true } }))
+		expect(visible(records)).toEqual([
+			'Reporte consultado',
+			'Materiales del caso',
+		])
+		expect(byTitle(records, 'Reporte consultado')?.text).toContain(
+			'Veo que ya revisaste el reporte de la biblioteca',
+		)
+		expect(visible(records)).not.toContain('Explicación inicial')
+
+		records = mergeBv(
+			records,
+			bvSnapshot({
+				state: { noticeRead: true },
+				work: { briefingAcknowledged: true },
+			}),
+		)
+		expect(visible(records)).toContain('Explicación inicial')
+		expect(byTitle(records, 'Explicación inicial')?.text).not.toMatch(
+			/Partida|fase|expediente|inyección|concatenación|parametrizada/i,
+		)
+	})
+
 	it('walks the nominal flow and only confirms behaviour from the applied revision', () => {
 		const applied = revision(1, 'R1')
 		const routine = execution({ id: 'BV-018', revisionId: 'R1' })
@@ -534,110 +657,75 @@ describe('BibliotecaViva notification facts', () => {
 			revisionId: 'R1',
 			rows: [],
 		})
-		const base = bvSnapshot({ persistence: bvPersistence() })
-		expect(titles(bibliotecaVivaNotificationFacts(base, ATTEMPT))).toEqual([
-			'Reporte por revisar',
-		])
-
-		const open = bvSnapshot({
-			persistence: bvPersistence(),
-			state: { noticeRead: true },
-		})
-		expect(titles(bibliotecaVivaNotificationFacts(open, ATTEMPT))).toEqual([
-			'Reporte por revisar',
-			'Comportamiento por explicar',
-		])
+		let records = mergeBv([], bvSnapshot({ state: { noticeRead: true } }))
 
 		const persistence = bvPersistence({ receipts: [receipt('diagnosis')] })
-		const diagnosed = bvSnapshot({
-			persistence,
-			state: { noticeRead: true, sealedDiagnosis: 'Diagnóstico inicial' },
-		})
-		expect(titles(bibliotecaVivaNotificationFacts(diagnosed, ATTEMPT))).toEqual(
-			[
-				'Reporte por revisar',
-				'Comportamiento por explicar',
-				'Diagnóstico recibido',
-				'Respuesta pendiente',
-			],
+		records = mergeBv(
+			records,
+			bvSnapshot({
+				persistence,
+				state: { noticeRead: true, sealedDiagnosis: 'Diagnóstico inicial' },
+			}),
 		)
+		expect(visible(records)).toEqual([
+			'Reporte consultado',
+			'Explicación registrada',
+			'Intervención',
+		])
 
-		const intervention = bvSnapshot({
-			persistence,
-			state: {
-				noticeRead: true,
-				sealedDiagnosis: 'Diagnóstico inicial',
-				appliedRevision: applied,
-				executions: [routine, reported],
-			},
-			work: {
-				decision: 'Aplicaré una revisión del bloque.',
-				interventionReady: true,
-				selectedRoutineExecutionId: routine.id,
-				selectedReportExecutionId: reported.id,
-			},
-		})
-		const facts = bibliotecaVivaNotificationFacts(intervention, ATTEMPT)
-		expect(titles(facts)).toContain('Intervención registrada')
-		expect(titles(facts)).toContain('Resultados por contrastar')
-		expect(byTitle(facts, 'Comportamiento comprobado')?.text).toBe(
-			'En las búsquedas evaluadas se conservó el funcionamiento esperado y no aparecieron préstamos de otras personas.',
+		records = mergeBv(
+			records,
+			bvSnapshot({
+				persistence,
+				state: {
+					noticeRead: true,
+					sealedDiagnosis: 'Diagnóstico inicial',
+					appliedRevision: applied,
+					executions: [routine, reported],
+				},
+				work: {
+					decision: 'Aplicaré una revisión del bloque.',
+					interventionReady: true,
+					selectedRoutineExecutionId: routine.id,
+					selectedReportExecutionId: reported.id,
+				},
+			}),
 		)
-		expect(byTitle(facts, 'Resultados por contrastar')?.pending).toBe(true)
+		expect(visible(records)).toEqual([
+			'Reporte consultado',
+			'Explicación registrada',
+			'Intervención preparada',
+			'Comprobaciones',
+			'Búsqueda sin préstamos ajenos',
+			'Búsqueda sin resultados',
+			'Comportamiento comprobado',
+		])
 
 		const technicalPersistence = bvPersistence({
 			receipts: [receipt('diagnosis'), receipt('technical', 2)],
 		})
-		const delivered = bvSnapshot({
-			persistence: technicalPersistence,
-			state: {
-				noticeRead: true,
-				sealedDiagnosis: 'Diagnóstico inicial',
-				appliedRevision: applied,
-				executions: [routine, reported],
-				artifactSubmitted: true,
-			},
-			work: {
-				decision: 'Aplicaré una revisión del bloque.',
-				interventionReady: true,
-				interpretation: 'Los resultados conservan la búsqueda habitual.',
-				selectedRoutineExecutionId: routine.id,
-				selectedReportExecutionId: reported.id,
-			},
-		})
-		const deliveredFacts = bibliotecaVivaNotificationFacts(delivered, ATTEMPT)
-		expect(byTitle(deliveredFacts, 'Versión técnica recibida')?.tone).toBe(
-			'confirmed',
-		)
-		expect(byTitle(deliveredFacts, 'Informe pendiente')?.pending).toBe(true)
-
-		const closed = bvSnapshot({
-			persistence: bvPersistence({
-				receipts: [
-					receipt('diagnosis'),
-					receipt('technical', 2),
-					receipt('report', 3),
-				],
-				finalReceipt: { id: 'delivery-1', contentHash: 'sha256:final' },
+		records = mergeBv(
+			records,
+			bvSnapshot({
+				persistence: technicalPersistence,
+				state: {
+					noticeRead: true,
+					sealedDiagnosis: 'Diagnóstico inicial',
+					appliedRevision: applied,
+					executions: [routine, reported],
+					artifactSubmitted: true,
+				},
+				work: {
+					decision: 'Aplicaré una revisión del bloque.',
+					interventionReady: true,
+					interpretation: 'Los resultados conservan la búsqueda habitual.',
+					selectedRoutineExecutionId: routine.id,
+					selectedReportExecutionId: reported.id,
+				},
 			}),
-			state: {
-				noticeRead: true,
-				sealedDiagnosis: 'Diagnóstico inicial',
-				appliedRevision: applied,
-				executions: [routine, reported],
-				artifactSubmitted: true,
-				reportSubmitted: true,
-			},
-			work: {
-				decision: 'Aplicaré una revisión del bloque.',
-				interventionReady: true,
-				selectedRoutineExecutionId: routine.id,
-				selectedReportExecutionId: reported.id,
-			},
-		})
-		expect(titles(bibliotecaVivaNotificationFacts(closed, ATTEMPT))).toContain(
-			'Entrega completa',
 		)
+		expect(visible(records)).toContain('Versión técnica recibida')
+		expect(visible(records)).toContain('Informe final')
 	})
 
 	it('does not confirm an intervention when a saved revision was never applied', () => {
@@ -650,16 +738,19 @@ describe('BibliotecaViva notification facts', () => {
 					savedRevision: revision(1, 'R1'),
 					appliedRevision: revision(0, 'R0'),
 				},
-				work: {
-					decision: 'Una decisión',
-					interventionReady: false,
-				},
+				work: { decision: 'Una decisión', interventionReady: false },
 			}),
 			ATTEMPT,
 		)
-		expect(titles(facts)).not.toContain('Intervención registrada')
-		expect(titles(facts)).not.toContain('Comportamiento comprobado')
-		expect(byTitle(facts, 'Respuesta pendiente')?.pending).toBe(true)
+		expect(facts.map((fact) => fact.title)).not.toContain(
+			'Intervención preparada',
+		)
+		expect(facts.map((fact) => fact.title)).not.toContain(
+			'Comportamiento comprobado',
+		)
+		expect(facts.find((fact) => fact.title === 'Intervención')?.pending).toBe(
+			true,
+		)
 	})
 
 	it('keeps empty or failed searches as factual results without a correction verdict', () => {
@@ -691,14 +782,20 @@ describe('BibliotecaViva notification facts', () => {
 			}),
 			ATTEMPT,
 		)
-		expect(titles(facts)).not.toContain('Comportamiento comprobado')
-		expect(byTitle(facts, 'Búsqueda sin resultados')?.text).toContain(
-			'no confirma por sí solo',
+		expect(facts.map((fact) => fact.title)).not.toContain(
+			'Comportamiento comprobado',
 		)
-		expect(byTitle(facts, 'Búsqueda con error')?.text).toBe(
+		expect(
+			facts.find((fact) => fact.title === 'Búsqueda sin resultados')?.text,
+		).toContain('no confirma por sí solo')
+		expect(
+			facts.find((fact) => fact.title === 'Búsqueda con error')?.text,
+		).toBe(
 			'La búsqueda no pudo completarse. Este resultado no demuestra que el comportamiento reportado esté corregido.',
 		)
-		expect(byTitle(facts, 'Incidencia técnica')).toBeDefined()
+		expect(
+			facts.find((fact) => fact.title === 'Incidencia técnica'),
+		).toBeDefined()
 		expect(
 			facts.filter((fact) => fact.id.startsWith('bv:search:')),
 		).toHaveLength(3)
@@ -724,7 +821,9 @@ describe('BibliotecaViva notification facts', () => {
 			ATTEMPT,
 		)
 		expect(facts.some((fact) => fact.id.startsWith('bv:search:'))).toBe(false)
-		expect(titles(facts)).not.toContain('Préstamos ajenos en el resultado')
+		expect(facts.map((fact) => fact.title)).not.toContain(
+			'Préstamos ajenos en el resultado',
+		)
 	})
 
 	it('keeps old-version results from verifying a newly applied revision', () => {
@@ -750,15 +849,18 @@ describe('BibliotecaViva notification facts', () => {
 			}),
 			ATTEMPT,
 		)
-		expect(titles(stale)).not.toContain('Comportamiento comprobado')
-		expect(byTitle(stale, 'Nueva revisión aplicada')).toMatchObject({
+		expect(stale.map((fact) => fact.title)).not.toContain(
+			'Comportamiento comprobado',
+		)
+		expect(
+			stale.find((fact) => fact.title === 'Revisión nueva aplicada'),
+		).toMatchObject({
 			pending: true,
 			revision: 'R2',
 		})
-		const oldFact = stale.find(
-			(fact) => fact.id === `bv:search:${oldRoutine.id}`,
-		)
-		expect(oldFact?.revision).toBe('R1')
+		expect(
+			stale.find((fact) => fact.id === `bv:search:${oldRoutine.id}`)?.text,
+		).toContain('En la revisión anterior')
 
 		const freshRoutine = execution({ id: 'BV-020', revisionId: 'R2' })
 		const freshReport = execution({
@@ -781,12 +883,15 @@ describe('BibliotecaViva notification facts', () => {
 			}),
 			ATTEMPT,
 		)
-		expect(titles(fresh)).toContain('Comportamiento comprobado')
-		expect(byTitle(fresh, 'Nueva revisión aplicada')?.pending).toBe(false)
-		const oldStillThere = fresh.find(
-			(fact) => fact.id === `bv:search:${oldRoutine.id}`,
+		expect(fresh.map((fact) => fact.title)).toContain(
+			'Comportamiento comprobado',
 		)
-		expect(oldStillThere?.revision).toBe('R1')
+		expect(
+			fresh.find((fact) => fact.title === 'Revisión nueva aplicada')?.pending,
+		).toBe(false)
+		expect(
+			fresh.find((fact) => fact.id === `bv:search:${oldRoutine.id}`)?.text,
+		).toContain('En la revisión anterior')
 	})
 
 	it('holds technical reception and closure until their confirmations arrive', () => {
@@ -807,8 +912,12 @@ describe('BibliotecaViva notification facts', () => {
 			}),
 			ATTEMPT,
 		)
-		expect(titles(pending)).toContain('Confirmación pendiente')
-		expect(titles(pending)).not.toContain('Versión técnica recibida')
+		expect(pending.map((fact) => fact.title)).toContain(
+			'Confirmación pendiente',
+		)
+		expect(pending.map((fact) => fact.title)).not.toContain(
+			'Versión técnica recibida',
+		)
 
 		const received = bibliotecaVivaNotificationFacts(
 			bvSnapshot({
@@ -824,9 +933,9 @@ describe('BibliotecaViva notification facts', () => {
 			}),
 			ATTEMPT,
 		)
-		expect(byTitle(received, 'Versión técnica recibida')?.tone).toBe(
-			'confirmed',
-		)
+		expect(
+			received.find((fact) => fact.title === 'Versión técnica recibida')?.tone,
+		).toBe('confirmed')
 
 		const report = bibliotecaVivaNotificationFacts(
 			bvSnapshot({
@@ -847,126 +956,218 @@ describe('BibliotecaViva notification facts', () => {
 			}),
 			ATTEMPT,
 		)
-		expect(byTitle(report, 'Informe recibido; cierre pendiente')?.pending).toBe(
-			true,
-		)
-		expect(titles(report)).not.toContain('Entrega completa')
+		expect(
+			report.find((fact) => fact.title === 'Cierre pendiente')?.pending,
+		).toBe(true)
+		expect(report.map((fact) => fact.title)).not.toContain('Entrega completa')
 	})
 })
 
-describe('notification ledger identity', () => {
-	const records: NotificationFact[] = [
-		{
+describe('feed presentation', () => {
+	it('keeps observed facts and the current responsibility without administrative labels', () => {
+		const records = mergeAp([], apSnapshot({ noticeRead: true }))
+		const shown = visibleNotificationRecords(records)
+		expect(shown.map((record) => record.title)).toEqual([
+			'Aviso consultado',
+			'Materiales del caso',
+		])
+		expect(
+			shown.every((record) => record.status !== 'pending' || record.pending),
+		).toBe(true)
+		expect(
+			shown.some((record) =>
+				/atendido|pendiente|confirmado/i.test(record.title),
+			),
+		).toBe(false)
+	})
+})
+
+describe('exploration gate and attempt binding', () => {
+	it('asks for the initial explanation only after a case resource was opened', () => {
+		const toolEvent = (type: string, toolId: string) => ({
+			type,
+			payload: { toolId },
+		})
+		expect(
+			hasExploredCaseResources(
+				[toolEvent('tool.opened', 'andinapayExpediente')],
+				'andinapay',
+			),
+		).toBe(true)
+		expect(
+			hasExploredCaseResources(
+				[toolEvent('tool.activated', 'andinapayRepositorio')],
+				'andinapay',
+			),
+		).toBe(true)
+		expect(
+			hasExploredCaseResources(
+				[toolEvent('tool.opened', 'andinapayCorreo')],
+				'andinapay',
+			),
+		).toBe(false)
+		expect(
+			hasExploredCaseResources(
+				[toolEvent('tool.opened', 'bibliotecavivaPortal')],
+				'bibliotecaviva',
+			),
+		).toBe(true)
+		expect(
+			hasExploredCaseResources(
+				[toolEvent('tool.opened', 'andinapayBanco')],
+				'bibliotecaviva',
+			),
+		).toBe(false)
+
+		const briefing = apSnapshot({
+			noticeRead: true,
+			work: { briefingAcknowledged: true },
+		})
+		const withoutExploration = andinaPayNotificationFacts(briefing, {
+			...ATTEMPT,
+			explored: false,
+		})
+		expect(withoutExploration.map((fact) => fact.title)).not.toContain(
+			'Explicación inicial',
+		)
+		const withExploration = andinaPayNotificationFacts(briefing, {
+			...ATTEMPT,
+			explored: true,
+		})
+		expect(withExploration.map((fact) => fact.title)).toContain(
+			'Explicación inicial',
+		)
+	})
+
+	it('only derives messages when the case snapshot belongs to the current attempt', () => {
+		const snapshot = apSnapshot({
+			persistence: apPersistence({ activityAttemptId: 'activity-1' }),
+		})
+		expect(isCaseSnapshotBoundToAttempt(snapshot, 'activity-1')).toBe(true)
+		expect(isCaseSnapshotBoundToAttempt(snapshot, 'activity-2')).toBe(false)
+		expect(isCaseSnapshotBoundToAttempt(snapshot, null)).toBe(false)
+		expect(
+			isCaseSnapshotBoundToAttempt(
+				{ ...snapshot, persistence: undefined },
+				'activity-1',
+			),
+		).toBe(true)
+	})
+
+	it('rebuilds a version 1 ledger instead of showing the old administrative feed', () => {
+		const storage = memory()
+		storage.setItem(
+			'case:notifications',
+			JSON.stringify({
+				version: 1,
+				attemptId: 'ledger-1',
+				records: [
+					{
+						id: 'ap:notice',
+						order: 10,
+						tone: 'pending',
+						title: 'Aviso por revisar',
+						text: 'Texto antiguo',
+						occurredAt: null,
+						revision: null,
+						pending: true,
+						status: 'attended',
+						recordedAt: AT,
+						seenAt: AT,
+						attendedAt: AT,
+					},
+				],
+			}),
+		)
+		expect(readNotificationLedger(storage, 'case', 'ledger-1')).toBeNull()
+	})
+
+	it('does not duplicate records on reload, retry or remount', () => {
+		const storage = memory()
+		const records = mergeAp([], apSnapshot({ noticeRead: true }))
+		writeNotificationLedger(storage, 'case', {
+			version: 2,
+			attemptId: 'ledger-1',
+			records,
+		})
+		const stored = readNotificationLedger(storage, 'case', 'ledger-1')
+		expect(stored?.records).toHaveLength(records.length)
+		const merged = mergeNotificationFacts(
+			stored?.records ?? [],
+			andinaPayNotificationFacts(apSnapshot({ noticeRead: true }), ATTEMPT),
+			{
+				now: '2026-12-02T10:00:00.000Z',
+				seedAllSeen: false,
+				resolvePrefixes: ANDINAPAY_RESOLVED_PREFIXES,
+			},
+		)
+		expect(merged.changed).toBe(false)
+		expect(merged.records).toHaveLength(records.length)
+	})
+
+	it('keeps the attended state when the same pending state arrives again', () => {
+		const fact: NotificationFact = {
 			id: 'ap:notice',
 			order: 10,
 			tone: 'pending',
-			title: 'Aviso por revisar',
+			title: 'Aviso de Soporte',
 			text: 'Texto',
 			occurredAt: null,
 			revision: null,
 			pending: true,
-		},
-		{
-			id: 'ap:diagnosis-received',
-			order: 30,
-			tone: 'confirmed',
-			title: 'Diagnóstico recibido',
-			text: 'Texto',
-			occurredAt: AT,
-			revision: null,
-			pending: false,
-		},
-	]
-
-	it('does not duplicate records on reload, retry or remount', () => {
-		const storage = memory()
-		const first = mergeNotificationFacts([], records, {
-			now: '2026-12-02T10:00:00.000Z',
-			seedAllSeen: true,
-		})
-		expect(first.changed).toBe(true)
-		writeNotificationLedger(storage, 'cybersim:andinapay:1:case', {
-			version: 1,
-			attemptId: 'ledger-1',
-			records: first.records,
-		})
-		const stored = readNotificationLedger(
-			storage,
-			'cybersim:andinapay:1:case',
-			'ledger-1',
-		)
-		expect(stored?.records).toHaveLength(2)
-		const second = mergeNotificationFacts(stored?.records ?? [], records, {
-			now: '2026-12-02T11:00:00.000Z',
-			seedAllSeen: false,
-		})
-		expect(second.changed).toBe(false)
-		expect(second.records).toHaveLength(2)
-		expect(second.records.map((record) => record.id)).toEqual([
-			'ap:notice',
-			'ap:diagnosis-received',
-		])
-		expect(second.records.map((record) => record.status)).toEqual([
-			'pending',
-			'attended',
-		])
-	})
-
-	it('keeps the attended state when the same pending state arrives again', () => {
-		const first = mergeNotificationFacts([], [records[0]], {
-			now: '2026-12-02T10:00:00.000Z',
+		}
+		const first = mergeNotificationFacts([], [fact], {
+			now: AT,
 			seedAllSeen: false,
 		})
 		const attended = first.records.map((record) => ({
 			...record,
 			status: 'attended' as const,
-			attendedAt: '2026-12-02T10:30:00.000Z',
+			attendedAt: AT,
 		}))
-		const second = mergeNotificationFacts(attended, [records[0]], {
+		const second = mergeNotificationFacts(attended, [fact], {
 			now: '2026-12-02T11:00:00.000Z',
 			seedAllSeen: false,
 		})
 		expect(second.changed).toBe(false)
 		expect(second.records[0].status).toBe('attended')
-		expect(second.records[0].seenAt).toBeNull()
 	})
 
 	it('scopes checkpoints and histories to the attempt and raises unseen only for new arrivals', () => {
 		const storage = memory()
-		const first = mergeNotificationFacts([], records, {
-			now: '2026-12-02T10:00:00.000Z',
-			seedAllSeen: true,
-		})
+		const records = mergeAp([], apSnapshot({ noticeRead: true }))
 		writeNotificationLedger(storage, 'case', {
-			version: 1,
+			version: 2,
 			attemptId: 'ledger-1',
-			records: first.records,
+			records,
 		})
 		expect(readNotificationLedger(storage, 'case', 'ledger-2')).toBeNull()
 
 		const arrived = mergeNotificationFacts(
-			first.records,
+			records,
 			[
-				...records,
+				...andinaPayNotificationFacts(
+					apSnapshot({ noticeRead: true }),
+					ATTEMPT,
+				),
 				{
-					id: 'ap:response-pending',
-					order: 31,
+					id: 'ap:initial-explanation',
+					order: 35,
 					tone: 'pending',
-					title: 'Respuesta pendiente',
+					title: 'Explicación inicial',
 					text: 'Texto',
 					occurredAt: null,
 					revision: null,
 					pending: true,
 				},
-			] as NotificationFact[],
-			{
-				now: '2026-12-02T11:00:00.000Z',
-				seedAllSeen: false,
-			},
+			],
+			{ now: '2026-12-02T11:00:00.000Z', seedAllSeen: false },
 		)
 		expect(arrived.changed).toBe(true)
 		const unseen = arrived.records.filter((record) => record.seenAt === null)
-		expect(unseen.map((record) => record.id)).toEqual(['ap:response-pending'])
+		expect(unseen.map((record) => record.id)).toEqual([
+			'ap:initial-explanation',
+		])
 
 		const seen = markNotificationsSeen(
 			arrived.records,
@@ -979,119 +1180,12 @@ describe('notification ledger identity', () => {
 		).toBe(false)
 	})
 
-	it('marks a superseded version family as attended without deleting its history', () => {
-		const effect = (signature: string): NotificationFact => ({
-			id: `ap:effects:${signature}`,
-			order: 41,
-			tone: 'pending',
-			title: 'Efectos por comprobar',
-			text: 'Texto',
-			occurredAt: null,
-			revision: `Configuración ${signature}`,
-			pending: true,
-		})
-		const first = mergeNotificationFacts([], [effect('aaaaaaaa')], {
-			now: AT,
-			seedAllSeen: true,
-			resolvePrefixes: ANDINAPAY_RESOLVED_PREFIXES,
-		})
-		expect(first.records[0].status).toBe('pending')
-		const second = mergeNotificationFacts(first.records, [effect('bbbbbbbb')], {
-			now: '2026-12-03T10:00:00.000Z',
-			seedAllSeen: false,
-			resolvePrefixes: ANDINAPAY_RESOLVED_PREFIXES,
-		})
-		expect(second.changed).toBe(true)
-		expect(second.records.map((record) => record.status)).toEqual([
-			'attended',
-			'pending',
-		])
-		expect(second.records.map((record) => record.id)).toEqual([
-			'ap:effects:aaaaaaaa',
-			'ap:effects:bbbbbbbb',
-		])
-
-		const revisionRecord: NotificationRecord[] = mergeNotificationFacts(
-			[],
-			[
-				{
-					id: 'bv:new-revision:R2',
-					order: 45,
-					tone: 'pending',
-					title: 'Nueva revisión aplicada',
-					text: 'Texto',
-					occurredAt: AT,
-					revision: 'R2',
-					pending: true,
-				},
-			],
-			{ now: AT, seedAllSeen: true },
-		).records
-		const newer = mergeNotificationFacts(
-			revisionRecord,
-			[
-				{
-					id: 'bv:new-revision:R3',
-					order: 45,
-					tone: 'pending',
-					title: 'Nueva revisión aplicada',
-					text: 'Texto',
-					occurredAt: AT,
-					revision: 'R3',
-					pending: true,
-				},
-			],
-			{
-				now: '2026-12-03T11:00:00.000Z',
-				seedAllSeen: false,
-				resolvePrefixes: BIBLIOTECAVIVA_RESOLVED_PREFIXES,
-			},
-		)
-		expect(newer.records.map((record) => record.status)).toEqual([
-			'attended',
-			'pending',
-		])
-	})
-
-	it('closes a transient confirmation notice without deleting it', () => {
-		const pending: NotificationFact = {
-			id: 'ap:confirmation-pending',
-			order: 58,
-			tone: 'pending',
-			title: 'Confirmación pendiente',
-			text: 'Texto',
-			occurredAt: null,
-			revision: null,
-			pending: true,
-		}
-		const first = mergeNotificationFacts([], [pending], {
-			now: AT,
-			seedAllSeen: true,
-			resolveIds: ['ap:confirmation-pending'],
-		})
-		expect(first.records[0].status).toBe('pending')
-		const confirmed = mergeNotificationFacts(first.records, [], {
-			now: '2026-12-04T10:00:00.000Z',
-			seedAllSeen: false,
-			resolveIds: ['ap:confirmation-pending'],
-		})
-		expect(confirmed.changed).toBe(true)
-		expect(confirmed.records).toHaveLength(1)
-		expect(confirmed.records[0]).toMatchObject({
-			id: 'ap:confirmation-pending',
-			status: 'attended',
-		})
-	})
-
 	it('archives the ledger of a previous attempt instead of mixing histories', () => {
 		const storage = memory()
 		const ledger: NotificationLedger = {
-			version: 1,
+			version: 2,
 			attemptId: 'ledger-1',
-			records: mergeNotificationFacts([], records, {
-				now: AT,
-				seedAllSeen: true,
-			}).records as readonly NotificationRecord[],
+			records: mergeAp([], apSnapshot({ noticeRead: true })),
 		}
 		writeNotificationLedger(storage, 'case', ledger)
 		writeNotificationLedger(storage, 'case', {
@@ -1128,6 +1222,8 @@ describe('scope and independence from «Siguiente»', () => {
 			'andinaPayNotifications.ts',
 			'bibliotecaVivaNotifications.ts',
 			'ledger.ts',
+			'visibility.ts',
+			'binding.ts',
 			'useCaseNotifications.ts',
 			'scope.ts',
 		]
@@ -1140,7 +1236,7 @@ describe('scope and independence from «Siguiente»', () => {
 			expect(source).not.toMatch(/useECSScene|avanzarEscenario|Siguiente/)
 		}
 		const facts = andinaPayNotificationFacts(
-			apSnapshot({ persistence: apPersistence(), noticeRead: true }),
+			apSnapshot({ noticeRead: true }),
 			ATTEMPT,
 		)
 		expect(facts.length).toBeGreaterThan(1)

@@ -26,7 +26,7 @@ export interface NotificationRecord extends NotificationFact {
 }
 
 export interface NotificationLedger {
-	readonly version: 1
+	readonly version: 2
 	readonly attemptId: string
 	readonly records: readonly NotificationRecord[]
 }

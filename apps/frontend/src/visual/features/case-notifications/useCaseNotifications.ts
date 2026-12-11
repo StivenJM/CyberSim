@@ -15,6 +15,8 @@ import {
 	BIBLIOTECAVIVA_RESOLVED_PREFIXES,
 	bibliotecaVivaNotificationFacts,
 } from './bibliotecaVivaNotifications'
+import { isCaseSnapshotBoundToAttempt } from './binding'
+import { hasExploredCaseResources } from './exploration'
 import {
 	markNotificationsSeen,
 	mergeNotificationFacts,
@@ -23,11 +25,13 @@ import {
 } from './ledger'
 import { caseNotificationScope } from './scope'
 import type { NotificationRecord } from './types'
+import { visibleNotificationRecords } from './visibility'
 
-const LEDGER_VERSION = 1 as const
+const LEDGER_VERSION = 2 as const
 
 export interface CaseNotifications {
 	readonly records: readonly NotificationRecord[]
+	readonly visibleRecords: readonly NotificationRecord[]
 	readonly pendingCount: number
 	readonly unseenCount: number
 	readonly markSeen: () => void
@@ -38,9 +42,10 @@ function browserStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
 }
 
 /**
- * Present the case notifications for the active investigated case.
+ * Present the case messages for the active investigated case.
  *
- * The list is derived from the persisted case evidence and merged into a
+ * The list is derived from the persisted case evidence only while the case
+ * snapshot belongs to the current activity attempt, and merged into a
  * per-attempt ledger. Rendering, remounting or reloading the same state never
  * creates a new record, and changing views does not lose the history.
  */
@@ -72,6 +77,9 @@ export function useCaseNotifications(
 	const bibliotecaVivaWork = bibliotecaViva.work
 	const bibliotecaVivaPersistence = bibliotecaViva.persistence
 
+	const explored = scope
+		? hasExploredCaseResources(registry?.activity ?? [], scope)
+		: false
 	const [records, setRecords] = useState<readonly NotificationRecord[]>([])
 
 	useEffect(() => {
@@ -80,11 +88,23 @@ export function useCaseNotifications(
 			setRecords([])
 			return
 		}
+		const snapshot =
+			scope === 'andinapay'
+				? latest.current.andinaPay
+				: latest.current.bibliotecaViva
+		if (!isCaseSnapshotBoundToAttempt(snapshot, attemptId)) {
+			setRecords([])
+			return
+		}
 		const facts =
 			scope === 'andinapay'
-				? andinaPayNotificationFacts(latest.current.andinaPay, { attemptId })
+				? andinaPayNotificationFacts(latest.current.andinaPay, {
+						attemptId,
+						explored,
+					})
 				: bibliotecaVivaNotificationFacts(latest.current.bibliotecaViva, {
 						attemptId,
+						explored,
 					})
 		const ledger = readNotificationLedger(storage, caseKey, attemptId)
 		const merged = mergeNotificationFacts(ledger?.records ?? [], facts, {
@@ -98,8 +118,8 @@ export function useCaseNotifications(
 					: BIBLIOTECAVIVA_RESOLVED_PREFIXES,
 			resolveIds:
 				scope === 'andinapay'
-					? ['ap:confirmation-pending']
-					: ['bv:confirmation-pending'],
+					? ['ap:confirmation-pending', 'ap:notice', 'ap:initial-explanation']
+					: ['bv:confirmation-pending', 'bv:notice', 'bv:initial-explanation'],
 		})
 		if (!ledger || merged.changed) {
 			writeNotificationLedger(storage, caseKey, {
@@ -117,6 +137,7 @@ export function useCaseNotifications(
 		scope,
 		attemptId,
 		caseKey,
+		explored,
 		andinaPayState,
 		andinaPayWork,
 		andinaPayNoticeRead,
@@ -139,9 +160,11 @@ export function useCaseNotifications(
 		setRecords(next.records)
 	}, [attemptId, caseKey, records])
 
+	const visibleRecords = visibleNotificationRecords(records)
 	return {
 		records,
-		pendingCount: records.filter((record) => record.status === 'pending')
+		visibleRecords,
+		pendingCount: visibleRecords.filter((record) => record.status === 'pending')
 			.length,
 		unseenCount: records.filter((record) => record.seenAt === null).length,
 		markSeen,

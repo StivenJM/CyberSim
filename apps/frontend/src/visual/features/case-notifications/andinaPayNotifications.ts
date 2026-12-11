@@ -19,18 +19,20 @@ export const ANDINAPAY_RESOLVED_PREFIXES = [
 
 const ORDER = {
 	notice: 10,
-	reportReview: 20,
-	diagnosisReceived: 30,
-	responsePending: 31,
-	interventionRegistered: 40,
-	effectsPending: 41,
-	configurationChanged: 45,
-	testResult: 50,
-	confirmationPending: 58,
-	technicalReceived: 60,
-	reportPending: 61,
-	closurePending: 70,
-	complete: 80,
+	mailRead: 20,
+	resources: 30,
+	initialExplanation: 35,
+	diagnosisReceived: 40,
+	interventionRequested: 45,
+	interventionRegistered: 50,
+	verification: 55,
+	testResult: 60,
+	configurationChanged: 65,
+	confirmationPending: 68,
+	technicalReceived: 70,
+	reportRequested: 75,
+	closurePending: 80,
+	complete: 90,
 } as const
 
 /** Stable identity of the evaluated technical configuration. */
@@ -208,29 +210,35 @@ export function andinaPayCheckResult(
 function testFact(
 	test: AndinaPayTestObservation,
 	index: number,
+	currentSignature: string,
 ): NotificationFact | null {
 	const result = resultOf(test.checkId, test.passed)
 	if (!result) return null
 	const signature = test.state ? andinaPayConfigSignature(test.state) : null
+	const fromPreviousConfiguration =
+		signature !== null && signature !== currentSignature
 	return {
 		id: `ap:test:${index}:${test.checkId}`,
 		order: ORDER.testResult,
 		tone: result.tone,
 		title: result.title,
-		text: result.text,
+		text: fromPreviousConfiguration
+			? `En la configuración anterior: ${result.text}`
+			: result.text,
 		occurredAt: test.at,
-		revision: signature ? `Configuración ${signature}` : null,
+		revision: signature,
 		pending: false,
 	}
 }
 
 /**
- * Orientation and result notifications for AndinaPay, derived only from the
- * persisted case snapshot and the server receipts of this attempt.
+ * Guidance and observed facts for AndinaPay, derived only from the persisted
+ * case snapshot and the server receipts of this attempt. Orange messages are
+ * the current responsibility; green messages are observed facts.
  */
 export function andinaPayNotificationFacts(
 	snapshot: CaseSnapshot,
-	options: { readonly attemptId: string | null },
+	options: { readonly attemptId: string | null; readonly explored?: boolean },
 ): readonly NotificationFact[] {
 	if (!options.attemptId) return []
 	const { state, work, noticeRead, persistence } = snapshot
@@ -246,26 +254,50 @@ export function andinaPayNotificationFacts(
 		state.reportSubmitted && (!persistence || reportReceipt !== null)
 	const frozen = state.artifactSubmitted
 	const signature = andinaPayConfigSignature(state)
-	const facts: NotificationFact[] = [
-		{
+	const facts: NotificationFact[] = []
+
+	if (!noticeRead) {
+		facts.push({
 			id: 'ap:notice',
 			order: ORDER.notice,
 			tone: 'pending',
-			title: 'Aviso por revisar',
-			text: 'Soporte de AndinaPay te reenvió un aviso sobre una posible exposición de datos. Puedes consultarlo en Correo, en el PC Analista.',
+			title: 'Aviso de Soporte',
+			text: 'Soporte nos reenvió un aviso sobre una posible exposición de datos de clientes. Revisa el mensaje que dejaron en Correo, en el PC Analista.',
 			occurredAt: null,
 			revision: null,
-			pending: !noticeRead,
-		},
-	]
+			pending: true,
+		})
+		return facts
+	}
 
-	if (noticeRead) {
+	facts.push({
+		id: 'ap:mail-read',
+		order: ORDER.mailRead,
+		tone: 'confirmed',
+		title: 'Aviso consultado',
+		text: 'Veo que ya consultaste el aviso de Soporte. Tenemos un reporte que investigar, pero todavía necesitamos comprobar qué ocurrió.',
+		occurredAt: null,
+		revision: null,
+		pending: false,
+	})
+	facts.push({
+		id: 'ap:resources',
+		order: ORDER.resources,
+		tone: 'pending',
+		title: 'Materiales del caso',
+		text: 'En tu equipo tienes los archivos del caso en Visual Studio Code, el Repositorio y el Banco criptográfico. Revisa los materiales disponibles y utiliza esas herramientas para investigar el aviso; tú decides por dónde comenzar.',
+		occurredAt: null,
+		revision: null,
+		pending: !confirmedDiagnosis,
+	})
+
+	if (work.briefingAcknowledged && (options.explored ?? true)) {
 		facts.push({
-			id: 'ap:report-review',
-			order: ORDER.reportReview,
+			id: 'ap:initial-explanation',
+			order: ORDER.initialExplanation,
 			tone: 'pending',
-			title: 'Causa y alcance por establecer',
-			text: 'El reporte necesita una explicación: qué pudo ocurrir, qué datos están afectados y qué puedes demostrar con los materiales disponibles. Cuando tengas una conclusión inicial, presenta tu diagnóstico en Partida.',
+			title: 'Explicación inicial',
+			text: 'Cuando tengas una explicación inicial de lo que pudo ocurrir y de los datos afectados, déjala registrada. Puedes apoyarte en lo que encontraste y señalar lo que todavía no puedas demostrar.',
 			occurredAt: null,
 			revision: null,
 			pending: !confirmedDiagnosis,
@@ -277,46 +309,43 @@ export function andinaPayNotificationFacts(
 			id: 'ap:diagnosis-received',
 			order: ORDER.diagnosisReceived,
 			tone: 'confirmed',
-			title: 'Diagnóstico recibido',
-			text: 'Tu diagnóstico inicial quedó conservado para su evaluación.',
+			title: 'Explicación registrada',
+			text: 'Tu explicación inicial quedó registrada. La revisaremos junto con las pruebas que hagas.',
 			occurredAt: diagnosisReceipt?.storedAt ?? null,
 			revision: null,
 			pending: false,
 		})
 		facts.push({
-			id: 'ap:response-pending',
-			order: ORDER.responsePending,
+			id: 'ap:intervention-requested',
+			order: ORDER.interventionRequested,
 			tone: 'pending',
-			title: 'Respuesta pendiente',
-			text: 'Se necesita una intervención sustentada en tu diagnóstico que atienda el riesgo y conserve las operaciones legítimas. Registra tu decisión en Partida y realiza los cambios que consideres necesarios.',
+			title: 'Intervención',
+			text: 'Ahora necesitamos una intervención que atienda el riesgo y conserve las operaciones legítimas. Registra tu decisión y aplica los cambios que consideres necesarios.',
 			occurredAt: null,
 			revision: null,
-			pending: !(work.interventionReady || state.artifactSubmitted),
+			pending: !(work.interventionReady || frozen),
 		})
 	}
 
-	if (
-		(work.interventionReady || state.artifactSubmitted) &&
-		work.decision.trim()
-	) {
+	if ((work.interventionReady || frozen) && work.decision.trim()) {
 		facts.push({
 			id: `ap:intervention:${signature}`,
 			order: ORDER.interventionRegistered,
 			tone: 'confirmed',
-			title: 'Intervención registrada',
-			text: 'Registraste tu decisión y preparaste la configuración para verificarla. Sus efectos todavía deben comprobarse.',
+			title: 'Intervención preparada',
+			text: 'Veo que registraste tu decisión y preparaste la configuración. Todavía falta comprobar sus efectos.',
 			occurredAt: null,
-			revision: `Configuración ${signature}`,
+			revision: signature,
 			pending: false,
 		})
 		facts.push({
-			id: `ap:effects:${signature}`,
-			order: ORDER.effectsPending,
+			id: `ap:verification:${signature}`,
+			order: ORDER.verification,
 			tone: 'pending',
-			title: 'Efectos por comprobar',
-			text: 'Falta demostrar qué cambió en la protección de los datos y en el funcionamiento de la aplicación. Conserva tus pruebas y su interpretación en Partida.',
+			title: 'Comprobaciones',
+			text: 'Comprueba qué cambió en la protección de los datos y en el funcionamiento de la aplicación. Conserva tus pruebas y tu interpretación.',
 			occurredAt: null,
-			revision: `Configuración ${signature}`,
+			revision: signature,
 			pending: !frozen,
 		})
 	}
@@ -333,15 +362,15 @@ export function andinaPayNotificationFacts(
 			order: ORDER.configurationChanged,
 			tone: 'pending',
 			title: 'Configuración modificada',
-			text: 'Cambió la configuración después de las comprobaciones anteriores. Esos resultados corresponden al estado previo.',
+			text: 'Cambiaste la configuración después de las comprobaciones anteriores. Aquellos resultados corresponden a la versión previa.',
 			occurredAt: null,
-			revision: `Configuración ${signature}`,
+			revision: signature,
 			pending: !frozen && !testedSignatures.includes(signature),
 		})
 	}
 
 	work.testHistory.forEach((test, index) => {
-		const fact = testFact(test, index)
+		const fact = testFact(test, index, signature)
 		if (fact) facts.push(fact)
 	})
 
@@ -370,17 +399,17 @@ export function andinaPayNotificationFacts(
 			order: ORDER.technicalReceived,
 			tone: 'confirmed',
 			title: 'Versión técnica recibida',
-			text: 'Se conservaron la configuración entregada, tus pruebas y su interpretación.',
+			text: 'Recibimos tu versión técnica con la configuración, las pruebas y tu interpretación.',
 			occurredAt: technicalReceipt?.storedAt ?? null,
 			revision: null,
 			pending: false,
 		})
 		facts.push({
-			id: 'ap:report-pending',
-			order: ORDER.reportPending,
+			id: 'ap:report-requested',
+			order: ORDER.reportRequested,
 			tone: 'pending',
-			title: 'Informe pendiente',
-			text: 'Gerencia necesita conocer qué demostraste, qué cambió con tu intervención y qué riesgos o incertidumbres permanecen. Presenta tu informe en Partida.',
+			title: 'Informe final',
+			text: 'Para cerrar, necesitamos tu informe: qué demostraste, qué cambió con tu intervención y qué riesgos o dudas permanecen.',
 			occurredAt: null,
 			revision: null,
 			pending: !confirmedReport,
@@ -393,8 +422,8 @@ export function andinaPayNotificationFacts(
 			id: 'ap:closure-pending',
 			order: ORDER.closurePending,
 			tone: 'pending',
-			title: 'Informe recibido; cierre pendiente',
-			text: 'Tu informe quedó registrado, pero todavía falta confirmar el cierre de la entrega.',
+			title: 'Cierre pendiente',
+			text: 'Tu informe quedó registrado. Todavía falta confirmar el cierre de la entrega.',
 			occurredAt: reportReceipt?.storedAt ?? null,
 			revision: null,
 			pending: finalReceipt === null,
@@ -405,7 +434,7 @@ export function andinaPayNotificationFacts(
 				order: ORDER.complete,
 				tone: 'confirmed',
 				title: 'Entrega completa',
-				text: 'Tu versión técnica y tu informe quedaron registrados. La valoración de tu trabajo está pendiente de revisión docente.',
+				text: 'Tu versión técnica y tu informe quedaron registrados. La valoración de tu trabajo queda pendiente de revisión docente.',
 				occurredAt: reportReceipt?.storedAt ?? null,
 				revision: null,
 				pending: false,

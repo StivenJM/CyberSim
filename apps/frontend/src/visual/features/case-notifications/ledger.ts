@@ -6,7 +6,10 @@ import type {
 	NotificationTone,
 } from './types'
 
-const LEDGER_VERSION = 1 as const
+// Version 2 replaced the administrative feed (status chips and counters) with
+// natural guidance messages. Version 1 ledgers only held presentation metadata;
+// they are rebuilt from the case evidence instead of being migrated.
+const LEDGER_VERSION = 2 as const
 
 type LedgerStorage = Pick<Storage, 'getItem' | 'setItem'>
 

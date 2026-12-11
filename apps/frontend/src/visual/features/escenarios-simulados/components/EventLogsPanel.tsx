@@ -4,7 +4,6 @@ import type { LogCategory } from '../../../../shared/types/LogCategory'
 import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { CaseNotificationsList } from '../../case-notifications/components/CaseNotificationsList'
-import { isLegacyCaseNotice } from '../../case-notifications/legacyNotice'
 import { useCaseNotifications } from '../../case-notifications/useCaseNotifications'
 import { useECSSceneContext } from '../context/ECSSceneContext'
 import styles from '../styles/EventLogsPanel.module.css'
@@ -40,17 +39,30 @@ const EventLogsPanel: React.FC = () => {
 		useECSSceneContext()
 	const { escenario } = useEscenario()
 	const registry = useOptionalActivityRegistry()
-	const notifications = useCaseNotifications(escenario?.exercise?.caseId)
-	// The initial notice is superseded only while its replacement is available.
-	const visibleLogs = registry?.attemptId
-		? logs.filter((log) => !isLegacyCaseNotice(escenario, log.content))
-		: logs
+	const caseId = escenario?.exercise?.caseId
+	const notifications = useCaseNotifications(caseId)
+	const isCasePanel =
+		caseId === 'cwe-321-andinapay' || caseId === 'cwe-89-bibliotecaviva'
+	const panelLabel = isCasePanel
+		? 'Mensajes del caso'
+		: 'Panel de registros de eventos'
+	const openLabel = isCasePanel
+		? 'Abrir mensajes del caso'
+		: 'Abrir panel de registros'
+	const closeLabel = isCasePanel
+		? 'Cerrar mensajes del caso'
+		: 'Cerrar panel de registros'
 
 	const markNotificationsSeen = notifications.markSeen
 	const unseenNotifications = notifications.unseenCount
+	const refreshActivity = registry?.refreshActivity
 	useEffect(() => {
 		if (logsPanelOpen && unseenNotifications > 0) markNotificationsSeen()
 	}, [logsPanelOpen, unseenNotifications, markNotificationsSeen])
+	useEffect(() => {
+		if (!logsPanelOpen || !isCasePanel || !refreshActivity) return
+		void refreshActivity().catch(() => undefined)
+	}, [logsPanelOpen, isCasePanel, refreshActivity])
 
 	const handleToggle = () => {
 		const open = !logsPanelOpen
@@ -63,16 +75,18 @@ const EventLogsPanel: React.FC = () => {
 		<>
 			<aside
 				className={`${styles.logsPanel} ${!logsPanelOpen ? styles.hidden : ''}`}
-				aria-label="Panel de registros de eventos"
+				aria-label={panelLabel}
 				aria-hidden={!logsPanelOpen}
 				data-tour="logs-panel"
 			>
 				<header className={styles.logsHeader}>
-					<h2 className={styles.logsTitle}>Logs</h2>
+					<h2 className={styles.logsTitle}>
+						{isCasePanel ? 'Mensajes' : 'Logs'}
+					</h2>
 					<button
 						className={styles.toggleButton}
 						onClick={handleToggle}
-						aria-label="Cerrar panel de registros"
+						aria-label={closeLabel}
 						type="button"
 					>
 						<svg
@@ -94,46 +108,48 @@ const EventLogsPanel: React.FC = () => {
 					</button>
 				</header>
 				<section className={styles.logsContent}>
-					<CaseNotificationsList records={notifications.records} />
-					<section aria-label="Lista de eventos registrados">
-						{visibleLogs.length === 0 ? (
-							notifications.records.length === 0 ? (
-								<div className={styles.emptyState}>
-									<svg
-										xmlns="http://www.w3.org/2000/svg"
-										width="48"
-										height="48"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										strokeWidth="1.5"
-										strokeLinecap="round"
-										strokeLinejoin="round"
-										aria-hidden="true"
-									>
-										<path d="M8 9h8m-8 4h6m1 5h-2l-5 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3" />
-									</svg>
-									<p className={styles.emptyStateText}>
-										No hay eventos registrados
-									</p>
-									<span className={styles.emptyStateSubtext}>
-										Los eventos aparecerán aquí cuando ocurran
-									</span>
-								</div>
-							) : (
+					{isCasePanel ? (
+						<>
+							<CaseNotificationsList records={notifications.visibleRecords} />
+							{notifications.visibleRecords.length === 0 ? (
 								<p className={styles.emptyStateSubtext}>
-									No hay eventos de la escena registrados.
+									{registry?.attemptId
+										? 'Aún no hay mensajes del caso.'
+										: 'Preparando los mensajes del caso…'}
 								</p>
-							)
-						) : (
-							visibleLogs.map(
-								(
-									log,
-									index: number, // biome-ignore lint/suspicious/noArrayIndexKey: These stateless log rows retain their arrival order.
-								) => <LogItem key={index} {...log} />,
-							)
-						)}
-					</section>
+							) : null}
+						</>
+					) : logs.length === 0 ? (
+						<div className={styles.emptyState}>
+							<svg
+								xmlns="http://www.w3.org/2000/svg"
+								width="48"
+								height="48"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.5"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								aria-hidden="true"
+							>
+								<path d="M8 9h8m-8 4h6m1 5h-2l-5 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3" />
+							</svg>
+							<p className={styles.emptyStateText}>
+								No hay eventos registrados
+							</p>
+							<span className={styles.emptyStateSubtext}>
+								Los eventos aparecerán aquí cuando ocurran
+							</span>
+						</div>
+					) : (
+						logs.map(
+							(
+								log,
+								index: number, // biome-ignore lint/suspicious/noArrayIndexKey: These stateless log rows retain their arrival order.
+							) => <LogItem key={index} {...log} />,
+						)
+					)}
 				</section>
 			</aside>
 
@@ -141,7 +157,7 @@ const EventLogsPanel: React.FC = () => {
 				<button
 					className={styles.toggleButtonCollapsed}
 					onClick={handleToggle}
-					aria-label="Abrir panel de registros"
+					aria-label={openLabel}
 					type="button"
 					data-tour="logs-open"
 				>

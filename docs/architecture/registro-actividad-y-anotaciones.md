@@ -292,11 +292,12 @@ observación/hipótesis/conclusión. El texto libre es suficiente para guardar.
 
 ## Avisos de orientación de los casos
 
-AndinaPay y BibliotecaViva muestran avisos de responsabilidad y de resultados
-en el panel derecho de registros. Se derivan del expediente persistido y de sus
-recibos, se guardan por intento y nunca dependen del botón «Siguiente». La
-separación entre pruebas del estudiante y batería del verificador se mantiene.
-Ver [avisos de orientación de los casos](avisos-orientacion-casos.md).
+AndinaPay y BibliotecaViva muestran una conversación de orientación y hechos
+observados en el panel derecho, sin etiquetas de estado ni contadores. Se deriva
+del expediente persistido y de sus recibos, se guarda por intento y nunca depende
+del botón «Siguiente». La separación entre pruebas del estudiante y batería del
+verificador se mantiene. Ver
+[avisos de orientación de los casos](avisos-orientacion-casos.md).
 
 ## Sincronización con el servidor
 

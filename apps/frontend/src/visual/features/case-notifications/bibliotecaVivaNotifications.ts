@@ -15,19 +15,21 @@ export const BIBLIOTECAVIVA_RESOLVED_PREFIXES = [
 
 const ORDER = {
 	notice: 10,
-	reportReview: 20,
-	diagnosisReceived: 30,
-	responsePending: 31,
-	interventionRegistered: 40,
-	resultsPending: 41,
-	newRevision: 45,
-	searchResult: 50,
-	behaviorConfirmed: 55,
-	confirmationPending: 58,
-	technicalReceived: 60,
-	reportPending: 61,
-	closurePending: 70,
-	complete: 80,
+	mailRead: 20,
+	resources: 30,
+	initialExplanation: 35,
+	diagnosisReceived: 40,
+	interventionRequested: 45,
+	interventionRegistered: 50,
+	verification: 55,
+	newRevision: 58,
+	searchResult: 60,
+	behaviorConfirmed: 65,
+	confirmationPending: 68,
+	technicalReceived: 70,
+	reportRequested: 75,
+	closurePending: 80,
+	complete: 90,
 } as const
 
 function receiptOf(
@@ -108,13 +110,13 @@ function ownsOnlyOwnLoans(execution: BvExecution): boolean {
 }
 
 /**
- * Orientation and result notifications for BibliotecaViva, derived only from
- * the persisted case snapshot, the student's own executions and the server
+ * Guidance and observed facts for BibliotecaViva, derived only from the
+ * persisted case snapshot, the student's own executions and the server
  * receipts of this attempt. The evaluator battery is never read here.
  */
 export function bibliotecaVivaNotificationFacts(
 	snapshot: BibliotecaVivaSnapshot,
-	options: { readonly attemptId: string | null },
+	options: { readonly attemptId: string | null; readonly explored?: boolean },
 ): NotificationFact[] {
 	if (!options.attemptId) return []
 	const { state, work, persistence } = snapshot
@@ -130,26 +132,50 @@ export function bibliotecaVivaNotificationFacts(
 		state.reportSubmitted && (!persistence || reportReceipt !== null)
 	const frozen = state.artifactSubmitted
 	const applied = state.appliedRevision
-	const facts: NotificationFact[] = [
-		{
+	const facts: NotificationFact[] = []
+
+	if (!state.noticeRead) {
+		facts.push({
 			id: 'bv:notice',
 			order: ORDER.notice,
 			tone: 'pending',
-			title: 'Reporte por revisar',
-			text: 'La bibliotecaria dejó un reporte sobre resultados inesperados en el historial de préstamos. Puedes consultarlo en Correo, en el PC de BibliotecaViva.',
+			title: 'Reporte de la biblioteca',
+			text: 'La bibliotecaria nos dejó un reporte sobre resultados inesperados en el historial de préstamos. Revisa el mensaje en Correo, en el PC de BibliotecaViva.',
 			occurredAt: null,
 			revision: null,
-			pending: !state.noticeRead,
-		},
-	]
+			pending: true,
+		})
+		return facts
+	}
 
-	if (state.noticeRead) {
+	facts.push({
+		id: 'bv:mail-read',
+		order: ORDER.mailRead,
+		tone: 'confirmed',
+		title: 'Reporte consultado',
+		text: 'Veo que ya revisaste el reporte de la biblioteca. Tenemos que explicar por qué una estudiante vio préstamos de otras personas y cuál es el alcance.',
+		occurredAt: null,
+		revision: null,
+		pending: false,
+	})
+	facts.push({
+		id: 'bv:resources',
+		order: ORDER.resources,
+		tone: 'pending',
+		title: 'Materiales del caso',
+		text: 'En el PC de BibliotecaViva tienes el correo, el portal con el registro de consultas y el proyecto del servicio en Visual Studio Code. Revisa esos materiales y utiliza las herramientas para investigar; tú decides por dónde comenzar.',
+		occurredAt: null,
+		revision: null,
+		pending: !confirmedDiagnosis,
+	})
+
+	if (work.briefingAcknowledged && (options.explored ?? true)) {
 		facts.push({
-			id: 'bv:report-review',
-			order: ORDER.reportReview,
+			id: 'bv:initial-explanation',
+			order: ORDER.initialExplanation,
 			tone: 'pending',
-			title: 'Comportamiento por explicar',
-			text: 'Una estudiante reportó préstamos de otras personas en su historial. Aún falta establecer qué explica ese resultado y cuál es su alcance. Investiga los materiales disponibles y presenta tu diagnóstico inicial en Partida.',
+			title: 'Explicación inicial',
+			text: 'Cuando tengas una explicación inicial de lo que pudo ocurrir y de su alcance, déjala registrada. Puedes apoyarte en las consultas y en los materiales revisados, y señalar lo que todavía no puedas demostrar.',
 			occurredAt: null,
 			revision: null,
 			pending: !confirmedDiagnosis,
@@ -161,18 +187,18 @@ export function bibliotecaVivaNotificationFacts(
 			id: 'bv:diagnosis-received',
 			order: ORDER.diagnosisReceived,
 			tone: 'confirmed',
-			title: 'Diagnóstico recibido',
-			text: 'Tu diagnóstico inicial quedó conservado para su evaluación.',
+			title: 'Explicación registrada',
+			text: 'Tu explicación inicial quedó registrada. La revisaremos junto con las pruebas que hagas.',
 			occurredAt: diagnosisReceipt?.storedAt ?? null,
 			revision: null,
 			pending: false,
 		})
 		facts.push({
-			id: 'bv:response-pending',
-			order: ORDER.responsePending,
+			id: 'bv:intervention-requested',
+			order: ORDER.interventionRequested,
 			tone: 'pending',
-			title: 'Respuesta pendiente',
-			text: 'La biblioteca necesita atender el comportamiento reportado y conservar las consultas legítimas de los estudiantes. Registra tu decisión en Partida y realiza la intervención que consideres necesaria.',
+			title: 'Intervención',
+			text: 'Ahora necesitamos una intervención que atienda el comportamiento reportado y conserve las consultas legítimas. Registra tu decisión y aplica el cambio que consideres necesario.',
 			occurredAt: null,
 			revision: null,
 			pending: !(work.interventionReady || frozen),
@@ -188,18 +214,18 @@ export function bibliotecaVivaNotificationFacts(
 			id: `bv:intervention:${applied.id}`,
 			order: ORDER.interventionRegistered,
 			tone: 'confirmed',
-			title: 'Intervención registrada',
-			text: 'Registraste tu decisión y confirmaste la revisión aplicada para verificarla. Su funcionamiento todavía debe comprobarse.',
+			title: 'Intervención preparada',
+			text: 'Veo que registraste tu decisión y confirmaste la revisión aplicada. Su funcionamiento todavía debe comprobarse.',
 			occurredAt: applied.appliedAt,
 			revision: applied.id,
 			pending: false,
 		})
 		facts.push({
-			id: `bv:results:${applied.id}`,
-			order: ORDER.resultsPending,
+			id: `bv:verification:${applied.id}`,
+			order: ORDER.verification,
 			tone: 'pending',
-			title: 'Resultados por contrastar',
-			text: 'Falta comprobar cómo responde la revisión aplicada ante una búsqueda habitual y ante la búsqueda del reporte. Conserva los resultados y explica qué permiten concluir.',
+			title: 'Comprobaciones',
+			text: 'Comprueba cómo responde la revisión aplicada ante una búsqueda habitual y ante la búsqueda del reporte. Conserva los resultados y explica qué permiten concluir.',
 			occurredAt: null,
 			revision: applied.id,
 			pending: !frozen,
@@ -220,8 +246,8 @@ export function bibliotecaVivaNotificationFacts(
 			id: `bv:new-revision:${applied.id}`,
 			order: ORDER.newRevision,
 			tone: 'pending',
-			title: 'Nueva revisión aplicada',
-			text: 'Las búsquedas anteriores corresponden a otra revisión. Sus resultados no comprueban la revisión que está aplicada ahora.',
+			title: 'Revisión nueva aplicada',
+			text: 'Aplicaste una revisión nueva. Las búsquedas anteriores corresponden a otra revisión y no comprueban la que está aplicada ahora.',
 			occurredAt: applied.appliedAt,
 			revision: applied.id,
 			pending: onAppliedRevision.length === 0,
@@ -230,12 +256,15 @@ export function bibliotecaVivaNotificationFacts(
 
 	for (const execution of studentExecutions) {
 		const conclusion = searchConclusion(execution)
+		const fromPreviousRevision = execution.revisionId !== applied.id
 		facts.push({
 			id: `bv:search:${execution.id}`,
 			order: ORDER.searchResult,
 			tone: conclusion.tone,
 			title: conclusion.title,
-			text: conclusion.text,
+			text: fromPreviousRevision
+				? `En la revisión anterior: ${conclusion.text}`
+				: conclusion.text,
 			occurredAt: execution.at,
 			revision: execution.revisionId,
 			pending: false,
@@ -297,17 +326,17 @@ export function bibliotecaVivaNotificationFacts(
 			order: ORDER.technicalReceived,
 			tone: 'confirmed',
 			title: 'Versión técnica recibida',
-			text: 'Se conservaron la revisión entregada, las búsquedas seleccionadas y tu interpretación.',
+			text: 'Recibimos tu revisión técnica con las búsquedas seleccionadas y tu interpretación.',
 			occurredAt: technicalReceipt?.storedAt ?? null,
 			revision: applied.id,
 			pending: false,
 		})
 		facts.push({
-			id: 'bv:report-pending',
-			order: ORDER.reportPending,
+			id: 'bv:report-requested',
+			order: ORDER.reportRequested,
 			tone: 'pending',
-			title: 'Informe pendiente',
-			text: 'La biblioteca necesita conocer qué ocurrió, qué cambiaste y qué pudiste comprobar. Presenta tu informe en Partida e indica cualquier aspecto que siga pendiente.',
+			title: 'Informe final',
+			text: 'Para cerrar, necesitamos tu informe: qué ocurrió, qué cambiaste y qué pudiste comprobar. Señala también cualquier aspecto que siga pendiente.',
 			occurredAt: null,
 			revision: null,
 			pending: !confirmedReport,
@@ -320,8 +349,8 @@ export function bibliotecaVivaNotificationFacts(
 			id: 'bv:closure-pending',
 			order: ORDER.closurePending,
 			tone: 'pending',
-			title: 'Informe recibido; cierre pendiente',
-			text: 'Tu informe quedó registrado, pero todavía falta confirmar el cierre de la entrega.',
+			title: 'Cierre pendiente',
+			text: 'Tu informe quedó registrado. Todavía falta confirmar el cierre de la entrega.',
 			occurredAt: reportReceipt?.storedAt ?? null,
 			revision: null,
 			pending: finalReceipt === null,
@@ -332,7 +361,7 @@ export function bibliotecaVivaNotificationFacts(
 				order: ORDER.complete,
 				tone: 'confirmed',
 				title: 'Entrega completa',
-				text: 'Tu versión técnica y tu informe quedaron registrados. La valoración de tu trabajo está pendiente de revisión docente.',
+				text: 'Tu versión técnica y tu informe quedaron registrados. La valoración de tu trabajo queda pendiente de revisión docente.',
 				occurredAt: reportReceipt?.storedAt ?? null,
 				revision: applied.id,
 				pending: false,

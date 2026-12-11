@@ -121,7 +121,7 @@ export function alRequestSummary(execution: AlExecution): string {
 }
 
 function statusLabel(status: number): string {
-	if (status >= 500) return `Error del servicio (${status})`
+	if (status >= 500) return `Petición no procesada (${status})`
 	if (status === 200) return 'Solicitud admitida (200)'
 	if (status === 401) return 'Sin sesión válida (401)'
 	if (status === 403) return 'Permiso insuficiente (403)'

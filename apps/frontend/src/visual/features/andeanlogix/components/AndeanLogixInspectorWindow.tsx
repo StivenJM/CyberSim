@@ -429,6 +429,7 @@ export function AndeanLogixInspectorWindow() {
 							rows={2}
 							value={expectation}
 							onChange={(event) => setExpectation(event.target.value)}
+							disabled={frozen}
 						/>
 					</label>
 					<div className={styles.configActions}>

@@ -1,4 +1,5 @@
 import { useEscenarioActual } from '../../../common/contexts/EscenarioContext'
+import AndeanLogixPartida from '../../andeanlogix/components/AndeanLogixPartida'
 import AndinaPayPartida from '../../andinapay/components/AndinaPayPartida'
 import BibliotecaVivaPartida from '../../bibliotecaviva/components/BibliotecaVivaPartida'
 import BarraProgresoFases from '../components/BarraProgresoFases'
@@ -12,9 +13,11 @@ export default function VistaFasesPartida() {
 	const isAndinaPay = escenario.exercise?.caseId === 'cwe-321-andinapay'
 	const isBibliotecaViva =
 		escenario.exercise?.caseId === 'cwe-89-bibliotecaviva'
+	const isAndeanLogix = escenario.exercise?.caseId === 'cwe-306-andeanlogix'
 
 	if (isAndinaPay) return <AndinaPayPartida />
 	if (isBibliotecaViva) return <BibliotecaVivaPartida />
+	if (isAndeanLogix) return <AndeanLogixPartida />
 
 	if (!faseActual) {
 		return <div>No hay fases disponibles</div>

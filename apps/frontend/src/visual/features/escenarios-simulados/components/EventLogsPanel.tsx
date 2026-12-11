@@ -42,7 +42,9 @@ const EventLogsPanel: React.FC = () => {
 	const caseId = escenario?.exercise?.caseId
 	const notifications = useCaseNotifications(caseId)
 	const isCasePanel =
-		caseId === 'cwe-321-andinapay' || caseId === 'cwe-89-bibliotecaviva'
+		caseId === 'cwe-321-andinapay' ||
+		caseId === 'cwe-89-bibliotecaviva' ||
+		caseId === 'cwe-306-andeanlogix'
 	const panelLabel = isCasePanel
 		? 'Mensajes del caso'
 		: 'Panel de registros de eventos'

@@ -12,6 +12,7 @@ import {
 	TipoEvento,
 } from '../../shared/types/DeviceEnums'
 import type { DefinicionEscenario } from '../../shared/types/EscenarioTypes'
+import { ANDEANLOGIX_PHASES } from '../../visual/features/andeanlogix/state/phases'
 import { ANDINAPAY_PHASES } from '../../visual/features/andinapay/state/caseProgress'
 import { BIBLIOTECAVIVA_PHASES } from '../../visual/features/bibliotecaviva/state/phases'
 import { ColoresRed } from '../colores'
@@ -76,17 +77,12 @@ const SEEDS: readonly ExerciseSeed[] = [
 		id: 104,
 		caseId: 'cwe-306-andeanlogix',
 		slug: 'andeanlogix-funciones-criticas',
-		titulo: 'AndeanLogix: funciones administrativas',
+		titulo: 'AndeanLogix: cancelaciones sin explicación',
 		descripcion:
-			'El panel administrativo no comprueba identidad ni permiso en todas sus rutas. Restablecer la matriz de acceso sin bloquear Operaciones.',
+			'Soporte reportó cancelaciones que ningún operador reconoce. Investiga el servicio, prepara una intervención y comprueba sus efectos sin impedir el trabajo autorizado',
 		zona: 'AndeanLogix · Estación de Análisis',
-		dispositivo: 'AL-IR-01',
-		fases: [
-			'Familiarización',
-			'Diagnóstico D1',
-			'Política de acceso',
-			'Pruebas e informe',
-		],
+		dispositivo: 'PC de AndeanLogix',
+		fases: ANDEANLOGIX_PHASES.map((phase) => phase.name),
 	},
 	{
 		id: 105,
@@ -171,6 +167,7 @@ function dispositivoDeCaso(
 function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 	const isAndinaPay = seed.caseId === 'cwe-321-andinapay'
 	const isBibliotecaViva = seed.caseId === 'cwe-89-bibliotecaviva'
+	const isAndeanLogix = seed.caseId === 'cwe-306-andeanlogix'
 	const redes = isAndinaPay
 		? [
 				{ nombre: 'LAB', color: ColoresRed.CIAN },
@@ -248,6 +245,39 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 		},
 	]
 
+	const espaciosAndeanLogix = [
+		{
+			id: 1,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100,
+					TipoDispositivo.WORKSTATION,
+					seed.dispositivo,
+					'Correo, Portal, Inspector y Visual Studio Code',
+					{ x: 0, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 2,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 1,
+					TipoDispositivo.SERVER,
+					'Servidor AndeanLogix',
+					'Seguimiento público y panel administrativo',
+					{ x: -2.5, y: 0, z: 0, rotacionY: 180 },
+					[redDeCaso],
+				),
+			],
+		},
+	]
+
 	const espacios = isAndinaPay
 		? [
 				{
@@ -314,23 +344,25 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 			]
 		: isBibliotecaViva
 			? espaciosBibliotecaViva
-			: [
-					{
-						id: 1,
-						mueble: Mueble.MESA,
-						posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
-						dispositivos: [
-							dispositivoDeCaso(
-								seed.id * 100,
-								TipoDispositivo.WORKSTATION,
-								seed.dispositivo,
-								'Expediente, banco y verificador',
-								{ x: 0, y: 0, z: 0, rotacionY: 0 },
-								['LAB'],
-							),
-						],
-					},
-				]
+			: isAndeanLogix
+				? espaciosAndeanLogix
+				: [
+						{
+							id: 1,
+							mueble: Mueble.MESA,
+							posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
+							dispositivos: [
+								dispositivoDeCaso(
+									seed.id * 100,
+									TipoDispositivo.WORKSTATION,
+									seed.dispositivo,
+									'Expediente, banco y verificador',
+									{ x: 0, y: 0, z: 0, rotacionY: 0 },
+									['LAB'],
+								),
+							],
+						},
+					]
 
 	return {
 		id: seed.id,
@@ -353,7 +385,9 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				? (ANDINAPAY_PHASES[index]?.description ?? nombre)
 				: isBibliotecaViva
 					? (BIBLIOTECAVIVA_PHASES[index]?.description ?? nombre)
-					: nombre,
+					: isAndeanLogix
+						? (ANDEANLOGIX_PHASES[index]?.description ?? nombre)
+						: nombre,
 			faseActual: index === 0,
 			completada: false,
 			objetivos: isAndinaPay
@@ -368,7 +402,14 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 								completado: false,
 							},
 						]
-					: [],
+					: isAndeanLogix
+						? [
+								{
+									descripcion: ANDEANLOGIX_PHASES[index]?.product ?? nombre,
+									completado: false,
+								},
+							]
+						: [],
 		})),
 		zonas: [
 			{

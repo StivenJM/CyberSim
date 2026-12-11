@@ -88,6 +88,26 @@ PostgreSQL espera a `volume-check`; la migración espera a PostgreSQL; el backen
 
 Con el frontend activo, abre `http://localhost:5173` y revisa el diagnóstico de preparación.
 
+El frontend espera a que el backend responda a su comprobación HTTP. Durante
+`docker compose watch`, los cambios de código en `packages/` también se sincronizan
+al backend y reinician su proceso: observar solamente `apps/backend/src` deja
+contratos y exportaciones compartidas desactualizados. Los manifiestos de los
+paquetes requieren reconstrucción para instalar sus dependencias.
+
+Cada arranque del backend de desarrollo comprueba también las migraciones
+pendientes de su propia imagen antes de iniciar la API. Esto cubre las
+reconstrucciones de `watch`: el servicio inicial `migrate` puede haber terminado
+antes de añadirse una migración nueva y no vuelve a ejecutarse por reconstruir
+solo el backend. Si la migración falla, la API no arranca; no se resetea la base
+ni se repite el seed desde el backend. Producción conserva su migración explícita.
+
+Si el mapa muestra un fallo de progreso y `/api/health/status` devuelve también
+un 500 vacío de tipo `text/plain`, revisa primero los logs de frontend y backend:
+el proxy puede no estar alcanzando una API activa. Un contenedor `Running` puede
+contener un proceso nodemon cuyo servidor haya fallado al importar un módulo.
+El mapa reintenta fallos transitorios y recupera la consulta cuando vuelve la API;
+un fallo persistente sigue mostrándose y no se convierte en progreso vacío.
+
 En una instalación nueva puedes entrar con estas cuentas:
 
 | Perfil | Correo | Contraseña inicial |

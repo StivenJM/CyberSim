@@ -20,6 +20,8 @@ export interface ZonaTopologia {
 
 export interface Topologia {
 	zonas: ZonaTopologia[]
+	/** Entidad ECS de la red Internet global, para anotaciones estables. */
+	internetEntidadId?: Entidad
 }
 
 export interface LayoutConfig {
@@ -49,6 +51,7 @@ function calcularPosicionesZona(
 	zona: ZonaTopologia,
 	xOffset: number,
 	config: LayoutConfig,
+	internetEntidadId?: Entidad,
 ): { nodes: TopologiaNode[]; groupWidth: number } {
 	const nodes: TopologiaNode[] = []
 	const routers = zona.nodos.filter(
@@ -69,7 +72,7 @@ function calcularPosicionesZona(
 		id: `group-${zona.id}`,
 		type: 'group',
 		position: { x: xOffset, y: 50 },
-		data: { label: zona.nombre },
+		data: { label: zona.nombre, entidadId: zona.entidadZona },
 		style: {
 			width: groupWidth,
 			height: config.groupHeight,
@@ -133,18 +136,31 @@ function calcularPosicionesZona(
 		})
 	})
 
-	// Nodo de Internet (debajo de la zona)
-	nodes.push({
-		id: `internet-${zona.id}`,
-		type: 'device',
-		position: {
-			x: xOffset + groupWidth / 2 - 20,
-			y: config.bottomY + 150,
-		},
-		data: { label: 'Internet', tipo: 'Internet', conectado: true },
-		draggable: false,
-		selectable: false,
-	})
+	// Nodo de Internet solo cuando la zona declara esa red y algún equipo
+	// pertenece a ella. Una red local aislada no dibuja una conexión externa.
+	const tieneInternet = zona.nodos.some((nodo) =>
+		nodo.redes.some((red) => red.nombre === 'Internet'),
+	)
+	if (tieneInternet) {
+		nodes.push({
+			id: `internet-${zona.id}`,
+			type: 'device',
+			position: {
+				x: xOffset + groupWidth / 2 - 20,
+				y: config.bottomY + 150,
+			},
+			data: {
+				label: 'Internet',
+				tipo: 'Internet',
+				conectado: true,
+				...(internetEntidadId !== undefined
+					? { entidadId: internetEntidadId }
+					: {}),
+			},
+			draggable: false,
+			selectable: false,
+		})
+	}
 
 	return { nodes, groupWidth }
 }
@@ -165,6 +181,7 @@ export function generarNodos(
 			zona,
 			xOffset,
 			layoutConfig,
+			topologia.internetEntidadId,
 		)
 		allNodes.push(...nodes)
 		xOffset += groupWidth + layoutConfig.espaciadoZonas

@@ -16,11 +16,20 @@ import {
 } from '../src/andinapay/model.js'
 import {
 	ANDINAPAY_ARTIFACTS,
+	ANDINAPAY_CHECKOUT_FILES,
+	ANDINAPAY_ENV_VARIABLES,
 	ANDINAPAY_PROPOSED_CHANGE,
 	ANDINAPAY_REVISIONS,
-	diffRevisions,
+	diffRevisionsRows,
 	searchRevision,
 } from '../src/andinapay/repository.js'
+import {
+	emptyAndinaPayDeliverables,
+	emptyAndinaPayWork,
+	parseAndinaPaySnapshot,
+	prepareAndinaPaySnapshot,
+	selectionText,
+} from '../src/andinapay/submission.js'
 
 async function recovered(): Promise<AndinaPayState> {
 	let state = createAndinaPayState()
@@ -104,21 +113,57 @@ describe('andinaPay fixtures', () => {
 	})
 })
 
+const LEAKED_TOKEN = 'andinapay-demo-only-k1-7d13b59f'
+
 describe('andinaPay repository fixtures', () => {
-	it('finds the literal key only in AP-H1 and never in HEAD', () => {
-		expect(searchRevision('AP-H1', 'legacyKeyHex')).toHaveLength(1)
-		expect(searchRevision('AP-H2', 'legacyKeyHex')).toEqual([])
-		expect(searchRevision('AP-H3', 'legacyKeyHex')).toEqual([])
-		expect(searchRevision('AP-H3', 'legacy-demo')[0]?.text).toContain(
-			'legacyKeyId',
-		)
+	it('keeps the bootstrap tree in AP-H2 and the fix in HEAD', () => {
+		const [base, bootstrap, fix] = ANDINAPAY_REVISIONS
+		expect(base.files).toEqual([])
+		expect(bootstrap.files).toHaveLength(29)
+		expect(fix.files).toHaveLength(29)
+		for (const revision of [bootstrap, fix]) {
+			const paths = revision.files.map((file) => file.path)
+			expect(paths).toEqual(
+				expect.arrayContaining([
+					'app/config.py',
+					'app/main.py',
+					'app/api/routes/payments.py',
+					'app/services/payment_service.py',
+					'app/data/settlement_archive.json',
+					'docs/service-notes.md',
+				]),
+			)
+			expect(paths.some((path) => /\.venv|__pycache__/.test(path))).toBe(false)
+			expect(paths).not.toContain('.env')
+			expect(paths).toContain('.env.example')
+		}
+		expect(ANDINAPAY_CHECKOUT_FILES.map((file) => file.path)).toEqual(['.env'])
 	})
 
-	it('shows the removal of the literal between AP-H1 and AP-H2', () => {
-		const diff = diffRevisions('AP-H1', 'AP-H2')
-		const config = diff.find((entry) => entry.path === 'src/config.ts')
-		expect(config?.removed.join('\n')).toContain('legacyKeyHex')
-		expect(config?.added.join('\n')).toContain('keySource')
+	it('moves the hardcoded token from history to a lazy credential', () => {
+		expect(searchRevision('AP-H2', LEAKED_TOKEN).length).toBeGreaterThan(0)
+		expect(searchRevision('AP-H3', LEAKED_TOKEN)).toEqual([])
+		expect(
+			searchRevision('AP-H3', 'get_settlement_archive_token').length,
+		).toBeGreaterThan(0)
+	})
+
+	it('diffs only app/config.py between the bootstrap and HEAD', () => {
+		const changes = diffRevisionsRows('AP-H2', 'AP-H3')
+		expect(changes.map((change) => change.path)).toEqual(['app/config.py'])
+		const rows = changes[0].rows
+		expect(
+			rows
+				.filter((row) => row.kind === 'removed')
+				.map((row) => row.text)
+				.join('\n'),
+		).toContain(LEAKED_TOKEN)
+		expect(
+			rows
+				.filter((row) => row.kind === 'added')
+				.map((row) => row.text)
+				.join('\n'),
+		).toContain('get_settlement_archive_token')
 	})
 
 	it('keeps the A0 artifacts and the candidate change available', () => {
@@ -126,7 +171,7 @@ describe('andinaPay repository fixtures', () => {
 		expect(paths).toEqual(
 			expect.arrayContaining([
 				'keys/inventory.csv',
-				'data/partial-v1.json',
+				'data/exportacion_bd_tarjetas.json',
 				'logs/application.log',
 				'recovery/policy.txt',
 			]),
@@ -136,7 +181,22 @@ describe('andinaPay repository fixtures', () => {
 			'AP-H2',
 			'AP-H3',
 		])
-		expect(ANDINAPAY_PROPOSED_CHANGE.lines.join('\n')).toContain('legacyKeyHex')
+		expect(ANDINAPAY_PROPOSED_CHANGE.lines.join('\n')).toContain(LEAKED_TOKEN)
+	})
+
+	it('exposes the environment variables shown in the desktop app', () => {
+		expect(ANDINAPAY_ENV_VARIABLES).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ name: 'APP_NAME', value: 'andinapay' }),
+				expect.objectContaining({
+					name: 'SETTLEMENT_ARCHIVE_TOKEN',
+					value: 'andinapay-demo-only-k1-7d13b59f',
+				}),
+			]),
+		)
+		expect(
+			ANDINAPAY_ENV_VARIABLES.some((entry) => entry.name.startsWith('#')),
+		).toBe(false)
 	})
 
 	it('lets the student cite repository artifacts and every envelope', () => {
@@ -276,5 +336,110 @@ describe('andinaPay exercise', () => {
 			}),
 		)
 		expect(state.checks).toEqual([{ checkId: 'Q1', passed: false }])
+	})
+
+	it('keeps the running key until the service restarts', async () => {
+		let state = await recovered()
+		expect(state.writerKey).toBe('recovery-v2')
+		expect(state.serviceKey).toBe('legacy-demo')
+		expect(state.serviceStatus).toBe('running')
+		state = unwrap(await applyAndinaPay(state, { kind: 'restart_service' }))
+		expect(state.serviceKey).toBe('recovery-v2')
+		expect(state.serviceStatus).toBe('running')
+		state = unwrap(await applyAndinaPay(state, { kind: 'stop_service' }))
+		expect(state.serviceStatus).toBe('stopped')
+		state = unwrap(await applyAndinaPay(state, { kind: 'start_service' }))
+		expect(state.serviceStatus).toBe('running')
+		expect(state.serviceKey).toBe('recovery-v2')
+	})
+
+	it('freezes the selected note revision as the diagnosis copy', async () => {
+		const principal = {
+			noteId: 'note-1',
+			revision: 3,
+			noteType: 'observation' as const,
+			text: 'La clave de una versión anterior cifró R01 y R02.',
+			resourceRefs: [
+				{
+					resourceId: 'andinapay:file:app/config.py',
+					resourceKind: 'file' as const,
+					scenarioRevisionId: 'sha256:test',
+					label: 'app/config.py',
+				},
+			],
+		}
+		const snapshot = {
+			state: {
+				...createAndinaPayState(),
+				evidence: ['AP-H2'],
+			},
+			work: {
+				...emptyAndinaPayWork(),
+				diagnosisDraft: principal.text,
+				deliverableDrafts: {
+					...emptyAndinaPayDeliverables(),
+					diagnosis: { principal, supporting: [] },
+				},
+			},
+			noticeRead: true,
+			revision: 0,
+			storageError: null,
+		}
+		const prepared = await prepareAndinaPaySnapshot({
+			snapshot,
+			checkpoint: 'diagnosis',
+			serverRevision: 1,
+			storedAt: '2026-12-04T00:00:00.000Z',
+		})
+		expect(prepared.snapshot.state.sealedDiagnosis).toBe(principal.text)
+		expect(prepared.snapshot.work.deliverables.diagnosis).toEqual({
+			principal,
+			supporting: [],
+		})
+		expect(selectionText(prepared.snapshot.work.deliverables.diagnosis)).toBe(
+			principal.text,
+		)
+		await expect(
+			prepareAndinaPaySnapshot({
+				snapshot: {
+					...snapshot,
+					work: {
+						...snapshot.work,
+						diagnosisDraft: 'Otro texto distinto.',
+					},
+				},
+				checkpoint: 'diagnosis',
+				serverRevision: 1,
+				storedAt: '2026-12-04T00:00:00.000Z',
+			}),
+		).rejects.toThrow('no coincide')
+	})
+
+	it('accepts legacy work without note labels as observations', () => {
+		const snapshot = {
+			state: { ...createAndinaPayState(), evidence: ['AP-H2'] },
+			work: {
+				briefingAcknowledged: true,
+				diagnosisDraft: 'Borrador antiguo.',
+				diagnosisEvidence: [],
+				decision: '',
+				expected: {},
+				interpretation: '',
+				reportDraft: '',
+				interventionReady: false,
+				review: null,
+				submittedAt: null,
+				reportAt: null,
+				testHistory: [],
+				delivery: null,
+				deliveryHash: null,
+			},
+			noticeRead: true,
+			revision: 0,
+			storageError: null,
+		}
+		const parsed = parseAndinaPaySnapshot(snapshot)
+		expect(parsed.work.deliverableDrafts).toEqual(emptyAndinaPayDeliverables())
+		expect(parsed.work.deliverables).toEqual(emptyAndinaPayDeliverables())
 	})
 })

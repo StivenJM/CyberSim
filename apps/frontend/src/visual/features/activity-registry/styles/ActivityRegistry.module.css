@@ -1,0 +1,635 @@
+.bitacoraButton {
+	position: fixed;
+	right: 16px;
+	bottom: 48px;
+	z-index: 160;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 9px 14px;
+	border: 1px solid #4a4f57;
+	border-radius: 8px;
+	background: #2b2e33;
+	color: #e8eaed;
+	font:
+		600 13px / 1.2 system-ui,
+		sans-serif;
+	cursor: pointer;
+	box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+}
+
+.bitacoraButton:hover,
+.bitacoraButton:focus-visible {
+	background: #353a40;
+	outline: 2px solid #7aa7d9;
+	outline-offset: 2px;
+}
+
+.badge {
+	min-width: 18px;
+	padding: 2px 6px;
+	border-radius: 999px;
+	background: #7aa7d9;
+	color: #111;
+	font-size: 11px;
+	text-align: center;
+}
+
+.backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 300;
+	background: rgb(12 14 17 / 55%);
+}
+
+.drawer {
+	position: fixed;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 301;
+	display: flex;
+	flex-direction: column;
+	width: min(560px, 100%);
+	background: #22252a;
+	color: #e8eaed;
+	border-left: 1px solid #3c4148;
+	font:
+		14px / 1.5 system-ui,
+		sans-serif;
+}
+
+.drawerHeader,
+.panelHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 14px 16px;
+	border-bottom: 1px solid #3c4148;
+}
+
+.drawerTitle,
+.panelTitle {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 700;
+}
+
+.iconButton {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 32px;
+	min-height: 32px;
+	border: 1px solid #4a4f57;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+}
+
+.iconButton:hover,
+.iconButton:focus-visible {
+	background: #353a40;
+	outline: 2px solid #7aa7d9;
+	outline-offset: 1px;
+}
+
+.tabs {
+	display: flex;
+	gap: 2px;
+	padding: 0 12px;
+	border-bottom: 1px solid #3c4148;
+}
+
+.tab {
+	flex: 1;
+	padding: 10px 8px;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: transparent;
+	color: #b9bec6;
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.tab[aria-selected="true"] {
+	color: #fff;
+	border-bottom-color: #7aa7d9;
+}
+
+.tabBody {
+	flex: 1;
+	overflow: auto;
+	padding: 14px 16px 24px;
+}
+
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.input,
+.textarea,
+.select {
+	width: 100%;
+	padding: 8px 10px;
+	border: 1px solid #4a4f57;
+	border-radius: 6px;
+	background: #191b1f;
+	color: #e8eaed;
+	font: inherit;
+}
+
+.textarea {
+	min-height: 180px;
+	resize: vertical;
+}
+
+.label {
+	display: block;
+	margin-bottom: 6px;
+	color: #b9bec6;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.noteType {
+	margin: 0 0 12px;
+	padding: 0;
+	border: 0;
+}
+
+.noteTypeOptions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.noteTypeOption {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 10px;
+	border: 1px solid #4a4f57;
+	border-radius: 999px;
+	background: transparent;
+	color: #b9bec6;
+	cursor: pointer;
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.noteTypeOption input {
+	margin: 0;
+	accent-color: currentcolor;
+}
+
+.noteTypeOption[data-active="true"][data-note-type="observation"] {
+	border-color: #4f9cf0;
+	background: rgb(79 156 240 / 16%);
+	color: #bcdcff;
+}
+
+.noteTypeOption[data-active="true"][data-note-type="action"] {
+	border-color: #d99a3d;
+	background: rgb(217 154 61 / 16%);
+	color: #f4d19a;
+}
+
+.noteTypeOption:focus-within {
+	outline: 2px solid #7aa7d9;
+	outline-offset: 2px;
+}
+
+.noteTypeObservation {
+	color: #8ec5ff;
+}
+
+.noteTypeAction {
+	color: #f0bd6f;
+}
+
+.noteTypeChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 1px 7px;
+	border: 1px solid currentcolor;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.noteTypeChip[data-note-type="observation"] {
+	color: #8ec5ff;
+}
+
+.noteTypeChip[data-note-type="action"] {
+	color: #f0bd6f;
+}
+
+.filterGroup {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 12px;
+	padding: 0;
+	border: 0;
+}
+
+.filterButton {
+	padding: 4px 10px;
+	border: 1px solid #4a4f57;
+	border-radius: 999px;
+	background: transparent;
+	color: #b9bec6;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.filterButton[data-active="true"] {
+	border-color: #7aa7d9;
+	background: rgb(122 167 217 / 16%);
+	color: #bcdcff;
+}
+
+.filterButton[data-active="true"][data-note-type="observation"] {
+	border-color: #4f9cf0;
+	color: #bcdcff;
+}
+
+.filterButton[data-active="true"][data-note-type="action"] {
+	border-color: #d99a3d;
+	color: #f4d19a;
+}
+
+.filterButton:focus-visible {
+	outline: 2px solid #7aa7d9;
+	outline-offset: 2px;
+}
+
+.deliverableHistory {
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: 1px solid #34383e;
+}
+
+.deliverableHistory summary {
+	cursor: pointer;
+	color: #b9bec6;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.primaryButton,
+.secondaryButton,
+.dangerButton {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 34px;
+	padding: 7px 12px;
+	border-radius: 6px;
+	border: 1px solid transparent;
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.primaryButton {
+	background: #7aa7d9;
+	color: #111;
+}
+
+.primaryButton:hover:not(:disabled),
+.primaryButton:focus-visible:not(:disabled) {
+	background: #93b8e2;
+	outline: 2px solid #cfe2f6;
+	outline-offset: 1px;
+}
+
+.secondaryButton {
+	background: transparent;
+	border-color: #4a4f57;
+	color: #e8eaed;
+}
+
+.secondaryButton:hover:not(:disabled),
+.secondaryButton:focus-visible:not(:disabled) {
+	background: #353a40;
+	outline: 2px solid #7aa7d9;
+	outline-offset: 1px;
+}
+
+.dangerButton {
+	background: transparent;
+	border-color: #8b5a5a;
+	color: #e7b5b5;
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled,
+.dangerButton:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.noteRow {
+	display: block;
+	width: 100%;
+	padding: 10px 12px;
+	border: 1px solid #3c4148;
+	border-radius: 8px;
+	background: #262a2f;
+	color: inherit;
+	text-align: left;
+	font: inherit;
+	cursor: pointer;
+}
+
+.noteRow + .noteRow {
+	margin-top: 8px;
+}
+
+.noteRow:hover,
+.noteRow:focus-visible {
+	border-color: #7aa7d9;
+	outline: 2px solid #7aa7d9;
+	outline-offset: 1px;
+}
+
+.noteTitle {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	font-weight: 700;
+}
+
+.excerpt {
+	margin: 4px 0 0;
+	color: #b9bec6;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+.meta {
+	color: #8e959e;
+	font-size: 12px;
+}
+
+.eventRow {
+	display: flex;
+	gap: 10px;
+	padding: 8px 0;
+	border-bottom: 1px solid #34383e;
+}
+
+.eventTime {
+	min-width: 70px;
+	color: #8e959e;
+	font-size: 12px;
+}
+
+.eventBody {
+	flex: 1;
+}
+
+.resourceList {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 8px 0;
+	padding: 0;
+	list-style: none;
+}
+
+.chip {
+	padding: 3px 8px;
+	border: 1px solid #4a4f57;
+	border-radius: 999px;
+	background: #2b2e33;
+	color: #cfd4da;
+	font-size: 12px;
+}
+
+.chipButton {
+	padding: 3px 8px;
+	border: 1px solid #4a4f57;
+	border-radius: 999px;
+	background: transparent;
+	color: #cfd4da;
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.statusLine {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 8px 0;
+	color: #b9bec6;
+	font-size: 13px;
+}
+
+.dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #7aa7d9;
+}
+
+.dotPending {
+	background: #d9b87a;
+}
+
+.dotError {
+	background: #d97a7a;
+}
+
+.dotSaved {
+	background: #57b36b;
+}
+
+.banner {
+	margin: 0 0 12px;
+	padding: 10px 12px;
+	border: 1px solid #6b6240;
+	border-radius: 8px;
+	background: #2f2c21;
+	color: #e8dfc4;
+	font-size: 13px;
+}
+
+.bannerError {
+	border-color: #6b4040;
+	background: #2f2121;
+	color: #f0cfcf;
+}
+
+.panel {
+	position: fixed;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 302;
+	display: flex;
+	flex-direction: column;
+	width: min(420px, 100%);
+	background: #22252a;
+	color: #e8eaed;
+	border-left: 1px solid #3c4148;
+	font:
+		14px / 1.5 system-ui,
+		sans-serif;
+}
+
+.panelBody {
+	flex: 1;
+	overflow: auto;
+	padding: 14px 16px 24px;
+}
+
+.panelFooter {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 12px 16px;
+	border-top: 1px solid #3c4148;
+}
+
+.revision {
+	padding: 8px 0;
+	border-bottom: 1px solid #34383e;
+	white-space: pre-wrap;
+}
+
+.gates {
+	position: fixed;
+	inset: 0;
+	z-index: 400;
+	display: grid;
+	place-items: center;
+	padding: 20px;
+	background: rgb(12 14 17 / 70%);
+}
+
+.gateCard {
+	width: min(480px, 100%);
+	padding: 20px;
+	border: 1px solid #3c4148;
+	border-radius: 12px;
+	background: #22252a;
+	color: #e8eaed;
+	font:
+		14px / 1.5 system-ui,
+		sans-serif;
+}
+
+.gateActions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 14px;
+}
+
+.visuallyHidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}
+
+.annotationButton {
+	position: fixed;
+	top: 64px;
+	right: 16px;
+	z-index: 160;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	border: 1px solid #4a4f57;
+	border-radius: 8px;
+	background: #2b2e33;
+	color: #e8eaed;
+	cursor: pointer;
+	box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+	transition:
+		background-color 0.15s ease,
+		border-color 0.15s ease,
+		color 0.15s ease;
+}
+
+.annotationButton:hover,
+.annotationButton:focus-visible {
+	background: #353a40;
+	outline: 2px solid #7aa7d9;
+	outline-offset: 2px;
+}
+
+.annotationButtonActive,
+.annotationButtonActive:hover {
+	border-color: #7aa7d9;
+	background: #1f3446;
+	color: #9cc6ef;
+	box-shadow:
+		0 0 0 2px rgb(122 167 217 / 35%),
+		0 8px 24px rgb(0 0 0 / 35%);
+}
+
+.annotationHint {
+	position: fixed;
+	top: 16px;
+	left: 50%;
+	z-index: 160;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 8px 14px;
+	border: 1px solid #7aa7d9;
+	border-radius: 999px;
+	background: rgb(20 30 40 / 96%);
+	color: #e8eaed;
+	font:
+		13px / 1.3 system-ui,
+		sans-serif;
+	box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+	transform: translateX(-50%);
+	pointer-events: none;
+}
+
+.annotationHint strong {
+	color: #9cc6ef;
+	font-weight: 700;
+}
+
+@media (max-width: 640px) {
+	.drawer,
+	.panel {
+		width: 100%;
+	}
+	.bitacoraButton {
+		right: 10px;
+		bottom: 44px;
+	}
+	.annotationHint {
+		top: 8px;
+		max-width: calc(100vw - 24px);
+		font-size: 12px;
+	}
+}

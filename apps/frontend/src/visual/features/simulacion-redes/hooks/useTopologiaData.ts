@@ -86,6 +86,19 @@ function obtenerNodosDeZona(
 }
 
 /**
+ * Busca la entidad ECS de la red Internet global.
+ */
+function buscarEntidadInternet(ecsManager: ECSManager): Entidad | undefined {
+	for (const [entidadId, container] of ecsManager.getEntidades()) {
+		if (container.get(RedComponent)?.nombre === 'Internet') {
+			return entidadId
+		}
+	}
+
+	return undefined
+}
+
+/**
  * Construye la topología completa extrayendo todas las zonas y sus dispositivos
  */
 function construirTopologia(
@@ -110,7 +123,11 @@ function construirTopologia(
 		}
 	}
 
-	return { zonas }
+	const internetEntidadId = buscarEntidadInternet(ecsManager)
+
+	return internetEntidadId !== undefined
+		? { zonas, internetEntidadId }
+		: { zonas }
 }
 
 /**

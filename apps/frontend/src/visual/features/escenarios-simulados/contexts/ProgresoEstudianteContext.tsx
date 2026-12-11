@@ -4,9 +4,10 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useRef,
 	useState,
 } from 'react'
-import { API_BASE_URL } from '../../../common/utils/apiConfig'
+import { loadStudentProgress } from '../utils/loadStudentProgress'
 
 export interface ProgresoEscenario {
 	id_progreso: number
@@ -56,35 +57,61 @@ export function ProgresoEstudianteProvider({
 	const [progresos, setProgresos] = useState<ProgresoEscenario[]>([])
 	const [loading, setLoading] = useState<boolean>(idEstudiante !== null)
 	const [error, setError] = useState<string | null>(null)
+	const activeRequest = useRef<AbortController | null>(null)
 
 	const fetchProgresos = useCallback(async () => {
+		activeRequest.current?.abort()
+		const controller = new AbortController()
+		activeRequest.current = controller
 		if (!idEstudiante) {
 			setProgresos([])
 			setLoading(false)
+			setError(null)
 			return
 		}
 		setLoading(true)
-		setError(null)
 		try {
-			const res = await fetch(
-				`${API_BASE_URL}/progreso/estudiante/${idEstudiante}`,
-			)
-			if (!res.ok) throw new Error('No se pudo cargar tu progreso')
-			const result = await res.json()
-			if (!result.success) throw new Error('No se pudo cargar tu progreso')
-			setProgresos((result.data ?? []) as ProgresoEscenario[])
+			const progress = await loadStudentProgress(idEstudiante, {
+				signal: controller.signal,
+			})
+			if (controller.signal.aborted) return
+			setProgresos(progress)
+			setError(null)
 		} catch (err) {
+			if (controller.signal.aborted) return
 			setError(
 				err instanceof Error ? err.message : 'No se pudo cargar tu progreso',
 			)
 		} finally {
-			setLoading(false)
+			if (!controller.signal.aborted) setLoading(false)
 		}
 	}, [idEstudiante])
 
 	useEffect(() => {
 		void fetchProgresos()
+		return () => activeRequest.current?.abort()
 	}, [fetchProgresos])
+
+	useEffect(() => {
+		if (!error) return
+		const recover = () => {
+			if (
+				!activeRequest.current ||
+				activeRequest.current.signal.aborted ||
+				!loading
+			) {
+				void fetchProgresos()
+			}
+		}
+		window.addEventListener('online', recover)
+		window.addEventListener('focus', recover)
+		const timer = window.setInterval(recover, 10_000)
+		return () => {
+			window.removeEventListener('online', recover)
+			window.removeEventListener('focus', recover)
+			window.clearInterval(timer)
+		}
+	}, [error, loading, fetchProgresos])
 
 	return (
 		<ProgresoEstudianteContext.Provider

@@ -48,6 +48,7 @@ RUN --mount=type=cache,id=cybersim-pnpm,target=/pnpm/store pnpm --filter "@cyber
 FROM backend-dependencies AS backend-source
 COPY packages/scenario-contract packages/scenario-contract
 COPY packages/attempt-ledger packages/attempt-ledger
+COPY packages/exercises packages/exercises
 COPY apps/backend apps/backend
 RUN pnpm --filter @cybersim/backend run db:generate
 # Runtime evidence hashes these inputs; no frontend source or export is needed.
@@ -55,7 +56,11 @@ COPY infra/n8n infra/n8n
 COPY knowledge knowledge
 
 FROM backend-source AS backend-dev
-CMD ["pnpm","--filter","@cybersim/backend","run","dev"]
+# A watch rebuild refreshes this image without recreating the completed migrate
+# service. Apply pending additive migrations from the SAME image before exposing
+# the API; a migration failure must prevent the new client from serving requests.
+# Initial seed/catalog setup remains the responsibility of the migrate service.
+CMD ["sh","-c","pnpm --filter @cybersim/backend run migrate:deploy && exec pnpm --filter @cybersim/backend run dev"]
 
 # Production build. The compiled output and the production dependency tree are
 # the only things taken from this stage; sources, toolchain and devDependencies
@@ -63,6 +68,7 @@ CMD ["pnpm","--filter","@cybersim/backend","run","dev"]
 FROM backend-dependencies AS backend-build
 COPY packages/scenario-contract packages/scenario-contract
 COPY packages/attempt-ledger packages/attempt-ledger
+COPY packages/exercises packages/exercises
 COPY apps/backend apps/backend
 RUN pnpm --filter @cybersim/backend run build
 RUN pnpm --filter @cybersim/backend --prod deploy /deploy
@@ -100,6 +106,9 @@ CMD ["node","dist/server.js"]
 FROM dependencies AS tools-dev
 COPY packages/scenario-contract packages/scenario-contract
 COPY packages/attempt-ledger packages/attempt-ledger
+# The scenario sync loads the frontend manifests, which import the exercise
+# phase catalog, so the exercises sources must be present as well.
+COPY packages/exercises packages/exercises
 COPY apps/backend apps/backend
 COPY apps/frontend apps/frontend
 COPY infra infra

@@ -12,6 +12,7 @@ interface DeviceNodeData extends Record<string, unknown> {
 
 interface GroupNodeData extends Record<string, unknown> {
 	label: string
+	entidadId?: Entidad
 }
 
 export type DeviceFlowNode = Node<DeviceNodeData, 'device'>

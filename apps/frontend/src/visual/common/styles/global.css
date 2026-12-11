@@ -211,6 +211,26 @@ body.context-mode-active [data-context]:hover::after {
 	transform: translate(-16px, -16px);
 }
 
+/* Modo anotación: selección de elementos anotables */
+body[data-annotation-mode="true"] [data-annotation-target] {
+	cursor: crosshair;
+	outline: 1px dashed rgba(122, 167, 217, 0.75);
+	outline-offset: 2px;
+}
+body[data-annotation-mode="true"] [data-annotation-target] button,
+body[data-annotation-mode="true"] [data-annotation-target] a[href],
+body[data-annotation-mode="true"] [data-annotation-target] input,
+body[data-annotation-mode="true"] [data-annotation-target] textarea,
+body[data-annotation-mode="true"] [data-annotation-target] select {
+	cursor: pointer;
+}
+body[data-annotation-mode="true"]
+	[data-annotation-target].annotation-target-hover {
+	outline: 2px solid #7aa7d9;
+	outline-offset: 2px;
+	background-color: rgba(122, 167, 217, 0.08);
+}
+
 /* Para botones relacionados a IA */
 .botonIa,
 .IaActivo {

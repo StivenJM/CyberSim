@@ -349,6 +349,28 @@
 	white-space: nowrap;
 }
 
+/* ═══ Modo anotación ═══ */
+.escritorio[data-annotation-mode="true"] [data-app-id] {
+	cursor: crosshair;
+	outline: 2px dashed #7aa7d9;
+	outline-offset: 4px;
+	border-radius: 8px;
+}
+
+.escritorio[data-annotation-mode="true"] [data-app-id]:hover {
+	outline: 2px solid #7aa7d9;
+	background: rgb(122 167 217 / 14%);
+}
+
+.escritorio[data-annotation-mode="true"] [data-annotation-window] {
+	outline: 2px dashed #7aa7d9;
+	outline-offset: -3px;
+}
+
+.escritorio[data-annotation-mode="true"] [data-annotation-window]:hover {
+	outline: 2px solid #7aa7d9;
+}
+
 /* ═══ Taskbar Apps ═══ */
 .appTarea {
 	display: flex !important;

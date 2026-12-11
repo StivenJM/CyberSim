@@ -26,6 +26,7 @@ Documentación técnica del sistema implementado. Para procedimientos de ejecuci
 | [Revisión de persistencia operativa](investigacion-persistencia-operativa.md) | ¿Por qué se retira la base exclusiva de desarrollo y cómo mantener el estado funcional con Prisma? |
 | [Auditoría de decisiones Docker](auditoria-desarrollo-docker.md) | ¿Qué fundamento, debilidad y corrección tiene cada decisión D01–D26 y cada uno de los 171 elementos concretos? |
 | [Contrato técnico Docker v1](contrato-desarrollo-docker.md) | ¿Qué contratos, límites y garantías rigen el entorno y cuál es su evidencia ejecutable? |
+| [Avisos de orientación de los casos](avisos-orientacion-casos.md) | ¿Qué avisos automáticos reciben AndinaPay y BibliotecaViva, con qué disparadores y cómo se conservan? |
 
 Las decisiones observadas se registran en [ADRs](../project/adrs/README.md). Este índice y las rutas de código usan la estructura actual de workspaces de pnpm `apps/frontend` y `apps/backend`.
 

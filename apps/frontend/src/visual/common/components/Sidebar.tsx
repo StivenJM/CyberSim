@@ -2,9 +2,14 @@ import type React from 'react'
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { EscenarioController } from '../../../ecs/controllers/EscenarioController'
+import { scenarioRevisionId } from '../../features/activity-registry/core/resources'
+import { andinaPayStore } from '../../features/andinapay/state/caseProgress'
+import { markBibliotecaVivaBriefingAcknowledged } from '../../features/bibliotecaviva/state/briefing'
+import { bibliotecaVivaStore } from '../../features/bibliotecaviva/state/caseProgress'
 import ChatContainer from '../../features/chat/components/ChatContainer'
 import { useChatContext } from '../../features/chat/context/ChatContext'
 import { useECSSceneContext } from '../../features/escenarios-simulados/context/ECSSceneContext'
+import { markScenarioBriefingSeen } from '../../features/escenarios-simulados/utils/briefingGate'
 import { useEscenario } from '../contexts'
 import { useScreenTransition } from '../contexts/ScreenTransitionContext'
 import DevicesIcon from '../icons/DevicesIcon'
@@ -27,10 +32,25 @@ const Sidebar: React.FC = () => {
 		requestZoomToDevice,
 		exitDesktopMode,
 	} = useScreenTransition()
-	const { entidadSeleccionadaId } = useEscenario()
+	const { entidadSeleccionadaId, escenario } = useEscenario()
 	const location = useLocation()
 	const navigate = useNavigate()
 	const [showExitConfirm, setShowExitConfirm] = useState(false)
+
+	// Navigating with the dock also leaves the case briefing. Record it so the
+	// office does not redirect back to Partida on the way in.
+	const acknowledgeBriefing = () => {
+		if (!escenario) return
+		const key = scenarioRevisionId(escenario)
+		markScenarioBriefingSeen(key)
+		const caseId = escenario.exercise?.caseId
+		if (caseId === 'cwe-321-andinapay') {
+			andinaPayStore().updateWork({ briefingAcknowledged: true })
+		} else if (caseId === 'cwe-89-bibliotecaviva') {
+			markBibliotecaVivaBriefingAcknowledged()
+			bibliotecaVivaStore(key).updateWork({ briefingAcknowledged: true })
+		}
+	}
 
 	const handleDispositivosClick = () => {
 		if (isZooming || desktopMode) return
@@ -71,6 +91,8 @@ const Sidebar: React.FC = () => {
 		}
 
 		if (!target) return
+
+		acknowledgeBriefing()
 
 		if (location.pathname === '/') {
 			startZoom(target.position, target.rotationY)
@@ -138,6 +160,7 @@ const Sidebar: React.FC = () => {
 								icon={<OfficeIcon size={20} />}
 								label="Oficina"
 								to="/"
+								onClick={acknowledgeBriefing}
 								forceInactive={desktopMode || isZooming}
 								data-tour="dock-oficina"
 								tooltipPosition="right"

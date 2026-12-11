@@ -22,9 +22,12 @@ interface Model3DProps {
 	scale?: number | [number, number, number]
 	onClick?: () => void
 	onContextMenu?: () => void
+	onRightClick?: () => void
 	onHover?: () => void
 	onHoverEnd?: () => void
 	isSelected?: boolean
+	/** El modo anotación resalta las entidades anotables con un anillo distinto. */
+	annotationTarget?: boolean
 	enableHover?: boolean
 	showMenu?: boolean
 	menuOptions?: Array<{
@@ -55,9 +58,11 @@ const Model3DView = React.memo<Model3DProps & { scene: Group }>(
 		scale = 1,
 		onClick,
 		onContextMenu,
+		onRightClick,
 		onHover,
 		onHoverEnd,
 		isSelected = false,
+		annotationTarget = false,
 		enableHover = true,
 		showMenu = false,
 		menuOptions = [],
@@ -157,12 +162,20 @@ const Model3DView = React.memo<Model3DProps & { scene: Group }>(
 				}}
 				onContextMenu={(e) => {
 					e.stopPropagation()
+					e.nativeEvent.preventDefault()
+					if (onRightClick) {
+						onRightClick()
+					} else {
+						onContextMenu?.()
+					}
 				}}
 				onPointerOver={(e) => {
 					e.stopPropagation()
 					if (enableHover) {
 						setHovered(true)
-						document.body.style.cursor = 'pointer'
+						document.body.style.cursor = annotationTarget
+							? 'crosshair'
+							: 'pointer'
 						onHover?.()
 					}
 				}}
@@ -197,17 +210,44 @@ const Model3DView = React.memo<Model3DProps & { scene: Group }>(
 					</Html>
 				)}
 
-				{isSelected && (
+				{(isSelected || annotationTarget) && (
 					<mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
 						<ringGeometry args={[ringInnerRadius, ringOuterRadius, 32]} />
 						<meshBasicMaterial
-							color="#0088ff"
+							color={annotationTarget ? '#7aa7d9' : '#0088ff'}
 							transparent
-							opacity={0.85}
+							opacity={annotationTarget ? 0.95 : 0.85}
 							depthWrite={false}
 						/>
 					</mesh>
 				)}
+
+				{annotationTarget && onClick ? (
+					<Html
+						position={[0, 1.4, 0]}
+						center
+						zIndexRange={[140, 0]}
+						style={{ pointerEvents: 'none' }}
+					>
+						<button
+							type="button"
+							onClick={onClick}
+							style={{
+								pointerEvents: 'all',
+								padding: '4px 8px',
+								border: '1.5px dashed #7aa7d9',
+								borderRadius: 8,
+								background: 'rgba(20, 30, 40, 0.92)',
+								color: '#9cc6ef',
+								font: '600 12px/1.2 system-ui, sans-serif',
+								whiteSpace: 'nowrap',
+								cursor: 'crosshair',
+							}}
+						>
+							{`Anotar${name ? ` · ${name}` : ''}`}
+						</button>
+					</Html>
+				) : null}
 			</group>
 		)
 	},

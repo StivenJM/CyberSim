@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect } from 'react'
+import { useOptionalActivityRegistry } from '../../features/activity-registry/ActivityRegistryProvider'
 import Dispositivos from '../../features/hardening-de-dispositivos/pages/Dispositivos'
+import { useEscenario } from '../contexts/EscenarioContext'
 import { useScreenTransition } from '../contexts/ScreenTransitionContext'
 
 import styles from '../styles/MonitorDesktopOverlay.module.css'
@@ -14,6 +16,24 @@ const MonitorDesktopOverlay: React.FC<{ machineName?: string }> = ({
 	machineName,
 }) => {
 	const { desktopMode, monitorRect, exitDesktopMode } = useScreenTransition()
+	const registry = useOptionalActivityRegistry()
+	const { dispositivoSeleccionado } = useEscenario()
+	const record = registry?.record
+	const deviceId = dispositivoSeleccionado?.id
+	const deviceLabel =
+		dispositivoSeleccionado?.nombre ?? machineName ?? 'Escritorio'
+
+	useEffect(() => {
+		if (!desktopMode || !record) return
+		const payload = {
+			...(deviceId === undefined ? {} : { deviceId }),
+			detail: deviceLabel,
+		}
+		void record('interface.desktop.entered', [], payload)
+		return () => {
+			void record('interface.desktop.left', [], payload)
+		}
+	}, [desktopMode, record, deviceId, deviceLabel])
 
 	// Escape key to exit desktop mode
 	useEffect(() => {

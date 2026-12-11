@@ -3,6 +3,25 @@ import { API_BASE_URL } from '../../../common/utils/apiConfig'
 
 const API_URL = API_BASE_URL
 
+function isTokenExpired(token: string): boolean {
+	const parts = token.split('.')
+	if (parts.length !== 3) return false
+
+	try {
+		// This only prevents stale navigation; the server still validates the token.
+		const payload = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+		const claims = JSON.parse(atob(payload)) as { exp?: unknown } | null
+		const expiry = claims?.exp
+		return (
+			typeof expiry === 'number' &&
+			Number.isFinite(expiry) &&
+			expiry * 1000 <= Date.now()
+		)
+	} catch {
+		return false
+	}
+}
+
 interface RegisterEstudianteData {
 	primernombre: string
 	segundo_nombre: string
@@ -163,7 +182,10 @@ export const useAuth = (): UseAuthReturn => {
 		localStorage.removeItem('user')
 	}
 
-	const isAuthenticated = (): boolean => !!localStorage.getItem('authToken')
+	const isAuthenticated = (): boolean => {
+		const token = localStorage.getItem('authToken')
+		return Boolean(token && !isTokenExpired(token))
+	}
 
 	const isEmailConfirmed = (): boolean =>
 		localStorage.getItem('emailConfirmado') === 'true'

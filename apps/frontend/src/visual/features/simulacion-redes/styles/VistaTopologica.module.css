@@ -195,6 +195,18 @@
 	outline: 2px solid var(--surface-secondary);
 }
 
+.annotationMode [data-node-annotatable="true"] {
+	cursor: crosshair;
+	outline: 2px dashed #7aa7d9;
+	outline-offset: 6px;
+	border-radius: 12px;
+}
+
+.annotationMode [data-node-annotatable="true"]:hover {
+	outline: 2px solid #7aa7d9;
+	background: rgb(122 167 217 / 12%);
+}
+
 :global(.react-flow__edge-path) {
 	stroke-width: 2 !important;
 }

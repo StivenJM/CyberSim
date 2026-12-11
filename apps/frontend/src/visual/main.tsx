@@ -12,6 +12,8 @@ import {
 	ScreenTransitionProvider,
 	SelectedLevelProvider,
 } from './common/contexts'
+import { ActivityRegistryProvider } from './features/activity-registry/ActivityRegistryProvider.tsx'
+import { ActivityRegistryHost } from './features/activity-registry/components/ActivityRegistryHost.tsx'
 import DocenteLayout from './features/admin-docente-y-estudiante/components/DocenteLayout.tsx'
 import EstudianteLayout from './features/admin-docente-y-estudiante/components/EstudianteLayout.tsx'
 import ProtectedRoute from './features/admin-docente-y-estudiante/components/ProtectedRoute.tsx'
@@ -27,6 +29,8 @@ import VistaDetalleEstudiante from './features/admin-docente-y-estudiante/pages/
 import VistaDocente from './features/admin-docente-y-estudiante/pages/VistaDocente.tsx'
 import VistaPerfil from './features/admin-docente-y-estudiante/pages/VistaPerfil.tsx'
 import { AgentMalvadoProvider } from './features/agent-malvado/presentation/context/AgentMalvadoContext.tsx'
+import { AndinaPayPersistence } from './features/andinapay/components/AndinaPayPersistence'
+import { BibliotecaVivaPersistence } from './features/bibliotecaviva/components/BibliotecaVivaPersistence'
 import { ChatProvider } from './features/chat/context/ChatContext.tsx'
 import EventLogsPanel from './features/escenarios-simulados/components/EventLogsPanel.tsx'
 import TarjetaLogNuevo from './features/escenarios-simulados/components/TarjetaLogNuevo.tsx'
@@ -57,25 +61,30 @@ function GameProvidersLayout() {
 	return (
 		<ProtectedRoute>
 			<EscenarioProvider>
-				<ModalProvider>
-					<ChatProvider>
-						<FasesProvider>
-							<ECSSceneProvider>
-								<ScreenTransitionProvider>
-									<ModelPreloader />
-									<Modal />
-									<Sidebar />
-									<TutorialTour />
-									<div className="content">
-										<Outlet />
-										<TarjetaLogNuevo />
-										<EventLogsPanel />
-									</div>
-								</ScreenTransitionProvider>
-							</ECSSceneProvider>
-						</FasesProvider>
-					</ChatProvider>
-				</ModalProvider>
+				<ActivityRegistryProvider>
+					<AndinaPayPersistence />
+					<BibliotecaVivaPersistence />
+					<ModalProvider>
+						<ChatProvider>
+							<FasesProvider>
+								<ECSSceneProvider>
+									<ScreenTransitionProvider>
+										<ModelPreloader />
+										<Modal />
+										<Sidebar />
+										<TutorialTour />
+										<div className="content">
+											<Outlet />
+											<TarjetaLogNuevo />
+											<EventLogsPanel />
+											<ActivityRegistryHost />
+										</div>
+									</ScreenTransitionProvider>
+								</ECSSceneProvider>
+							</FasesProvider>
+						</ChatProvider>
+					</ModalProvider>
+				</ActivityRegistryProvider>
 			</EscenarioProvider>
 		</ProtectedRoute>
 	)

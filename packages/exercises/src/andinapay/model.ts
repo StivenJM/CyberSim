@@ -6,6 +6,10 @@ import {
 	type OperationResult,
 	reject,
 } from '../core.js'
+import {
+	ANDINAPAY_CARD_EXPORT_PATH,
+	ANDINAPAY_LEGACY_SAMPLE_PATH,
+} from './card-export.js'
 import { decryptEnvelope } from './crypto.js'
 import {
 	ANDINAPAY_KEYS,
@@ -46,6 +50,8 @@ export interface AndinaPayState {
 	}[]
 	readonly artifactSubmitted: boolean
 	readonly reportSubmitted: boolean
+	readonly serviceStatus: 'running' | 'stopped'
+	readonly serviceKey: AndinaPayKeyId
 	readonly audit: readonly string[]
 }
 
@@ -84,13 +90,19 @@ export function createAndinaPayState(): AndinaPayState {
 		checks: [],
 		artifactSubmitted: false,
 		reportSubmitted: false,
+		serviceStatus: 'running',
+		serviceKey: 'legacy-demo',
 		audit: [],
 	}
 }
 
 export type AndinaPayCommand =
 	| { readonly kind: 'record_evidence'; readonly reference: string }
-	| { readonly kind: 'submit_diagnosis'; readonly text: string }
+	| {
+			readonly kind: 'submit_diagnosis'
+			readonly text: string
+			readonly withoutNotes?: boolean
+	  }
 	| { readonly kind: 'stage_key'; readonly keyId: string }
 	| {
 			readonly kind: 'set_key_source'
@@ -109,6 +121,9 @@ export type AndinaPayCommand =
 			readonly exceptionPolicy: 'silent-bypass' | 'review-required'
 	  }
 	| { readonly kind: 'run_check'; readonly checkId: string }
+	| { readonly kind: 'start_service' }
+	| { readonly kind: 'stop_service' }
+	| { readonly kind: 'restart_service' }
 	| { readonly kind: 'submit_artifact' }
 	| { readonly kind: 'submit_report'; readonly text: string }
 
@@ -120,9 +135,9 @@ const KNOWN_EVIDENCE = new Set<string>([
 	'logs/monitoring.txt',
 	'keys/inventory.csv',
 	'data/current-index.csv',
-	'data/partial-v1.json',
+	ANDINAPAY_CARD_EXPORT_PATH,
+	ANDINAPAY_LEGACY_SAMPLE_PATH,
 	'recovery/policy.txt',
-	'incident/notice.txt',
 	'R01/K1/v1',
 	'R02/K1/v1',
 	'R03/KI/v1',
@@ -183,7 +198,7 @@ export async function applyAndinaPay(
 		}
 
 		case 'submit_diagnosis': {
-			if (!command.text.trim()) {
+			if (!command.text.trim() && !command.withoutNotes) {
 				return reject(
 					'DIAGNOSIS_REQUIRED',
 					'El diagnóstico no puede estar vacío.',
@@ -411,6 +426,38 @@ export async function applyAndinaPay(
 					],
 				},
 				`check:${command.checkId}:${check?.passed ? 'pass' : 'fail'}`,
+			)
+		}
+
+		case 'start_service': {
+			if (state.serviceStatus === 'running')
+				return applied(state, 'service:already-running')
+			return applied(
+				{
+					...state,
+					serviceStatus: 'running',
+					serviceKey: state.writerKey,
+				},
+				'service:started',
+				`service-key:${state.writerKey}`,
+			)
+		}
+
+		case 'stop_service': {
+			if (state.serviceStatus === 'stopped')
+				return applied(state, 'service:already-stopped')
+			return applied({ ...state, serviceStatus: 'stopped' }, 'service:stopped')
+		}
+
+		case 'restart_service': {
+			return applied(
+				{
+					...state,
+					serviceStatus: 'running',
+					serviceKey: state.writerKey,
+				},
+				'service:restarted',
+				`service-key:${state.writerKey}`,
 			)
 		}
 

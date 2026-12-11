@@ -1,4 +1,5 @@
 .mailbox {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	height: 100%;
@@ -31,7 +32,7 @@
 
 .layout {
 	display: grid;
-	grid-template-columns: minmax(240px, 36%) minmax(0, 1fr);
+	grid-template-columns: minmax(260px, 38%) minmax(0, 1fr);
 	flex: 1;
 	min-height: 0;
 	border-top: 1px solid #3b3c40;
@@ -56,13 +57,14 @@
 }
 
 .row {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
+	display: grid;
+	grid-template-columns: 34px minmax(0, 1fr);
+	align-items: start;
+	gap: 12px;
 	width: 100%;
-	padding: 13px 16px;
+	padding: 12px 16px;
 	border: 0;
-	border-bottom: 1px solid #38393e;
+	border-bottom: 1px solid #313237;
 	background: transparent;
 	color: inherit;
 	font: inherit;
@@ -76,7 +78,11 @@
 
 .row[aria-current="true"] {
 	background: #35373d;
-	box-shadow: inset 3px 0 #9baec6;
+}
+
+.unread {
+	background: #26282d;
+	box-shadow: inset 3px 0 #4f8cff;
 }
 
 .row:focus-visible,
@@ -85,40 +91,84 @@
 	outline-offset: -3px;
 }
 
-.sender,
+.avatar {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	border-radius: 50%;
+	color: #ffffff;
+	font-size: 12px;
+	font-weight: 650;
+	letter-spacing: 0.02em;
+}
+
+.body {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+
+.topline {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
+.sender {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	color: #ececf0;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.row time {
+	flex-shrink: 0;
+	color: #9a9ba2;
+	font-size: 11px;
+}
+
 .subject {
 	display: flex;
 	align-items: center;
-	gap: 7px;
-	line-height: 1.4;
+	gap: 6px;
+	min-width: 0;
+	color: #dcdde2;
+}
+
+.subjectText {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.subject svg {
+	flex-shrink: 0;
+	color: #9a9ba2;
+}
+
+.preview {
+	overflow: hidden;
+	color: #9a9ba2;
+	font-size: 12px;
+	line-height: 1.45;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .unread .sender,
 .unread .subject {
-	font-weight: 650;
+	color: #ffffff;
+	font-weight: 700;
 }
 
-.dot {
-	flex-shrink: 0;
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
-	background: #b5c8e0;
-}
-
-.row time {
-	color: #b1b2b8;
-	font-size: 11px;
-}
-
-.preview {
-	display: -webkit-box;
-	overflow: hidden;
-	color: #b1b2b8;
-	font-size: 12px;
-	line-height: 1.5;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
+.unread .preview {
+	color: #b9bac1;
 }
 
 .message {
@@ -155,6 +205,29 @@
 	line-height: 1.75;
 	white-space: pre-line;
 	overflow-wrap: anywhere;
+}
+
+.sampleTableScroll {
+	max-width: 100%;
+	overflow-x: auto;
+}
+
+.sampleTable {
+	border-collapse: collapse;
+	text-align: left;
+	font-variant-numeric: tabular-nums;
+}
+
+.sampleTable caption {
+	margin-bottom: 6px;
+	text-align: left;
+}
+
+.sampleTable th,
+.sampleTable td {
+	padding: 8px 12px;
+	border-bottom: 1px solid #55575f;
+	white-space: nowrap;
 }
 
 .back {
@@ -199,6 +272,101 @@
 	background: #383a40;
 }
 
+/* ═══ Attachment preview ═══ */
+.attachmentPreview {
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 28px;
+}
+
+.attachmentBackdrop {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	padding: 0;
+	border: 0;
+	background: rgba(12, 13, 16, 0.72);
+	backdrop-filter: blur(2px);
+	-webkit-backdrop-filter: blur(2px);
+	cursor: default;
+}
+
+.attachmentCard {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	width: min(560px, 100%);
+	max-height: 100%;
+	overflow: hidden;
+	background: #2a2b30;
+	border: 1px solid #4a4c53;
+	border-radius: 8px;
+	box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+
+.attachmentHeader {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 12px 14px;
+	border-bottom: 1px solid #3f4047;
+	color: #ececf0;
+	font-weight: 600;
+}
+
+.attachmentHeader > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.attachmentClose {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	margin-left: auto;
+	border: 1px solid #4a4c53;
+	border-radius: 4px;
+	background: #34363c;
+	color: #e4e4e7;
+	cursor: pointer;
+}
+
+.attachmentClose:hover {
+	background: #3b3d43;
+	color: #ffffff;
+}
+
+.attachmentBody {
+	flex: 1;
+	min-height: 0;
+	margin: 0;
+	padding: 14px 16px;
+	overflow: auto;
+	background: #1c1d21;
+	color: #d7d8dd;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 12px;
+	line-height: 1.6;
+	tab-size: 2;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.attachmentClose:focus-visible {
+	outline: 2px solid #b5c8e0;
+	outline-offset: 2px;
+}
+
 .empty {
 	display: flex;
 	flex-direction: column;
@@ -227,4 +395,32 @@
 	.message {
 		padding: 18px;
 	}
+
+	.attachmentPreview {
+		padding: 14px;
+	}
+}
+
+.mailActions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin: 1rem 0;
+}
+
+.mailAction {
+	border: 1px solid rgba(120, 170, 255, 0.45);
+	background: rgba(30, 60, 110, 0.35);
+	color: #dce8ff;
+	border-radius: 0.45rem;
+	padding: 0.45rem 0.75rem;
+	font: inherit;
+	cursor: pointer;
+}
+
+.mailAction:hover,
+.mailAction:focus-visible {
+	background: rgba(70, 120, 200, 0.45);
+	outline: 2px solid rgba(140, 190, 255, 0.65);
+	outline-offset: 2px;
 }

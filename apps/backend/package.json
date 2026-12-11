@@ -23,6 +23,7 @@
 	},
 	"dependencies": {
 		"@cybersim/attempt-ledger": "workspace:*",
+		"@cybersim/exercises": "workspace:*",
 		"@cybersim/scenario-contract": "workspace:*",
 		"@prisma/adapter-pg": "^7.0.1",
 		"@prisma/client": "^7.0.1",

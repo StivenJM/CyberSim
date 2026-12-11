@@ -1,3 +1,4 @@
+import { type CaseEvidence, validateCaseEvidence } from './caseEvidence.js'
 import { computeScenarioContentHash } from './index.js'
 import {
 	AID_LEVELS,
@@ -26,6 +27,7 @@ export const ATTEMPT_STATUSES = [
 export const ATTEMPT_OPERATION_KINDS = [
 	'create',
 	'save-diagnosis',
+	'save-case-evidence',
 	'save-revision',
 	'run-test',
 	'reveal-aid',
@@ -93,6 +95,8 @@ export interface SealedDiagnosis {
 	readonly claim: string
 	readonly sealedAt: string
 	readonly sealedBeforeMenu: true
+	/** Explicitly submitted without attaching notes; the comment may be empty. */
+	readonly withoutNotes?: boolean
 }
 
 export interface AttemptRevision {
@@ -156,6 +160,7 @@ export interface AttemptRecord {
 	readonly createdAt: string
 	readonly operations: readonly AppliedOperation[]
 	readonly diagnosis?: SealedDiagnosis
+	readonly caseEvidence?: CaseEvidence
 	readonly revisions: readonly AttemptRevision[]
 	readonly tests: readonly AttemptTest[]
 	readonly aids: readonly AidSegment[]
@@ -210,6 +215,7 @@ const ATTEMPT_FIELDS = new Set([
 	'createdAt',
 	'operations',
 	'diagnosis',
+	'caseEvidence',
 	'revisions',
 	'tests',
 	'aids',
@@ -376,8 +382,17 @@ function validateDiagnosis(value: unknown, errors: string[]): void {
 	} else if (value.citedArtifactIds.some((id) => !isNonEmptyString(id))) {
 		errors.push('diagnosis.citedArtifactIds: entries must be non-empty strings')
 	}
-	if (!isNonEmptyString(value.claim)) {
+	if (
+		!isNonEmptyString(value.claim) &&
+		!(value.withoutNotes === true && value.claim === '')
+	) {
 		errors.push('diagnosis.claim: must be a non-empty string')
+	}
+	if (
+		value.withoutNotes !== undefined &&
+		typeof value.withoutNotes !== 'boolean'
+	) {
+		errors.push('diagnosis.withoutNotes: must be a boolean')
 	}
 	if (!isIsoDate(value.sealedAt)) {
 		errors.push('diagnosis.sealedAt: must be an ISO date')
@@ -670,6 +685,8 @@ export function validateAttemptRecord(value: unknown): AttemptValidationResult {
 	if (value.diagnosis !== undefined) {
 		validateDiagnosis(value.diagnosis, errors)
 	}
+	if (value.caseEvidence !== undefined)
+		errors.push(...validateCaseEvidence(value.caseEvidence))
 
 	validateDuplicateNumbers(value.revisions, 'revision', 'revisions', errors)
 	const revisionNumbers = new Set<number>()

@@ -18,6 +18,7 @@ interface VentanaOSProps {
 	initialMaximized?: boolean
 	zIndex?: number
 	hidden?: boolean
+	annotationTargetId?: string
 }
 
 type ResizeDir = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
@@ -37,6 +38,7 @@ export default function VentanaOS({
 	initialMaximized = false,
 	zIndex = 10,
 	hidden = false,
+	annotationTargetId,
 }: VentanaOSProps) {
 	const os = useOSTheme()
 	const [position, setPosition] = useState(initialPosition ?? { x: 80, y: 40 })
@@ -304,6 +306,7 @@ export default function VentanaOS({
 		<div
 			ref={ventanaRef}
 			className={`${styles.ventana} ${os === 'linux' ? styles.linux : ''} ${isMaximized ? styles.ventanaMaximizada : ''} ${snapState ? styles.ventanaSnapped : ''} ${showSnappingTransition ? styles.ventanaSnapping : ''}`}
+			data-annotation-window={annotationTargetId}
 			style={
 				isMaximized
 					? { zIndex, display: hidden ? 'none' : undefined }

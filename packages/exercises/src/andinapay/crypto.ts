@@ -1,6 +1,11 @@
 import { concatBytes, hexToBytes, utf8 } from '../core.js'
 import type { CipherEnvelope } from './fixtures.js'
 
+type EncryptedValue = Pick<
+	CipherEnvelope,
+	'ivHex' | 'tagHex' | 'ciphertextHex' | 'aadUtf8'
+>
+
 export type EnvelopeDecision =
 	| { readonly ok: true; readonly plaintext: string }
 	| {
@@ -18,7 +23,7 @@ const HEX_EVEN = /^(?:[0-9a-f]{2})+$/
  * Structural validation only. A malformed envelope is a typed result that
  * leaves the model untouched; it never yields partial plaintext.
  */
-export function isValidEnvelope(envelope: CipherEnvelope): boolean {
+export function isValidEnvelope(envelope: EncryptedValue): boolean {
 	return (
 		HEX_24.test(envelope.ivHex) &&
 		HEX_32.test(envelope.tagHex) &&
@@ -33,7 +38,7 @@ export function isValidEnvelope(envelope: CipherEnvelope): boolean {
  * implementation must prove rather than assume.
  */
 export async function decryptEnvelope(
-	envelope: CipherEnvelope,
+	envelope: EncryptedValue,
 	keyHex: string,
 ): Promise<EnvelopeDecision> {
 	if (!HEX_64.test(keyHex) || !isValidEnvelope(envelope)) {

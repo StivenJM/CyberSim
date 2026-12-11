@@ -1,3 +1,10 @@
+import {
+	ANDINAPAY_CARD_EXPORT_NAME,
+	ANDINAPAY_CARD_EXPORT_PATH,
+	ANDINAPAY_REPORTED_CARD_ROWS,
+	type AndinaPayReportedCardRow,
+} from '@cybersim/exercises'
+
 export interface AndinaPayMail {
 	readonly id: string
 	readonly sender: string
@@ -6,11 +13,17 @@ export interface AndinaPayMail {
 	readonly date: string
 	readonly preview: string
 	readonly paragraphs: readonly string[]
+	readonly reportedCardRows?: readonly AndinaPayReportedCardRow[]
 	readonly unread?: boolean
 	readonly attachments?: readonly { name: string; reference: string }[]
 }
 
 export const ANDINAPAY_INCIDENT_MAIL_ID = 'support-1042'
+const ANDINAPAY_SUPPORT_SENDER = 'Soporte de AndinaPay'
+const ANDINAPAY_INCIDENT_MAIL_SUBJECT =
+	'Aviso de seguridad para revisar · #1042'
+
+export const ANDINAPAY_INCIDENT_NOTICE = `Recibiste un correo de ${ANDINAPAY_SUPPORT_SENDER}. En el PC Analista, abre Correo y busca «${ANDINAPAY_INCIDENT_MAIL_SUBJECT}».`
 
 // Fixed narrative clock: Monday 26 October 2026, America/Guayaquil.
 // Background mail adds workplace context, never evidence requirements or scores.
@@ -31,25 +44,25 @@ export const ANDINAPAY_MAIL: readonly AndinaPayMail[] = [
 	},
 	{
 		id: ANDINAPAY_INCIDENT_MAIL_ID,
-		sender: 'Valeria · Soporte a comercios',
+		sender: ANDINAPAY_SUPPORT_SENDER,
 		address: 'soporte@andinapay.example',
-		subject: 'RV: Mensaje recibido en soporte · #1042',
+		subject: ANDINAPAY_INCIDENT_MAIL_SUBJECT,
 		date: '2026-10-26T08:36:00-05:00',
 		preview:
-			'Nos llegó un mensaje con una muestra de datos. Gerencia pidió que lo revises.',
+			'Te reenviamos un aviso con números de tarjeta y fechas de vencimiento. Gerencia te pide verificar su origen.',
 		unread: true,
 		paragraphs: [
-			'Hola. A las 08:30 llegó este mensaje al canal de soporte. No corresponde a un comercio que hayamos podido identificar. Gerencia pidió que te lo pasemos para revisar qué se puede comprobar.',
-			'Conservé el mensaje y el archivo recibido en el expediente de esta computadora. Por ahora no tenemos más información del remitente.',
-			'Valeria\nSoporte a comercios · AndinaPay',
-			'— Mensaje recibido · 26 de octubre, 08:30 —\nRemitente: no identificado\n\n«Hay una muestra de su base de datos circulando en un foro. Entre lo que se puede leer aparece: SYN-001 / tok_demo_A. Les dejo el archivo que encontré.»\n\nArchivo recibido: partial-v1.json',
+			'A las 08:30 recibimos un mensaje con números de tarjeta y fechas de vencimiento. No hemos identificado al remitente ni confirmado de dónde salieron los datos. Gerencia te pide revisar la muestra y determinar qué información pudo quedar expuesta.',
+			'Adjuntamos el mensaje original.',
+			ANDINAPAY_SUPPORT_SENDER,
+			'— Mensaje recibido · 26 de octubre, 08:30 —\nRemitente: no identificado\n\n«Encontré en un foro estas filas que parecen venir de su base de datos. También les adjunto el archivo que encontré.»',
 		],
+		reportedCardRows: ANDINAPAY_REPORTED_CARD_ROWS,
 		attachments: [
 			{
-				name: 'Mensaje conservado · notice.txt',
-				reference: 'incident/notice.txt',
+				name: ANDINAPAY_CARD_EXPORT_NAME,
+				reference: ANDINAPAY_CARD_EXPORT_PATH,
 			},
-			{ name: 'partial-v1.json', reference: 'data/partial-v1.json' },
 		],
 	},
 	{

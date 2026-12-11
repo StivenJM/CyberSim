@@ -107,7 +107,7 @@ const RESUMEN_POR_SLUG: Record<string, string> = {
 	'andinapay-clave-expuesta': 'Recupera la clave expuesta',
 	'bibliotecaviva-consultas-seguras': 'Blinda consultas del historial',
 	'talentoandino-cargas-seguras': 'Admisión segura de archivos',
-	'andeanlogix-funciones-criticas': 'Corrige permisos administrativos',
+	'andeanlogix-funciones-criticas': 'Cancelaciones sin explicación',
 	'nubeandina-sesiones-no-confiables': 'Restauración segura de sesiones',
 }
 
@@ -121,7 +121,7 @@ const TITULO_POR_SLUG: Record<string, string> = {
 	'andinapay-clave-expuesta': 'Claves',
 	'bibliotecaviva-consultas-seguras': 'Consultas',
 	'talentoandino-cargas-seguras': 'Archivos',
-	'andeanlogix-funciones-criticas': 'Permisos',
+	'andeanlogix-funciones-criticas': 'Autenticación',
 	'nubeandina-sesiones-no-confiables': 'Sesiones',
 }
 
@@ -280,12 +280,14 @@ export default function LevelSelectionMenuList() {
 				escenarioCompleto.contentHash,
 			)
 			setSelectedEscenario(escenarioCompleto)
-			// AndinaPay opens in Partida so the student reads the case before the
-			// office. Routing on entry also covers resumed attempts whose briefing
-			// was already acknowledged.
+			// The investigated cases that present their own Partida open there so the
+			// student reads the case before the office. Routing on entry also covers
+			// resumed attempts whose briefing was already acknowledged.
+			const caseId = escenarioCompleto.exercise?.caseId
 			navigate(
-				escenarioCompleto.exercise?.caseId === 'cwe-321-andinapay' ||
-					escenarioCompleto.exercise?.caseId === 'cwe-434-talentoandino'
+				caseId === 'cwe-321-andinapay' ||
+					caseId === 'cwe-434-talentoandino' ||
+					caseId === 'cwe-306-andeanlogix'
 					? '/fases-partida'
 					: '/',
 			)

@@ -2,10 +2,11 @@ export type CaseNotificationScope =
 	| 'andinapay'
 	| 'bibliotecaviva'
 	| 'talentoandino'
+	| 'andeanlogix'
 
 /**
- * Only the investigated cases with the shared notification contract are in
- * scope; every other exercise keeps its current behavior.
+ * Only the investigated cases that adopted the shared notification contract are
+ * in scope; every other exercise keeps its current behavior.
  */
 export function caseNotificationScope(
 	caseId: string | null | undefined,
@@ -13,5 +14,6 @@ export function caseNotificationScope(
 	if (caseId === 'cwe-321-andinapay') return 'andinapay'
 	if (caseId === 'cwe-89-bibliotecaviva') return 'bibliotecaviva'
 	if (caseId === 'cwe-434-talentoandino') return 'talentoandino'
+	if (caseId === 'cwe-306-andeanlogix') return 'andeanlogix'
 	return null
 }

@@ -44,7 +44,8 @@ const EventLogsPanel: React.FC = () => {
 	const isCasePanel =
 		caseId === 'cwe-321-andinapay' ||
 		caseId === 'cwe-89-bibliotecaviva' ||
-		caseId === 'cwe-434-talentoandino'
+		caseId === 'cwe-434-talentoandino' ||
+		caseId === 'cwe-306-andeanlogix'
 	const notificationSender =
 		caseId === 'cwe-434-talentoandino'
 			? 'Diego Salazar · Coordinación técnica'

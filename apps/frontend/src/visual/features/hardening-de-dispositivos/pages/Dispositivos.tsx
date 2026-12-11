@@ -17,6 +17,17 @@ import ShieldCheckIcon from '../../../common/icons/ShieldCheckIcon'
 import VPNAppIcon from '../../../common/icons/VPNAppIcon'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { toolRef } from '../../activity-registry/core/resources'
+import { AndeanLogixInspectorWindow } from '../../andeanlogix/components/AndeanLogixInspectorWindow'
+import { AndeanLogixMailWindow } from '../../andeanlogix/components/AndeanLogixMailWindow'
+import { AndeanLogixPortalWindow } from '../../andeanlogix/components/AndeanLogixPortalWindow'
+import { AndeanLogixVsCodeWindow } from '../../andeanlogix/components/AndeanLogixVsCodeWindow'
+import { AndeanLogixIcon } from '../../andeanlogix/components/icons/AndeanLogixIcon'
+import { InspectorIcon } from '../../andeanlogix/components/icons/InspectorIcon'
+import {
+	type AlPortalView,
+	consumeAlWindowRequest,
+	subscribeAlWindowRequests,
+} from '../../andeanlogix/windowRequests'
 import {
 	AndinaPayBancoWindow,
 	AndinaPayDespliegueWindow,
@@ -117,6 +128,10 @@ type VentanaId =
 	| 'talentoandinoCorreo'
 	| 'talentoandinoPortal'
 	| 'talentoandinoVsCode'
+	| 'andeanlogixCorreo'
+	| 'andeanlogixPortal'
+	| 'andeanlogixVsCode'
+	| 'andeanlogixInspector'
 
 interface VentanaConfig {
 	id: VentanaId
@@ -149,6 +164,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	const [snapPreviewZone, setSnapPreviewZone] = useState<SnapZone>(null)
 	const [bvPortalView, setBvPortalView] = useState<BvPortalView>('loans')
 	const [taPortalView, setTaPortalView] = useState<TaPortalView>('applications')
+	const [alPortalView, setAlPortalView] = useState<AlPortalView>('tracking')
 	const ultimoClick = useRef<{ id: VentanaId; time: number } | null>(null)
 	const registry = useOptionalActivityRegistry()
 	const activeToolRef = useRef<VentanaId | null>(null)
@@ -244,9 +260,13 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva'
 	const isTalentoAndinoCase =
 		escenario?.exercise?.caseId === 'cwe-434-talentoandino'
+	const isAndeanLogixCase =
+		escenario?.exercise?.caseId === 'cwe-306-andeanlogix'
 	const isAnalystDevice = dispositivoSeleccionado?.nombre === 'PC Analista'
 	const isLibraryPc = dispositivoSeleccionado?.nombre === 'PC de BibliotecaViva'
 	const isTalentoPc = dispositivoSeleccionado?.nombre === 'PC de TalentoAndino'
+	const isAndeanLogixPc =
+		dispositivoSeleccionado?.nombre === 'PC de AndeanLogix'
 
 	if (isAndinaPayCase && isAnalystDevice) {
 		ventanasConfig.push(
@@ -418,6 +438,51 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		)
 	}
 
+	if (isAndeanLogixCase && isAndeanLogixPc) {
+		ventanasConfig.push(
+			{
+				id: 'andeanlogixCorreo',
+				titulo: 'Correo · AndeanLogix',
+				icono: <Mail size={14} />,
+				contenido: <AndeanLogixMailWindow />,
+				posicionInicial: { x: 40, y: 25 },
+			},
+			{
+				id: 'andeanlogixPortal',
+				titulo: 'Portal AndeanLogix',
+				icono: <AndeanLogixIcon size={14} />,
+				contenido: (
+					<AndeanLogixPortalWindow
+						view={alPortalView}
+						onViewChange={setAlPortalView}
+					/>
+				),
+				posicionInicial: { x: 50, y: 30 },
+			},
+			{
+				id: 'andeanlogixVsCode',
+				titulo: 'Visual Studio Code',
+				icono: (
+					<img
+						src="/assets/pictures/vscode-icon.webp"
+						alt=""
+						width={14}
+						height={14}
+					/>
+				),
+				contenido: <AndeanLogixVsCodeWindow />,
+				posicionInicial: { x: 60, y: 40 },
+			},
+			{
+				id: 'andeanlogixInspector',
+				titulo: 'Inspector de peticiones',
+				icono: <InspectorIcon size={14} />,
+				contenido: <AndeanLogixInspectorWindow />,
+				posicionInicial: { x: 70, y: 50 },
+			},
+		)
+	}
+
 	const andinaBridge = isAndinaPayCase
 		? {
 				onObjective: (faseId: number, descripcion: string) =>
@@ -508,6 +573,19 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 			abrirVentanaRef.current(request.window)
 		}
 		const unsubscribe = subscribeTaWindowRequests(openPending)
+		openPending()
+		return unsubscribe
+	}, [])
+
+	useEffect(() => {
+		const openPending = () => {
+			const request = consumeAlWindowRequest()
+			if (!request) return
+			if (request.window === 'andeanlogixPortal' && request.view)
+				setAlPortalView(request.view)
+			abrirVentanaRef.current(request.window)
+		}
+		const unsubscribe = subscribeAlWindowRequests(openPending)
 		openPending()
 		return unsubscribe
 	}, [])
@@ -677,7 +755,9 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 							<div
 								className={`${styles.iconosEscritorio} ${osCategory === 'linux' ? styles.iconosEscritorioLinux : ''}`}
 							>
-								{!isBibliotecaVivaCase && !isTalentoAndinoCase ? (
+								{!isBibliotecaVivaCase &&
+								!isTalentoAndinoCase &&
+								!isAndeanLogixCase ? (
 									<>
 										<button
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'estePC' ? styles.iconoAppSeleccionado : ''}`}
@@ -981,6 +1061,67 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											</div>
 											<span className={styles.iconoAppNombre}>
 												Visual Studio Code
+											</span>
+										</button>
+									</>
+								) : null}
+								{isAndeanLogixCase && isAndeanLogixPc ? (
+									<>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'andeanlogixCorreo' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="andeanlogixCorreo"
+											onClick={(e) => handleClickIcono(e, 'andeanlogixCorreo')}
+										>
+											<div className={styles.iconoAppImagen}>
+												<Mail size={48} color="#c4d0df" />
+											</div>
+											<span className={styles.iconoAppNombre}>Correo</span>
+										</button>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'andeanlogixPortal' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="andeanlogixPortal"
+											onClick={(e) => handleClickIcono(e, 'andeanlogixPortal')}
+										>
+											<div className={styles.iconoAppImagen}>
+												<AndeanLogixIcon size={48} />
+											</div>
+											<span className={styles.iconoAppNombre}>
+												Portal AndeanLogix
+											</span>
+										</button>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'andeanlogixVsCode' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="andeanlogixVsCode"
+											onClick={(e) => handleClickIcono(e, 'andeanlogixVsCode')}
+										>
+											<div className={styles.iconoAppImagen}>
+												<img
+													src="/assets/pictures/vscode-icon.webp"
+													alt=""
+													width={48}
+													height={48}
+												/>
+											</div>
+											<span className={styles.iconoAppNombre}>
+												Visual Studio Code
+											</span>
+										</button>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'andeanlogixInspector' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="andeanlogixInspector"
+											onClick={(e) =>
+												handleClickIcono(e, 'andeanlogixInspector')
+											}
+										>
+											<div className={styles.iconoAppImagen}>
+												<InspectorIcon size={48} />
+											</div>
+											<span className={styles.iconoAppNombre}>
+												Inspector de peticiones
 											</span>
 										</button>
 									</>

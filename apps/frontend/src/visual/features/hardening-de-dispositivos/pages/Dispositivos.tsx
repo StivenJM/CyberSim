@@ -54,7 +54,6 @@ import { NubeAndinaVsCodeWindow } from '../../nubeandina/components/NubeAndinaVs
 import {
 	consumeNdWindowRequest,
 	type NdPortalView,
-	requestNdWindow,
 	subscribeNdWindowRequests,
 } from '../../nubeandina/windowRequests'
 import ModalVPNCliente from '../../simulacion-redes/components/ModalVPNCliente'
@@ -63,7 +62,6 @@ import { TalentoAndinoPortalWindow } from '../../talentoandino/components/Talent
 import { TalentoAndinoVsCodeWindow } from '../../talentoandino/components/TalentoAndinoVsCodeWindow'
 import {
 	consumeTaWindowRequest,
-	requestTaWindow,
 	subscribeTaWindowRequests,
 	type TaPortalView,
 } from '../../talentoandino/windowRequests'
@@ -404,25 +402,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				id: 'talentoandinoCorreo',
 				titulo: 'Correo',
 				icono: <Mail size={14} />,
-				contenido: (
-					<TalentoAndinoMailWindow
-						onOpenApp={(app) => {
-							if (app === 'portal') {
-								requestTaWindow({
-									window: 'talentoandinoPortal',
-									view: 'applications',
-								})
-							} else if (app === 'records') {
-								requestTaWindow({
-									window: 'talentoandinoPortal',
-									view: 'records',
-								})
-							} else {
-								requestTaWindow({ window: 'talentoandinoVsCode' })
-							}
-						}}
-					/>
-				),
+				contenido: <TalentoAndinoMailWindow />,
 				posicionInicial: { x: 40, y: 25 },
 			},
 			{
@@ -505,20 +485,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				id: 'nubeandinaCorreo',
 				titulo: 'Correo',
 				icono: <Mail size={14} />,
-				contenido: (
-					<NubeAndinaMailWindow
-						onOpenApp={(app) => {
-							if (app === 'project') {
-								requestNdWindow({ window: 'nubeandinaVsCode' })
-							} else {
-								requestNdWindow({
-									window: 'nubeandinaPortal',
-									view: app,
-								})
-							}
-						}}
-					/>
-				),
+				contenido: <NubeAndinaMailWindow />,
 				posicionInicial: { x: 40, y: 25 },
 			},
 			{

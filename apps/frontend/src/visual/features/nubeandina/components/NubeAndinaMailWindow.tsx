@@ -8,11 +8,7 @@ import {
 } from '../data/mailbox'
 import { useNubeAndinaCase } from '../hooks/useNubeAndinaCase'
 
-export function NubeAndinaMailWindow({
-	onOpenApp,
-}: {
-	readonly onOpenApp: (app: 'sessions' | 'samples' | 'project') => void
-}) {
+export function NubeAndinaMailWindow() {
 	const { state, store } = useNubeAndinaCase()
 	const { escenario } = useEscenario()
 	const readStorageKey = 'cybersim:nubeandina:mail-read'
@@ -37,24 +33,6 @@ export function NubeAndinaMailWindow({
 			previewLines={(reference) =>
 				reference === 'resumen-operaciones'
 					? ND_SUMMARY_ATTACHMENT.split('\n')
-					: []
-			}
-			actions={(mail) =>
-				mail.id === ND_INCIDENT_MAIL_ID
-					? [
-							{
-								label: 'Abrir NubeAndina',
-								onClick: () => onOpenApp('sessions'),
-							},
-							{
-								label: 'Ver muestras recibidas',
-								onClick: () => onOpenApp('samples'),
-							},
-							{
-								label: 'Abrir proyecto',
-								onClick: () => onOpenApp('project'),
-							},
-						]
 					: []
 			}
 		/>

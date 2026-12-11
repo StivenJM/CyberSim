@@ -8,11 +8,7 @@ import {
 } from '../data/mailbox'
 import { useTalentoAndinoCase } from '../hooks/useTalentoAndinoCase'
 
-export function TalentoAndinoMailWindow({
-	onOpenApp,
-}: {
-	readonly onOpenApp: (app: 'portal' | 'project' | 'records') => void
-}) {
+export function TalentoAndinoMailWindow() {
 	const { state, store } = useTalentoAndinoCase()
 	const { escenario } = useEscenario()
 	return (
@@ -34,24 +30,6 @@ export function TalentoAndinoMailWindow({
 				)
 			}
 			previewLines={taAttachmentLines}
-			actions={(mail) =>
-				mail.id === TA_INCIDENT_MAIL_ID
-					? [
-							{
-								label: 'Abrir Portal TalentoAndino',
-								onClick: () => onOpenApp('portal'),
-							},
-							{
-								label: 'Ver registros del portal',
-								onClick: () => onOpenApp('records'),
-							},
-							{
-								label: 'Abrir Visual Studio Code',
-								onClick: () => onOpenApp('project'),
-							},
-						]
-					: []
-			}
 		/>
 	)
 }

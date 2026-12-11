@@ -151,7 +151,9 @@ function DeviceNode({ data }: NodeProps<DeviceFlowNode>) {
 					</div>
 				)}
 			</div>
-			<div className={styles.deviceLabel}>{data.label}</div>
+			<div className={styles.deviceLabel} title={data.label}>
+				{data.label}
+			</div>
 		</div>
 	)
 }

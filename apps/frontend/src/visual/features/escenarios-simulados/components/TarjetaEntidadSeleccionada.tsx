@@ -24,7 +24,7 @@ export default function TarjetaEntidadSeleccionada({
 
 	const isTaServer =
 		escenario?.exercise?.caseId === 'cwe-434-talentoandino' &&
-		dispositivoSeleccionado?.nombre === 'Servidor de TalentoAndino'
+		dispositivoSeleccionado?.nombre === 'Servidor Talento'
 
 	if (!visible || !dispositivoSeleccionado) return null
 

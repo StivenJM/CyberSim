@@ -276,7 +276,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 1,
 					TipoDispositivo.SERVER,
-					'Servidor de TalentoAndino',
+					'Servidor Talento',
 					'Servicio de documentos del portal',
 					{ x: -2.5, y: 0, z: 0, rotacionY: 180 },
 					[redDeCaso],
@@ -291,7 +291,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 2,
 					TipoDispositivo.SERVER,
-					'Servidor de datos de TalentoAndino',
+					'Datos Talento',
 					'Base de datos de postulaciones',
 					{ x: 2.5, y: 0, z: 0, rotacionY: 0 },
 					[redDeCaso],
@@ -306,7 +306,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 3,
 					TipoDispositivo.SERVER,
-					'Servidor de respaldo de TalentoAndino',
+					'Respaldo Talento',
 					'Respaldo y recuperación de archivos',
 					{ x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
 					[redDeCaso],
@@ -321,7 +321,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 4,
 					TipoDispositivo.SWITCH,
-					'Switch de TalentoAndino',
+					'Switch Talento',
 					'Conmutación de la red local',
 					{ x: 3, y: 0, z: 0, rotacionY: 0 },
 					[redDeCaso],
@@ -336,7 +336,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 5,
 					TipoDispositivo.ROUTER,
-					'Router de TalentoAndino',
+					'Router Talento',
 					'Routing, firewall e Internet',
 					{ x: 3, y: 0, z: 2.5, rotacionY: 0 },
 					[redDeCaso, 'Internet'],
@@ -352,7 +352,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 6,
 					TipoDispositivo.WORKSTATION,
-					'PC de soporte de TalentoAndino',
+					'Soporte Talento',
 					'Correo y herramientas internas',
 					{ x: 0, y: 0, z: 2.5, rotacionY: 180 },
 					[redDeCaso],
@@ -385,7 +385,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 1,
 					TipoDispositivo.SERVER,
-					'Servidor AndeanLogix',
+					'Servidor Andean',
 					'Seguimiento público y panel administrativo',
 					{ x: -2.5, y: 0, z: 0, rotacionY: 180 },
 					[redDeCaso],
@@ -400,7 +400,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 2,
 					TipoDispositivo.SERVER,
-					'Servidor de datos de AndeanLogix',
+					'Datos Andean',
 					'Base de datos de operaciones',
 					{ x: 2.5, y: 0, z: 0, rotacionY: 0 },
 					[redDeCaso],
@@ -415,7 +415,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 3,
 					TipoDispositivo.SERVER,
-					'Servidor de identidad de AndeanLogix',
+					'Identidad Andean',
 					'Autenticación y sesiones administrativas',
 					{ x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
 					[redDeCaso],
@@ -430,7 +430,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 4,
 					TipoDispositivo.SWITCH,
-					'Switch de AndeanLogix',
+					'Switch Andean',
 					'Conmutación de la red local',
 					{ x: 3, y: 0, z: 0, rotacionY: 0 },
 					[redDeCaso],
@@ -445,7 +445,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 5,
 					TipoDispositivo.ROUTER,
-					'Router de AndeanLogix',
+					'Router Andean',
 					'Routing, firewall e Internet',
 					{ x: 3, y: 0, z: 2.5, rotacionY: 0 },
 					[redDeCaso, 'Internet'],
@@ -461,7 +461,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 6,
 					TipoDispositivo.WORKSTATION,
-					'PC de soporte de AndeanLogix',
+					'Soporte Andean',
 					'Correo y herramientas internas',
 					{ x: 0, y: 0, z: 2.5, rotacionY: 180 },
 					[redDeCaso],
@@ -494,7 +494,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 1,
 					TipoDispositivo.SERVER,
-					'Servidor de NubeAndina',
+					'Servidor Nube',
 					'Servicio de sesiones de trabajo',
 					{ x: -2.5, y: 0, z: 0, rotacionY: 180 },
 					[redDeCaso],
@@ -509,7 +509,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 2,
 					TipoDispositivo.SERVER,
-					'Servidor de sesiones de NubeAndina',
+					'Sesiones Nube',
 					'Almacén de sesiones de trabajo',
 					{ x: 2.5, y: 0, z: 0, rotacionY: 0 },
 					[redDeCaso],
@@ -524,7 +524,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 3,
 					TipoDispositivo.SERVER,
-					'Servidor de eventos de NubeAndina',
+					'Eventos Nube',
 					'Registro y agenda de eventos',
 					{ x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
 					[redDeCaso],
@@ -539,7 +539,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 4,
 					TipoDispositivo.SWITCH,
-					'Switch de NubeAndina',
+					'Switch Nube',
 					'Conmutación de la red local',
 					{ x: 3, y: 0, z: 0, rotacionY: 0 },
 					[redDeCaso],
@@ -554,7 +554,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 5,
 					TipoDispositivo.ROUTER,
-					'Router de NubeAndina',
+					'Router Nube',
 					'Routing, firewall e Internet',
 					{ x: 3, y: 0, z: 2.5, rotacionY: 0 },
 					[redDeCaso, 'Internet'],
@@ -570,7 +570,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				dispositivoDeCaso(
 					seed.id * 100 + 6,
 					TipoDispositivo.WORKSTATION,
-					'PC de soporte de NubeAndina',
+					'Soporte Nube',
 					'Correo y herramientas internas',
 					{ x: 0, y: 0, z: 2.5, rotacionY: 180 },
 					[redDeCaso],

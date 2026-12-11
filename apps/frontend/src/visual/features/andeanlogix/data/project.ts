@@ -393,7 +393,7 @@ export const AL_NETWORK_TOPOLOGY = {
 	nodes: [
 		{ id: 'public', label: 'Red pública' },
 		{ id: 'ops', label: 'Red de Operaciones' },
-		{ id: 'service', label: 'Servidor AndeanLogix' },
+		{ id: 'service', label: 'Servidor Andean' },
 	],
 	links: [
 		{

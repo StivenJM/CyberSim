@@ -44,13 +44,13 @@ La oficina representa una estación de análisis dentro de una red de empresa:
 
 - `PC de TalentoAndino` (workstation), con Correo, Portal TalentoAndino y Visual
   Studio Code. No expone las aplicaciones genéricas de otros escenarios.
-- `Servidor de TalentoAndino` (server). Al seleccionarlo muestra que recibe y
+- `Servidor Talento` (server). Al seleccionarlo muestra que recibe y
   entrega documentos, y que su configuración y registros se consultan desde las
   dos aplicaciones del PC. No abre una consola adicional.
-- `Servidor de datos de TalentoAndino`, `Servidor de respaldo de TalentoAndino`,
-  `Switch de TalentoAndino` y `Router de TalentoAndino` completan la red local.
+- `Datos Talento`, `Respaldo Talento`,
+  `Switch Talento` y `Router Talento` completan la red local.
   El router también pertenece a Internet.
-- `PC de soporte de TalentoAndino` es una estación adicional de la oficina.
+- `Soporte Talento` es una estación adicional de la oficina.
 
 Todos los dispositivos pertenecen a la red local derivada del ECS y se muestran
 tanto en la oficina 3D como en la vista Redes. La vista Redes conserva su

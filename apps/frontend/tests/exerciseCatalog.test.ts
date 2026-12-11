@@ -111,16 +111,16 @@ describe('investigated exercise catalog', () => {
 		)
 		expect(devices?.map((device) => device.nombre)).toEqual([
 			'PC de TalentoAndino',
-			'Servidor de TalentoAndino',
-			'Servidor de datos de TalentoAndino',
-			'Servidor de respaldo de TalentoAndino',
-			'Switch de TalentoAndino',
-			'Router de TalentoAndino',
-			'PC de soporte de TalentoAndino',
+			'Servidor Talento',
+			'Datos Talento',
+			'Respaldo Talento',
+			'Switch Talento',
+			'Router Talento',
+			'Soporte Talento',
 		])
 		expect(devices?.every((device) => device.decorativo !== true)).toBe(true)
 		expect(
-			devices?.find((device) => device.nombre === 'Router de TalentoAndino')
+			devices?.find((device) => device.nombre === 'Router Talento')
 				?.conectadoAInternet,
 		).toBe(true)
 	})
@@ -137,18 +137,18 @@ describe('investigated exercise catalog', () => {
 		)
 		expect(andeanDevices?.map((device) => device.nombre)).toEqual([
 			'PC de AndeanLogix',
-			'Servidor AndeanLogix',
-			'Servidor de datos de AndeanLogix',
-			'Servidor de identidad de AndeanLogix',
-			'Switch de AndeanLogix',
-			'Router de AndeanLogix',
-			'PC de soporte de AndeanLogix',
+			'Servidor Andean',
+			'Datos Andean',
+			'Identidad Andean',
+			'Switch Andean',
+			'Router Andean',
+			'Soporte Andean',
 		])
 		expect(andeanDevices?.every((device) => device.decorativo !== true)).toBe(
 			true,
 		)
 		expect(
-			andeanDevices?.find((device) => device.nombre === 'Router de AndeanLogix')
+			andeanDevices?.find((device) => device.nombre === 'Router Andean')
 				?.conectadoAInternet,
 		).toBe(true)
 
@@ -163,18 +163,18 @@ describe('investigated exercise catalog', () => {
 		)
 		expect(nubeDevices?.map((device) => device.nombre)).toEqual([
 			'PC de NubeAndina',
-			'Servidor de NubeAndina',
-			'Servidor de sesiones de NubeAndina',
-			'Servidor de eventos de NubeAndina',
-			'Switch de NubeAndina',
-			'Router de NubeAndina',
-			'PC de soporte de NubeAndina',
+			'Servidor Nube',
+			'Sesiones Nube',
+			'Eventos Nube',
+			'Switch Nube',
+			'Router Nube',
+			'Soporte Nube',
 		])
 		expect(nubeDevices?.every((device) => device.decorativo !== true)).toBe(
 			true,
 		)
 		expect(
-			nubeDevices?.find((device) => device.nombre === 'Router de NubeAndina')
+			nubeDevices?.find((device) => device.nombre === 'Router Nube')
 				?.conectadoAInternet,
 		).toBe(true)
 	})

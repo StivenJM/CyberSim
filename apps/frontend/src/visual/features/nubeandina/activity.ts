@@ -160,6 +160,6 @@ export function ndServerRef(scenario: Escenario): ActivityResourceRef {
 		scenario,
 		resourceId: `${PREFIX}:server:service`,
 		resourceKind: 'device',
-		label: 'Servidor de NubeAndina',
+		label: 'Servidor Nube',
 	})
 }

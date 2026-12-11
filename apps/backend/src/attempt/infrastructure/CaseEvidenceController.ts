@@ -7,6 +7,9 @@ import {
 	BV_SIMPLIFIED_VERIFIER,
 	prepareAndinaPaySnapshot,
 	prepareBibliotecaVivaSnapshot,
+	prepareTalentoAndinoSnapshot,
+	type TaExecution,
+	type TalentoAndinoCaseSnapshot,
 } from '@cybersim/exercises'
 import {
 	CASE_CHECKPOINTS,
@@ -32,13 +35,19 @@ interface CaseEvidenceHandler {
 		readonly storedAt: string
 		readonly legacyDiagnosis?: string
 	}) => Promise<{
-		readonly snapshot: AndinaPayCaseSnapshot | BibliotecaVivaCaseSnapshot
+		readonly snapshot:
+			| AndinaPayCaseSnapshot
+			| BibliotecaVivaCaseSnapshot
+			| TalentoAndinoCaseSnapshot
 		readonly report: Awaited<
 			ReturnType<typeof prepareAndinaPaySnapshot>
 		>['report']
 	}>
 	readonly studentTests: (
-		snapshot: AndinaPayCaseSnapshot | BibliotecaVivaCaseSnapshot,
+		snapshot:
+			| AndinaPayCaseSnapshot
+			| BibliotecaVivaCaseSnapshot
+			| TalentoAndinoCaseSnapshot,
 	) => readonly {
 		readonly testId: string
 		readonly source: 'student'
@@ -102,6 +111,47 @@ const CASES: Readonly<Record<string, CaseEvidenceHandler>> = {
 			})
 		},
 	},
+	'cwe-434-talentoandino': {
+		fixtures: 'talentoandino-fixtures-1',
+		verifier: 'talentoandino-verifier-2',
+		batteryId: 'talentoandino-server-bqc-1',
+		prepare: (input) =>
+			Promise.resolve(
+				prepareTalentoAndinoSnapshot({
+					...input,
+					previous: input.previous as TalentoAndinoCaseSnapshot | undefined,
+				}),
+			),
+		studentTests: (snapshot) => {
+			const value = snapshot as TalentoAndinoCaseSnapshot
+			const selected = value.work.delivery?.executions ?? []
+			return selected.map((execution) => ({
+				testId: execution.id,
+				source: 'student' as const,
+				outcome: taExpectationMet(execution)
+					? ('pass' as const)
+					: ('fail' as const),
+				fixtureId: `talentoandino-fixtures-1:${execution.fixtureId ?? execution.id}`,
+			}))
+		},
+	},
+}
+
+function taExpectationMet(execution: TaExecution): boolean {
+	const observed = execution.observed
+	if (observed.technicalError) return false
+	switch (execution.expected) {
+		case 'admit':
+			return observed.admitted === true && observed.rejected !== true
+		case 'reject':
+			return observed.rejected === true
+		case 'recover':
+			return Boolean(observed.body) && observed.denied !== true
+		case 'deny':
+			return observed.denied === true
+		default:
+			return true
+	}
 }
 
 export async function submitCaseEvidence(

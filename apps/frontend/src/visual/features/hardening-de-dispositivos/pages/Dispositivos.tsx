@@ -1,4 +1,4 @@
-import { Mail, Server } from 'lucide-react'
+import { Mail, Server, Upload } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { TipoDispositivo } from '../../../../shared/types/DeviceEnums'
 import type { Dispositivo } from '../../../../shared/types/EscenarioTypes'
@@ -37,6 +37,15 @@ import {
 } from '../../bibliotecaviva/windowRequests'
 import { useECSSceneContext } from '../../escenarios-simulados/context/ECSSceneContext'
 import ModalVPNCliente from '../../simulacion-redes/components/ModalVPNCliente'
+import { TalentoAndinoMailWindow } from '../../talentoandino/components/TalentoAndinoMailWindow'
+import { TalentoAndinoPortalWindow } from '../../talentoandino/components/TalentoAndinoPortalWindow'
+import { TalentoAndinoVsCodeWindow } from '../../talentoandino/components/TalentoAndinoVsCodeWindow'
+import {
+	consumeTaWindowRequest,
+	requestTaWindow,
+	subscribeTaWindowRequests,
+	type TaPortalView,
+} from '../../talentoandino/windowRequests'
 import ModalApps from '../components/ModalApps'
 import ModalConsola from '../components/ModalConsola'
 import ModalEstePC from '../components/ModalEstePC'
@@ -105,6 +114,9 @@ type VentanaId =
 	| 'bibliotecavivaCorreo'
 	| 'bibliotecavivaPortal'
 	| 'bibliotecavivaVsCode'
+	| 'talentoandinoCorreo'
+	| 'talentoandinoPortal'
+	| 'talentoandinoVsCode'
 
 interface VentanaConfig {
 	id: VentanaId
@@ -136,6 +148,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	const [ordenZ, setOrdenZ] = useState<VentanaId[]>([])
 	const [snapPreviewZone, setSnapPreviewZone] = useState<SnapZone>(null)
 	const [bvPortalView, setBvPortalView] = useState<BvPortalView>('loans')
+	const [taPortalView, setTaPortalView] = useState<TaPortalView>('applications')
 	const ultimoClick = useRef<{ id: VentanaId; time: number } | null>(null)
 	const registry = useOptionalActivityRegistry()
 	const activeToolRef = useRef<VentanaId | null>(null)
@@ -229,8 +242,11 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	const isAndinaPayCase = escenario?.exercise?.caseId === 'cwe-321-andinapay'
 	const isBibliotecaVivaCase =
 		escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva'
+	const isTalentoAndinoCase =
+		escenario?.exercise?.caseId === 'cwe-434-talentoandino'
 	const isAnalystDevice = dispositivoSeleccionado?.nombre === 'PC Analista'
 	const isLibraryPc = dispositivoSeleccionado?.nombre === 'PC de BibliotecaViva'
+	const isTalentoPc = dispositivoSeleccionado?.nombre === 'PC de TalentoAndino'
 
 	if (isAndinaPayCase && isAnalystDevice) {
 		ventanasConfig.push(
@@ -346,6 +362,62 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		)
 	}
 
+	if (isTalentoAndinoCase && isTalentoPc) {
+		ventanasConfig.push(
+			{
+				id: 'talentoandinoCorreo',
+				titulo: 'Correo',
+				icono: <Mail size={14} />,
+				contenido: (
+					<TalentoAndinoMailWindow
+						onOpenApp={(app) => {
+							if (app === 'portal') {
+								requestTaWindow({
+									window: 'talentoandinoPortal',
+									view: 'applications',
+								})
+							} else if (app === 'records') {
+								requestTaWindow({
+									window: 'talentoandinoPortal',
+									view: 'records',
+								})
+							} else {
+								requestTaWindow({ window: 'talentoandinoVsCode' })
+							}
+						}}
+					/>
+				),
+				posicionInicial: { x: 40, y: 25 },
+			},
+			{
+				id: 'talentoandinoPortal',
+				titulo: 'Portal TalentoAndino',
+				icono: <Upload size={14} />,
+				contenido: (
+					<TalentoAndinoPortalWindow
+						view={taPortalView}
+						onViewChange={setTaPortalView}
+					/>
+				),
+				posicionInicial: { x: 50, y: 30 },
+			},
+			{
+				id: 'talentoandinoVsCode',
+				titulo: 'Visual Studio Code',
+				icono: (
+					<img
+						src="/assets/pictures/vscode-icon.webp"
+						alt=""
+						width={14}
+						height={14}
+					/>
+				),
+				contenido: <TalentoAndinoVsCodeWindow />,
+				posicionInicial: { x: 60, y: 40 },
+			},
+		)
+	}
+
 	const andinaBridge = isAndinaPayCase
 		? {
 				onObjective: (faseId: number, descripcion: string) =>
@@ -423,6 +495,19 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 			abrirVentanaRef.current(request.window)
 		}
 		const unsubscribe = subscribeBvWindowRequests(openPending)
+		openPending()
+		return unsubscribe
+	}, [])
+	useEffect(() => {
+		const openPending = () => {
+			const request = consumeTaWindowRequest()
+			if (!request) return
+			if (request.window === 'talentoandinoPortal') {
+				setTaPortalView(request.view ?? 'applications')
+			}
+			abrirVentanaRef.current(request.window)
+		}
+		const unsubscribe = subscribeTaWindowRequests(openPending)
 		openPending()
 		return unsubscribe
 	}, [])
@@ -592,7 +677,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 							<div
 								className={`${styles.iconosEscritorio} ${osCategory === 'linux' ? styles.iconosEscritorioLinux : ''}`}
 							>
-								{!isBibliotecaVivaCase ? (
+								{!isBibliotecaVivaCase && !isTalentoAndinoCase ? (
 									<>
 										<button
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'estePC' ? styles.iconoAppSeleccionado : ''}`}
@@ -832,6 +917,58 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											data-app-id="bibliotecavivaVsCode"
 											onClick={(e) =>
 												handleClickIcono(e, 'bibliotecavivaVsCode')
+											}
+										>
+											<div className={styles.iconoAppImagen}>
+												<img
+													src="/assets/pictures/vscode-icon.webp"
+													alt=""
+													width={48}
+													height={48}
+												/>
+											</div>
+											<span className={styles.iconoAppNombre}>
+												Visual Studio Code
+											</span>
+										</button>
+									</>
+								) : null}
+								{isTalentoAndinoCase && isTalentoPc ? (
+									<>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'talentoandinoCorreo' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="talentoandinoCorreo"
+											onClick={(e) =>
+												handleClickIcono(e, 'talentoandinoCorreo')
+											}
+										>
+											<div className={styles.iconoAppImagen}>
+												<Mail size={48} color="#c4d0df" />
+											</div>
+											<span className={styles.iconoAppNombre}>Correo</span>
+										</button>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'talentoandinoPortal' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="talentoandinoPortal"
+											onClick={(e) =>
+												handleClickIcono(e, 'talentoandinoPortal')
+											}
+										>
+											<div className={styles.iconoAppImagen}>
+												<Upload size={48} color="#7aa7ea" />
+											</div>
+											<span className={styles.iconoAppNombre}>
+												Portal TalentoAndino
+											</span>
+										</button>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'talentoandinoVsCode' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="talentoandinoVsCode"
+											onClick={(e) =>
+												handleClickIcono(e, 'talentoandinoVsCode')
 											}
 										>
 											<div className={styles.iconoAppImagen}>

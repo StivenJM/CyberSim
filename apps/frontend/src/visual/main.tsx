@@ -42,6 +42,7 @@ import VistaOficina from './features/escenarios-simulados/pages/VistaOficina.tsx
 import VistaSeleccionNiveles from './features/escenarios-simulados/pages/VistaSeleccionNiveles.tsx'
 import Dispositivos from './features/hardening-de-dispositivos/pages/Dispositivos.tsx'
 import Redes from './features/simulacion-redes/pages/Redes.tsx'
+import { TalentoAndinoPersistence } from './features/talentoandino/components/TalentoAndinoPersistence'
 
 const shouldRedirect = sessionStorage.getItem('redirect-on-reload')
 if (shouldRedirect === 'true') {
@@ -64,6 +65,7 @@ function GameProvidersLayout() {
 				<ActivityRegistryProvider>
 					<AndinaPayPersistence />
 					<BibliotecaVivaPersistence />
+					<TalentoAndinoPersistence />
 					<ModalProvider>
 						<ChatProvider>
 							<FasesProvider>

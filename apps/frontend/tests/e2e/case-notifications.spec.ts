@@ -262,7 +262,7 @@ test.describe('Mensajes naturales del caso', () => {
 			panel.getByText(
 				'Soporte nos reenvió un aviso sobre una posible exposición',
 			),
-		).toHaveCount(0)
+		).toBeVisible()
 
 		await page.evaluate(() => {
 			const key = 'cybersim:andinapay:1:case'

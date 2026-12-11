@@ -255,6 +255,7 @@ describe('AndinaPay natural messages', () => {
 
 		records = mergeAp(records, apSnapshot({ noticeRead: true }))
 		expect(visible(records)).toEqual([
+			'Aviso de Soporte',
 			'Aviso consultado',
 			'Materiales del caso',
 		])
@@ -299,6 +300,7 @@ describe('AndinaPay natural messages', () => {
 		)
 		expect(visible(records)).toEqual([
 			'Aviso consultado',
+			'Materiales del caso',
 			'Explicación registrada',
 			'Intervención',
 		])
@@ -317,7 +319,9 @@ describe('AndinaPay natural messages', () => {
 		)
 		expect(visible(records)).toEqual([
 			'Aviso consultado',
+			'Materiales del caso',
 			'Explicación registrada',
+			'Intervención',
 			'Intervención preparada',
 			'Comprobaciones',
 		])
@@ -345,8 +349,11 @@ describe('AndinaPay natural messages', () => {
 		)
 		expect(visible(records)).toEqual([
 			'Aviso consultado',
+			'Materiales del caso',
 			'Explicación registrada',
+			'Intervención',
 			'Intervención preparada',
+			'Comprobaciones',
 			'Versión técnica recibida',
 			'Informe final',
 		])
@@ -378,9 +385,14 @@ describe('AndinaPay natural messages', () => {
 		)
 		expect(visible(records)).toEqual([
 			'Aviso consultado',
+			'Materiales del caso',
 			'Explicación registrada',
+			'Intervención',
 			'Intervención preparada',
+			'Comprobaciones',
 			'Versión técnica recibida',
+			'Informe final',
+			'Cierre pendiente',
 			'Entrega completa',
 		])
 		expect(byTitle(records, 'Entrega completa')?.text).toBe(
@@ -627,6 +639,7 @@ describe('BibliotecaViva natural messages', () => {
 
 		records = mergeBv(records, bvSnapshot({ state: { noticeRead: true } }))
 		expect(visible(records)).toEqual([
+			'Reporte de la biblioteca',
 			'Reporte consultado',
 			'Materiales del caso',
 		])
@@ -669,6 +682,7 @@ describe('BibliotecaViva natural messages', () => {
 		)
 		expect(visible(records)).toEqual([
 			'Reporte consultado',
+			'Materiales del caso',
 			'Explicación registrada',
 			'Intervención',
 		])
@@ -693,7 +707,9 @@ describe('BibliotecaViva natural messages', () => {
 		)
 		expect(visible(records)).toEqual([
 			'Reporte consultado',
+			'Materiales del caso',
 			'Explicación registrada',
+			'Intervención',
 			'Intervención preparada',
 			'Comprobaciones',
 			'Búsqueda sin préstamos ajenos',

@@ -116,10 +116,11 @@ revisión que respalda una comprobación.
 
 La versión 2 del historial sustituyó la presentación administrativa anterior.
 Un historial de versión 1 se descarta al leerlo y se reconstruye desde la
-evidencia actual; no contiene evidencia del estudiante. Solo se muestran los
-mensajes de orientación que siguen vigentes y todos los hechos observados; un
-mensaje resuelto permanece en el historial pero no se presenta como la
-responsabilidad actual.
+evidencia actual; no contiene evidencia del estudiante. El panel muestra la
+conversación completa: la orientación vigente y el historial de mensajes ya
+atendidos, en orden, sin etiquetas ni contadores. Así se conserva, por ejemplo,
+el aviso inicial naranja junto a la confirmación verde y la siguiente
+orientación naranja.
 
 Los mensajes solo se derivan cuando el expediente del caso pertenece al intento
 de actividad activo (`persistence.activityAttemptId === attemptId`). Esto evita
@@ -143,6 +144,14 @@ disponible; si no lo está, se conserva la orientación heredada.
 
 El botón «Siguiente» no se usa para producir, consumir ni avanzar ninguno de
 estos mensajes.
+
+El frontend de desarrollo se sirve con Vite desde el contenedor. Una pestaña
+abierta o restaurada antes de reconstruir la imagen conserva el JavaScript
+anterior en memoria hasta que se recarga; el servidor no puede sustituir ese
+documento a distancia. Para ver una versión nueva hay que recargar esa pestaña
+o abrir el caso en una pestaña nueva. No es un problema del bundle servido: el
+módulo actual se puede comprobar en
+`/src/visual/features/case-notifications/useCaseNotifications.ts`.
 
 ## Limitaciones
 

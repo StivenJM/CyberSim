@@ -1,10 +1,13 @@
 import type { AttemptService, LedgerOutcome } from '@cybersim/attempt-ledger'
 import {
+	AL_CASE_VERSIONS,
+	type AlCaseSnapshot as AndeanLogixCaseSnapshot,
 	type AndinaPayCaseSnapshot,
 	type BibliotecaVivaCaseSnapshot,
 	BV_REPORT_TITLE,
 	BV_SIMPLIFIED_FIXTURES,
 	BV_SIMPLIFIED_VERIFIER,
+	prepareAndeanLogixSnapshot,
 	prepareAndinaPaySnapshot,
 	prepareBibliotecaVivaSnapshot,
 } from '@cybersim/exercises'
@@ -32,13 +35,19 @@ interface CaseEvidenceHandler {
 		readonly storedAt: string
 		readonly legacyDiagnosis?: string
 	}) => Promise<{
-		readonly snapshot: AndinaPayCaseSnapshot | BibliotecaVivaCaseSnapshot
+		readonly snapshot:
+			| AndinaPayCaseSnapshot
+			| BibliotecaVivaCaseSnapshot
+			| AndeanLogixCaseSnapshot
 		readonly report: Awaited<
 			ReturnType<typeof prepareAndinaPaySnapshot>
 		>['report']
 	}>
 	readonly studentTests: (
-		snapshot: AndinaPayCaseSnapshot | BibliotecaVivaCaseSnapshot,
+		snapshot:
+			| AndinaPayCaseSnapshot
+			| BibliotecaVivaCaseSnapshot
+			| AndeanLogixCaseSnapshot,
 	) => readonly {
 		readonly testId: string
 		readonly source: 'student'
@@ -98,6 +107,37 @@ const CASES: Readonly<Record<string, CaseEvidenceHandler>> = {
 					source: 'student' as const,
 					outcome: safeResult ? ('pass' as const) : ('fail' as const),
 					fixtureId: `${BV_SIMPLIFIED_FIXTURES}:${execution.revisionId}`,
+				}
+			})
+		},
+	},
+	'cwe-306-andeanlogix': {
+		fixtures: AL_CASE_VERSIONS.fixtures,
+		verifier: AL_CASE_VERSIONS.verifier,
+		batteryId: 'andeanlogix-server-bqc-1',
+		prepare: (input) =>
+			Promise.resolve(
+				prepareAndeanLogixSnapshot({
+					...input,
+					previous: input.previous as AndeanLogixCaseSnapshot | undefined,
+				}),
+			),
+		studentTests: (snapshot) => {
+			const value = snapshot as AndeanLogixCaseSnapshot
+			const selected = value.work.delivery?.executions ?? []
+			return selected.map((execution) => {
+				const outcome = execution.outcome
+				const disciplined =
+					outcome.status === 200
+						? execution.action === 'tracking'
+							? outcome.changedFields.length === 0
+							: outcome.changedFields.length > 0
+						: outcome.changedFields.length === 0
+				return {
+					testId: execution.id,
+					source: 'student' as const,
+					outcome: disciplined ? ('pass' as const) : ('fail' as const),
+					fixtureId: `${AL_CASE_VERSIONS.fixtures}:${execution.revisionId}`,
 				}
 			})
 		},

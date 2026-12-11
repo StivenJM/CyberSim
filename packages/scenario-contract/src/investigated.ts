@@ -368,20 +368,20 @@ const ANDEANLOGIX: InvestigatedCaseDefinition = {
 		{
 			id: 'peticiones',
 			label: 'Peticiones',
-			gate: 'after-diagnosis',
+			gate: 'always',
 			description:
-				'Constructor de peticiones con método, red, actor y payload.',
+				'Constructor de peticiones con método, red, actor y payload. Disponible antes del diagnóstico sobre la revisión inicial.',
 		},
 		{
 			id: 'sesiones',
 			label: 'Sesiones y roles',
-			gate: 'after-diagnosis',
+			gate: 'always',
 			description: 'Registro confiable, vigencia y encabezados de rol.',
 		},
 		{
 			id: 'rutas',
 			label: 'Rutas y red',
-			gate: 'after-diagnosis',
+			gate: 'always',
 			description: 'Ingreso público, Operaciones, puerto 9090 y mantenimiento.',
 		},
 		{

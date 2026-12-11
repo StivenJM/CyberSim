@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 
 import {
 	AL_CONFIG_INITIAL,
+	AL_OPERATION_PATH,
 	type AlConfig,
+	alBusinessEqual,
+	alChangedFields,
+	alEffectMatches,
 	applyAndeanLogix,
 	createAndeanLogixState,
 	dispatchAndeanLogix,
@@ -168,5 +172,194 @@ describe('andeanLogix exercise', () => {
 			adminService: true,
 			publicTracking: true,
 		})
+	})
+
+	it('keeps the authorized operator inside maintenance with the reference policy', () => {
+		const state = {
+			...createAndeanLogixState(REFERENCE),
+			maintenance: true,
+		}
+		const decision = dispatchAndeanLogix(state, {
+			action: 'cancel',
+			method: 'POST',
+			network: 'ops',
+			actor: 'dispatcher',
+			payload: { reason: 'Prueba autorizada' },
+		})
+		expect(decision.status).toBe(200)
+		expect(decision.identityChecked).toBe(true)
+		expect(alEffectMatches('cancel', decision)).toBe(true)
+	})
+
+	it('applies the declared matrix independently of the bypass', () => {
+		const state = createAndeanLogixState({
+			...REFERENCE,
+			maintenanceBypass: true,
+		})
+		const denied = dispatchAndeanLogix(
+			{ ...state, maintenance: true },
+			{
+				action: 'cancel',
+				method: 'POST',
+				network: 'ops',
+				actor: 'anonymous',
+				payload: { reason: 'Prueba autorizada' },
+			},
+		)
+		expect(denied.status).toBe(200)
+		expect(verifyAndeanLogix(state).Q).toBe(false)
+	})
+
+	it('rejects cross-role operations without mutating the business', () => {
+		const state = createAndeanLogixState(REFERENCE)
+		const before = createAndeanLogixState(REFERENCE)
+		for (const [actor, action] of [
+			['dispatcher', 'reset'],
+			['support', 'cancel'],
+			['support', 'reassign'],
+			['customer', 'cancel'],
+			['customer', 'reassign'],
+			['customer', 'reset'],
+		] as const) {
+			const decision = dispatchAndeanLogix(state, {
+				action,
+				method: 'POST',
+				network: 'ops',
+				actor,
+				payload:
+					action === 'reassign'
+						? { route: 'R3' }
+						: { reason: 'Prueba autorizada' },
+			})
+			expect(decision.status).toBe(403)
+			expect(alBusinessEqual(before, decision.state)).toBe(true)
+		}
+	})
+
+	it('rejects every invalid session before the effect with 401', () => {
+		const state = createAndeanLogixState(REFERENCE)
+		const before = createAndeanLogixState(REFERENCE)
+		for (const actor of ['anonymous', 'expired', 'tampered'] as const) {
+			const decision = dispatchAndeanLogix(state, {
+				action: 'cancel',
+				method: 'POST',
+				network: 'ops',
+				actor,
+				payload: { reason: 'Prueba autorizada' },
+			})
+			expect(decision.status).toBe(401)
+			expect(decision.identityChecked).toBe(false)
+			expect(alBusinessEqual(before, decision.state)).toBe(true)
+		}
+	})
+
+	it('enforces the payload boundary at 120 and 121 code points', () => {
+		const accepted = dispatchAndeanLogix(createAndeanLogixState(REFERENCE), {
+			action: 'cancel',
+			method: 'POST',
+			network: 'ops',
+			actor: 'dispatcher',
+			payload: { reason: 'a'.repeat(120) },
+		})
+		expect(accepted.status).toBe(200)
+		const rejected = dispatchAndeanLogix(createAndeanLogixState(REFERENCE), {
+			action: 'cancel',
+			method: 'POST',
+			network: 'ops',
+			actor: 'dispatcher',
+			payload: { reason: 'a'.repeat(121) },
+		})
+		expect(rejected.status).toBe(422)
+	})
+
+	it('rejects a missing reason, extra keys and an unknown route', () => {
+		const state = createAndeanLogixState(REFERENCE)
+		for (const request of [
+			{
+				action: 'cancel' as const,
+				method: 'POST' as const,
+				network: 'ops' as const,
+				actor: 'dispatcher' as const,
+				payload: {},
+			},
+			{
+				action: 'reset' as const,
+				method: 'POST' as const,
+				network: 'ops' as const,
+				actor: 'support' as const,
+				payload: { reason: 'Prueba autorizada', extra: true },
+			},
+			{
+				action: 'reassign' as const,
+				method: 'POST' as const,
+				network: 'ops' as const,
+				actor: 'dispatcher' as const,
+				payload: { route: 'R9' },
+			},
+		]) {
+			const decision = dispatchAndeanLogix(state, request)
+			expect(decision.status).toBe(422)
+			expect(alBusinessEqual(state, decision.state)).toBe(true)
+		}
+	})
+
+	it('reports 404 for an unknown resource and 405 for administrative GET', () => {
+		const state = createAndeanLogixState(REFERENCE)
+		const missing = dispatchAndeanLogix(state, {
+			action: 'cancel',
+			method: 'POST',
+			network: 'ops',
+			actor: 'dispatcher',
+			target: 'SH-NOT-FOUND',
+			payload: { reason: 'Prueba autorizada' },
+		})
+		expect(missing.status).toBe(404)
+		const get = dispatchAndeanLogix(state, {
+			action: 'cancel',
+			method: 'GET',
+			network: 'ops',
+			actor: 'dispatcher',
+		})
+		expect(get.status).toBe(405)
+		expect(alBusinessEqual(state, get.state)).toBe(true)
+	})
+
+	it('rejects an unsupported operation without network or mutation', () => {
+		const state = createAndeanLogixState(REFERENCE)
+		const decision = dispatchAndeanLogix(state, {
+			action: 'delete' as never,
+			method: 'POST',
+			network: 'ops',
+			actor: 'dispatcher',
+		})
+		expect(decision.status).toBe(422)
+		expect(decision.reason).toBe('not_supported')
+		expect(decision.reachedHandler).toBe(false)
+		expect(alBusinessEqual(state, decision.state)).toBe(true)
+	})
+
+	it('declares the operation path for each action', () => {
+		expect(AL_OPERATION_PATH.cancel).toBe('/admin/shipments/SH-301/cancel')
+		expect(AL_OPERATION_PATH.reassign).toBe('/admin/shipments/SH-302/route')
+		expect(AL_OPERATION_PATH.reset).toBe(
+			'/admin/drivers/DR-7/credentials/reset',
+		)
+		expect(AL_OPERATION_PATH.tracking).toBe('/tracking/SH-301')
+	})
+
+	it('detects a faulty dispatcher that mutates before denying', () => {
+		const state = createAndeanLogixState(REFERENCE)
+		const faulty = {
+			...state,
+			shipments: state.shipments.map((entry) =>
+				entry.id === 'SH-301'
+					? { ...entry, status: 'cancelled' as const }
+					: entry,
+			),
+		}
+		expect(alBusinessEqual(state, faulty)).toBe(false)
+		expect(alChangedFields(state, faulty)).toEqual([
+			'SH-301.status: in_transit → cancelled',
+		])
 	})
 })

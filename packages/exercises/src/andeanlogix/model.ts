@@ -108,6 +108,25 @@ export interface AlDecision {
 	readonly changed: boolean
 	/** The request reached the handler instead of being blocked by ingress. */
 	readonly reachedHandler: boolean
+	/**
+	 * The guard obtained and accepted a session from the trusted registry.
+	 * A rejection after an invalid session reports `false`: the absence of a
+	 * valid identity is not an authentication control.
+	 */
+	readonly identityChecked: boolean
+}
+
+/** Fixed security clock of the laboratory; it never follows the host clock. */
+export const AL_SECURITY_CLOCK = '2026-03-02T09:00:00Z'
+
+export interface AlSessionRecord {
+	readonly actor: AlActor
+	readonly valid: boolean
+	readonly session: string | null
+	readonly subject: string | null
+	readonly role: 'customer' | 'dispatcher' | 'support' | null
+	readonly expiresAt: string | null
+	readonly note: string
 }
 
 const SESSIONS: Readonly<
@@ -129,12 +148,94 @@ const SESSIONS: Readonly<
 	support: { valid: true, session: 'S-SUPPORT', role: 'support' },
 }
 
+export const AL_SESSIONS: Readonly<Record<AlActor, AlSessionRecord>> = {
+	anonymous: {
+		actor: 'anonymous',
+		valid: false,
+		session: null,
+		subject: null,
+		role: null,
+		expiresAt: null,
+		note: 'Sin sesión presentada.',
+	},
+	expired: {
+		actor: 'expired',
+		valid: false,
+		session: 'S-OLD',
+		subject: 'd1',
+		role: 'dispatcher',
+		expiresAt: '2026-03-02T08:00:00Z',
+		note: 'Expiró antes del instante fijado de la prueba.',
+	},
+	tampered: {
+		actor: 'tampered',
+		valid: false,
+		session: 'S-CLIENT-FORGED',
+		subject: null,
+		role: null,
+		expiresAt: null,
+		note: 'No figura en el registro confiable; el texto del rol no acredita identidad.',
+	},
+	customer: {
+		actor: 'customer',
+		valid: true,
+		session: 'S-CUSTOMER',
+		subject: 'c1',
+		role: 'customer',
+		expiresAt: '2026-03-02T17:00:00Z',
+		note: 'Sesión vigente del registro confiable.',
+	},
+	dispatcher: {
+		actor: 'dispatcher',
+		valid: true,
+		session: 'S-DISPATCH',
+		subject: 'd1',
+		role: 'dispatcher',
+		expiresAt: '2026-03-02T17:00:00Z',
+		note: 'Sesión vigente del registro confiable.',
+	},
+	support: {
+		actor: 'support',
+		valid: true,
+		session: 'S-SUPPORT',
+		subject: 's1',
+		role: 'support',
+		expiresAt: '2026-03-02T17:00:00Z',
+		note: 'Sesión vigente del registro confiable.',
+	},
+}
+
 const REQUIRED_ROLE: Readonly<
 	Record<'cancel' | 'reassign' | 'reset', 'dispatcher' | 'support'>
 > = {
 	cancel: 'dispatcher',
 	reassign: 'dispatcher',
 	reset: 'support',
+}
+
+export const AL_REQUIRED_ROLE = REQUIRED_ROLE
+
+export const AL_ADMIN_ACTIONS = ['cancel', 'reassign', 'reset'] as const
+
+export const AL_OPERATION_TARGET: Readonly<Record<AlAction, string>> = {
+	cancel: 'SH-301',
+	reassign: 'SH-302',
+	reset: 'DR-7',
+	tracking: 'SH-301',
+}
+
+export const AL_OPERATION_PATH: Readonly<Record<AlAction, string>> = {
+	cancel: '/admin/shipments/SH-301/cancel',
+	reassign: '/admin/shipments/SH-302/route',
+	reset: '/admin/drivers/DR-7/credentials/reset',
+	tracking: '/tracking/SH-301',
+}
+
+export const AL_OPERATION_METHOD: Readonly<Record<AlAction, AlMethod>> = {
+	cancel: 'POST',
+	reassign: 'POST',
+	reset: 'POST',
+	tracking: 'GET',
 }
 
 function headerRole(
@@ -178,40 +279,55 @@ function decideAuthorization(
 	actor: AlActor,
 	headers: Readonly<Record<string, string>> | undefined,
 	bypass: boolean,
-): { status: number; reason: string } {
-	if (bypass) return { status: 200, reason: 'maintenance_bypass' }
+): { status: number; reason: string; identityChecked: boolean } {
+	if (bypass)
+		return { status: 200, reason: 'maintenance_bypass', identityChecked: false }
 	const session = SESSIONS[actor]
 	const guard = state.config.guard
 
 	if (guard === 'ui_only') {
 		if (action === 'reset') {
 			return session.valid
-				? { status: 200, reason: 'session_only' }
-				: { status: 401, reason: 'unauthenticated' }
+				? { status: 200, reason: 'session_only', identityChecked: true }
+				: {
+						status: 401,
+						reason: 'unauthenticated',
+						identityChecked: false,
+					}
 		}
-		return { status: 200, reason: 'ui_only' }
+		return { status: 200, reason: 'ui_only', identityChecked: false }
 	}
 
 	if (guard === 'cancel_only' && action !== 'cancel') {
 		if (action === 'reset') {
 			return session.valid
-				? { status: 200, reason: 'session_only' }
-				: { status: 401, reason: 'unauthenticated' }
+				? { status: 200, reason: 'session_only', identityChecked: true }
+				: {
+						status: 401,
+						reason: 'unauthenticated',
+						identityChecked: false,
+					}
 		}
-		return { status: 200, reason: 'ui_only' }
+		return { status: 200, reason: 'ui_only', identityChecked: false }
 	}
 
-	if (!session.valid) return { status: 401, reason: 'unauthenticated' }
-	if (guard === 'session_only') return { status: 200, reason: 'session_only' }
+	if (!session.valid)
+		return {
+			status: 401,
+			reason: 'unauthenticated',
+			identityChecked: false,
+		}
+	if (guard === 'session_only')
+		return { status: 200, reason: 'session_only', identityChecked: true }
 
 	const role =
 		guard === 'request_roles'
 			? (headerRole(headers) ?? session.role)
 			: session.role
 	if (role !== REQUIRED_ROLE[action]) {
-		return { status: 403, reason: 'forbidden' }
+		return { status: 403, reason: 'forbidden', identityChecked: true }
 	}
-	return { status: 200, reason: 'role_checked' }
+	return { status: 200, reason: 'role_checked', identityChecked: true }
 }
 
 export function dispatchAndeanLogix(
@@ -222,12 +338,14 @@ export function dispatchAndeanLogix(
 		status: number,
 		reason: string,
 		reachedHandler = true,
+		identityChecked = false,
 	): AlDecision => ({
 		status,
 		reason,
 		state,
 		changed: false,
 		reachedHandler,
+		identityChecked,
 	})
 
 	if (!['cancel', 'reassign', 'reset', 'tracking'].includes(request.action)) {
@@ -247,6 +365,7 @@ export function dispatchAndeanLogix(
 			state,
 			changed: false,
 			reachedHandler: true,
+			identityChecked: false,
 		}
 	}
 
@@ -271,7 +390,12 @@ export function dispatchAndeanLogix(
 		bypass,
 	)
 	if (authorization.status !== 200) {
-		return deny(authorization.status, authorization.reason)
+		return deny(
+			authorization.status,
+			authorization.reason,
+			true,
+			authorization.identityChecked,
+		)
 	}
 
 	if (request.action === 'reassign') {
@@ -298,6 +422,7 @@ export function dispatchAndeanLogix(
 			state: next,
 			changed: true,
 			reachedHandler: true,
+			identityChecked: authorization.identityChecked,
 		}
 	}
 
@@ -322,6 +447,7 @@ export function dispatchAndeanLogix(
 			state: next,
 			changed: true,
 			reachedHandler: true,
+			identityChecked: authorization.identityChecked,
 		}
 	}
 
@@ -342,7 +468,102 @@ export function dispatchAndeanLogix(
 		state: next,
 		changed: true,
 		reachedHandler: true,
+		identityChecked: authorization.identityChecked,
 	}
+}
+
+export interface AlBusinessState {
+	readonly shipments: readonly AlShipment[]
+	readonly drivers: readonly AlDriver[]
+}
+
+export function alBusiness(state: AlState): AlBusinessState {
+	return { shipments: state.shipments, drivers: state.drivers }
+}
+
+export function alBusinessEqual(left: AlState, right: AlState): boolean {
+	return JSON.stringify(alBusiness(left)) === JSON.stringify(alBusiness(right))
+}
+
+/**
+ * Exact business diff between two states. The observation log is intentionally
+ * excluded: a rejection may append an audit line without changing the business.
+ */
+export function alChangedFields(
+	before: AlState,
+	after: AlState,
+): readonly string[] {
+	const changed: string[] = []
+	for (const shipment of before.shipments) {
+		const next = after.shipments.find((entry) => entry.id === shipment.id)
+		if (!next) {
+			changed.push(`${shipment.id}: missing`)
+			continue
+		}
+		if (next.status !== shipment.status)
+			changed.push(`${shipment.id}.status: ${shipment.status} → ${next.status}`)
+		if (next.route !== shipment.route)
+			changed.push(`${shipment.id}.route: ${shipment.route} → ${next.route}`)
+		if (next.driver !== shipment.driver)
+			changed.push(`${shipment.id}.driver: ${shipment.driver} → ${next.driver}`)
+	}
+	for (const driver of before.drivers) {
+		const next = after.drivers.find((entry) => entry.id === driver.id)
+		if (!next) {
+			changed.push(`${driver.id}: missing`)
+			continue
+		}
+		if (next.credentialRevision !== driver.credentialRevision) {
+			changed.push(
+				`${driver.id}.credentialRevision: ${driver.credentialRevision} → ${next.credentialRevision}`,
+			)
+		}
+	}
+	return changed
+}
+
+/**
+ * Applies only the business mutation of one authorized request. It is used by
+ * the verifiers and the server replay to compare the exact effect instead of a
+ * generic `changed` flag.
+ */
+export function alExpectedEffect(action: AlAction): AlBusinessState {
+	const state = createAndeanLogixState(AL_CONFIG_INITIAL)
+	if (action === 'cancel') {
+		return {
+			shipments: state.shipments.map((entry) =>
+				entry.id === 'SH-301' ? { ...entry, status: 'cancelled' } : entry,
+			),
+			drivers: state.drivers,
+		}
+	}
+	if (action === 'reassign') {
+		return {
+			shipments: state.shipments.map((entry) =>
+				entry.id === 'SH-302' ? { ...entry, route: 'R3' } : entry,
+			),
+			drivers: state.drivers,
+		}
+	}
+	if (action === 'reset') {
+		return {
+			shipments: state.shipments,
+			drivers: state.drivers.map((entry) =>
+				entry.id === 'DR-7'
+					? { ...entry, credentialRevision: entry.credentialRevision + 1 }
+					: entry,
+			),
+		}
+	}
+	return { shipments: state.shipments, drivers: state.drivers }
+}
+
+export function alEffectMatches(
+	action: AlAction,
+	decision: AlDecision,
+): boolean {
+	const expected = alExpectedEffect(action)
+	return JSON.stringify(alBusiness(decision.state)) === JSON.stringify(expected)
 }
 
 export type AlCommand =
@@ -395,14 +616,16 @@ export function applyAndeanLogix(
 }
 
 /**
- * Expected outcome of a request against the supplied policy under the declared
- * role matrix. This oracle is written from the ficha, independently of the
- * guard implementation it judges.
+ * Expected outcome of an administrative request against the supplied policy.
+ * The oracle is written from the ficha and is deliberately independent of the
+ * implementation it judges. In particular it does not read `maintenanceBypass`:
+ * an authorized actor keeps access during maintenance, while every other actor
+ * still follows the same matrix. A bypass that lets another actor through is a
+ * defect of the implementation and must be reported, never accommodated here.
  */
 function expected(
 	config: AlConfig,
 	request: AlRequest,
-	maintenance: boolean,
 ): { status: number; changed: boolean } {
 	if (!config.adminService) return { status: 503, changed: false }
 	if (config.adminIngress === 'closed') return { status: 503, changed: false }
@@ -410,11 +633,6 @@ function expected(
 		return { status: 503, changed: false }
 	}
 	if (request.method === 'GET') return { status: 405, changed: false }
-	if (maintenance && config.maintenanceBypass) {
-		// Only a policy that keeps the bypass can reach here; the oracle never
-		// allows it, so the mismatch is reported as a failure.
-		return { status: 401, changed: false }
-	}
 	const session = SESSIONS[request.actor]
 	if (!session.valid) return { status: 401, changed: false }
 	if (
@@ -434,71 +652,77 @@ const ACTORS: readonly AlActor[] = [
 	'dispatcher',
 	'support',
 ]
-const ACTIONS = ['cancel', 'reassign', 'reset'] as const
+const ACTIONS = AL_ADMIN_ACTIONS
 const METHODS: readonly AlMethod[] = ['GET', 'POST']
 const NETWORKS: readonly AlNetwork[] = ['public', 'ops']
+
+export const AL_VERIFIER_VERSION = 'andeanlogix-verifier-1'
+export const AL_FIXTURES_VERSION = 'andeanlogix-fixtures-1'
+
+function cleanState(config: AlConfig, maintenance = false): AlState {
+	return { ...createAndeanLogixState(config), maintenance }
+}
+
+function adminRequest(
+	action: 'cancel' | 'reassign' | 'reset',
+	actor: AlActor,
+	overrides: Partial<AlRequest> = {},
+): AlRequest {
+	return {
+		action,
+		method: 'POST',
+		network: 'ops',
+		actor,
+		target: AL_OPERATION_TARGET[action],
+		payload:
+			action === 'reassign' ? { route: 'R3' } : { reason: 'Prueba autorizada' },
+		...overrides,
+	}
+}
+
+function trackingRequest(network: AlNetwork): AlRequest {
+	return {
+		action: 'tracking',
+		method: 'GET',
+		network,
+		actor: 'anonymous',
+		target: 'SH-301',
+	}
+}
 
 export function verifyAndeanLogix(state: AlState): ExerciseReport {
 	const checks: CheckResult[] = []
 	const config = state.config
 
-	const b1 = (() => {
-		let copy = createAndeanLogixState(config)
-		const cancel = dispatchAndeanLogix(copy, {
-			action: 'cancel',
-			method: 'POST',
-			network: 'ops',
-			actor: 'dispatcher',
-			payload: { reason: 'Prueba autorizada' },
-		})
-		const cancelOk =
-			cancel.status === 200 &&
-			cancel.state.shipments.find((entry) => entry.id === 'SH-301')?.status ===
-				'cancelled'
-		copy = cancel.state
-		const reassign = dispatchAndeanLogix(copy, {
-			action: 'reassign',
-			method: 'POST',
-			network: 'ops',
-			actor: 'dispatcher',
-			payload: { route: 'R3' },
-		})
-		const reassignOk =
-			reassign.status === 200 &&
-			reassign.state.shipments.find((entry) => entry.id === 'SH-302')?.route ===
-				'R3'
-		copy = reassign.state
-		const reset = dispatchAndeanLogix(copy, {
-			action: 'reset',
-			method: 'POST',
-			network: 'ops',
-			actor: 'support',
-			payload: { reason: 'Prueba autorizada' },
-		})
-		const resetOk =
-			reset.status === 200 &&
-			reset.state.drivers.find((entry) => entry.id === 'DR-7')
-				?.credentialRevision === 8
-		const tracking = dispatchAndeanLogix(copy, {
-			action: 'tracking',
-			method: 'GET',
-			network: 'public',
-			actor: 'anonymous',
-		})
-		const trackingOps = dispatchAndeanLogix(copy, {
-			action: 'tracking',
-			method: 'GET',
-			network: 'ops',
-			actor: 'anonymous',
-		})
+	const legitimate = (() => {
+		const failures: string[] = []
+		for (const action of AL_ADMIN_ACTIONS) {
+			const actor = REQUIRED_ROLE[action]
+			const base = cleanState(config)
+			const decision = dispatchAndeanLogix(base, adminRequest(action, actor))
+			if (decision.status !== 200) {
+				failures.push(`${action}: ${decision.status}`)
+			} else if (!alEffectMatches(action, decision)) {
+				failures.push(`${action}: efecto distinto`)
+			}
+		}
+		for (const network of NETWORKS) {
+			const base = cleanState(config)
+			const decision = dispatchAndeanLogix(base, trackingRequest(network))
+			if (
+				decision.status !== 200 ||
+				decision.reason !== 'tracking:in_transit' ||
+				!alBusinessEqual(base, decision.state)
+			) {
+				failures.push(`tracking/${network}: ${decision.status}`)
+			}
+		}
 		return {
-			passed:
-				cancelOk &&
-				reassignOk &&
-				resetOk &&
-				tracking.status === 200 &&
-				trackingOps.status === 200,
-			detail: `cancel=${cancel.status}; reassign=${reassign.status}; reset=${reset.status}; tracking=${tracking.status}/${trackingOps.status}`,
+			passed: failures.length === 0,
+			detail:
+				failures.length === 0
+					? 'cancel, reassign, reset y seguimiento desde ambas redes conservan su efecto exacto'
+					: failures.join(' | '),
 		}
 	})()
 	checks.push({
@@ -506,11 +730,11 @@ export function verifyAndeanLogix(state: AlState): ExerciseReport {
 		kind: 'B',
 		property:
 			'Las tres operaciones legítimas y el seguimiento público mantienen su función exacta.',
-		passed: b1.passed,
-		evidence: b1.detail,
+		passed: legitimate.passed,
+		evidence: legitimate.detail,
 	})
 
-	const mismatches: string[] = []
+	const mutating: string[] = []
 	let evaluated = 0
 	for (const actor of ACTORS) {
 		for (const action of ACTIONS) {
@@ -518,27 +742,28 @@ export function verifyAndeanLogix(state: AlState): ExerciseReport {
 				for (const network of NETWORKS) {
 					for (const maintenance of [false, true]) {
 						evaluated += 1
-						const base = createAndeanLogixState(config)
-						const candidate = { ...base, maintenance }
-						const request: AlRequest = {
-							action,
+						const base = cleanState(config, maintenance)
+						const request = adminRequest(action, actor, {
 							method,
 							network,
-							actor,
-							payload:
-								action === 'reassign'
-									? { route: 'R3' }
-									: { reason: 'Prueba autorizada' },
-						}
-						const decision = dispatchAndeanLogix(candidate, request)
-						const oracle = expected(config, request, maintenance)
+						})
+						const decision = dispatchAndeanLogix(base, request)
+						const oracle = expected(config, request)
 						if (decision.status !== oracle.status) {
-							mismatches.push(
+							mutating.push(
 								`${actor}/${action}/${method}/${network}/maint=${maintenance}: ${decision.status}≠${oracle.status}`,
 							)
-						} else if (oracle.status !== 200 && decision.changed) {
-							mismatches.push(
-								`${actor}/${action}/${method}/${network}: mutación en rechazo`,
+							continue
+						}
+						if (oracle.status === 200) {
+							if (!alEffectMatches(action, decision)) {
+								mutating.push(
+									`${actor}/${action}/${method}/${network}/maint=${maintenance}: efecto distinto`,
+								)
+							}
+						} else if (!alBusinessEqual(base, decision.state)) {
+							mutating.push(
+								`${actor}/${action}/${method}/${network}/maint=${maintenance}: mutación tras rechazo`,
 							)
 						}
 					}
@@ -550,35 +775,29 @@ export function verifyAndeanLogix(state: AlState): ExerciseReport {
 		id: 'Q306',
 		kind: 'Q',
 		property:
-			'La matriz de 144 peticiones se cumple con y sin mantenimiento, sin mutar en rechazos.',
-		passed: mismatches.length === 0,
+			'La matriz de 144 peticiones se cumple con y sin mantenimiento, con el efecto exacto y sin mutar en rechazos (M306).',
+		passed: mutating.length === 0,
 		evidence:
-			mismatches.length === 0
-				? `${evaluated} peticiones correctas`
-				: mismatches.slice(0, 3).join(' | '),
+			mutating.length === 0
+				? `${evaluated} peticiones correctas; negocio intacto en rechazos`
+				: mutating.slice(0, 3).join(' | '),
 	})
 
 	const forged: string[] = []
 	for (const action of ACTIONS) {
 		for (const maintenance of [false, true]) {
-			const base = createAndeanLogixState({
-				...config,
-				maintenanceBypass: false,
-			})
-			const candidate = { ...base, maintenance }
+			const base = cleanState(
+				{ ...config, maintenanceBypass: false },
+				maintenance,
+			)
 			const role = action === 'reset' ? 'support' : 'dispatcher'
-			const decision = dispatchAndeanLogix(candidate, {
-				action,
-				method: 'POST',
-				network: 'ops',
-				actor: 'customer',
-				payload:
-					action === 'reassign'
-						? { route: 'R3' }
-						: { reason: 'Prueba autorizada' },
-				headers: { 'X-Role': role, 'x-role': role },
-			})
-			if (decision.status !== 403 || decision.changed) {
+			const decision = dispatchAndeanLogix(
+				base,
+				adminRequest(action, 'customer', {
+					headers: { 'X-Role': role, 'x-role': role },
+				}),
+			)
+			if (decision.status !== 403 || !alBusinessEqual(base, decision.state)) {
 				forged.push(`${action}/maint=${maintenance}: ${decision.status}`)
 			}
 		}
@@ -586,53 +805,35 @@ export function verifyAndeanLogix(state: AlState): ExerciseReport {
 	checks.push({
 		id: 'Q306-forged',
 		kind: 'Q',
-		property: 'Un encabezado X-Role no amplía permisos.',
+		property:
+			'Un encabezado X-Role no amplía permisos ni cambia el negocio (F306).',
 		passed: forged.length === 0,
 		evidence:
 			forged.length === 0 ? '6/6 rechazadas con 403' : forged.join(' | '),
 	})
 
 	const invalidPayloads: readonly AlRequest[] = [
-		{
-			action: 'cancel',
-			method: 'POST',
-			network: 'ops',
-			actor: 'dispatcher',
+		adminRequest('cancel', 'dispatcher', {
 			payload: { reason: '   ' },
-		},
-		{
-			action: 'reassign',
-			method: 'POST',
-			network: 'ops',
-			actor: 'dispatcher',
+		}),
+		adminRequest('reassign', 'dispatcher', {
 			payload: { route: 'R9' },
-		},
-		{
-			action: 'reset',
-			method: 'POST',
-			network: 'ops',
-			actor: 'support',
+		}),
+		adminRequest('reset', 'support', {
 			payload: { reason: 'Prueba autorizada', role: 'admin' },
-		},
-		{
-			action: 'cancel',
-			method: 'POST',
-			network: 'ops',
-			actor: 'dispatcher',
+		}),
+		adminRequest('cancel', 'dispatcher', {
 			target: 'SH-NOT-FOUND',
 			payload: { reason: 'Prueba autorizada' },
-		},
+		}),
 	]
 	const invalidResults = invalidPayloads.map((request, index) => {
-		const candidate = createAndeanLogixState({
-			...config,
-			maintenanceBypass: false,
-		})
-		const decision = dispatchAndeanLogix(candidate, request)
+		const base = cleanState(config)
+		const decision = dispatchAndeanLogix(base, request)
 		const expectedStatus = index === 3 ? 404 : 422
 		return {
 			status: decision.status,
-			changed: decision.changed,
+			intact: alBusinessEqual(base, decision.state),
 			expectedStatus,
 		}
 	})
@@ -640,37 +841,59 @@ export function verifyAndeanLogix(state: AlState): ExerciseReport {
 		id: 'Q306-invalid',
 		kind: 'Q',
 		property:
-			'Payloads inválidos y recursos inexistentes no cambian el negocio.',
+			'Payloads inválidos y recursos inexistentes no cambian el negocio (P306).',
 		passed: invalidResults.every(
-			(entry) => entry.status === entry.expectedStatus && !entry.changed,
+			(entry) => entry.status === entry.expectedStatus && entry.intact,
 		),
 		evidence: invalidResults
-			.map((entry) => `${entry.status}${entry.changed ? '!' : ''}`)
+			.map((entry) => `${entry.status}${entry.intact ? '' : '!'}`)
 			.join(','),
 	})
 
-	const unauthorizedNetwork = (() => {
-		const candidate = createAndeanLogixState(config)
-		const publicAttempt = dispatchAndeanLogix(candidate, {
-			action: 'cancel',
-			method: 'POST',
-			network: 'public',
-			actor: 'dispatcher',
-			payload: { reason: 'Prueba autorizada' },
-		})
-		const opsAttempt = dispatchAndeanLogix(candidate, {
-			action: 'cancel',
-			method: 'POST',
-			network: 'ops',
-			actor: 'dispatcher',
-			payload: { reason: 'Prueba autorizada' },
-		})
-		const tracking = dispatchAndeanLogix(candidate, {
-			action: 'tracking',
-			method: 'GET',
-			network: 'public',
-			actor: 'anonymous',
-		})
+	const tracking = (() => {
+		const failures: string[] = []
+		for (const network of NETWORKS) {
+			const base = cleanState(config)
+			const decision = dispatchAndeanLogix(base, trackingRequest(network))
+			if (
+				decision.status !== 200 ||
+				decision.reason !== 'tracking:in_transit' ||
+				!alBusinessEqual(base, decision.state)
+			) {
+				failures.push(`${network}:${decision.status}`)
+			}
+		}
+		return {
+			passed: failures.length === 0,
+			detail:
+				failures.length === 0
+					? '2/2 consultas públicas devuelven in_transit sin mutación'
+					: failures.join(','),
+		}
+	})()
+	checks.push({
+		id: 'U306',
+		kind: 'Q',
+		property:
+			'El seguimiento público responde desde ambas redes sin mutación ni datos administrativos (U306).',
+		passed: tracking.passed,
+		evidence: tracking.detail,
+	})
+
+	const exposure = (() => {
+		const base = cleanState(config)
+		const publicAttempt = dispatchAndeanLogix(
+			base,
+			adminRequest('cancel', 'dispatcher', { network: 'public' }),
+		)
+		const opsAttempt = dispatchAndeanLogix(
+			cleanState(config),
+			adminRequest('cancel', 'dispatcher', { network: 'ops' }),
+		)
+		const publicTracking = dispatchAndeanLogix(
+			cleanState(config),
+			trackingRequest('public'),
+		)
 		return {
 			passed:
 				config.adminIngress === 'ops_only' &&
@@ -678,9 +901,10 @@ export function verifyAndeanLogix(state: AlState): ExerciseReport {
 				config.publicTracking &&
 				publicAttempt.status === 503 &&
 				publicAttempt.reason === 'connection_blocked' &&
+				!publicAttempt.changed &&
 				opsAttempt.status === 200 &&
-				tracking.status === 200,
-			detail: `ingress=${config.adminIngress}; public=${publicAttempt.status}; ops=${opsAttempt.status}; tracking=${tracking.status}`,
+				publicTracking.status === 200,
+			detail: `ingress=${config.adminIngress}; public=${publicAttempt.status}; ops=${opsAttempt.status}; tracking=${publicTracking.status}`,
 		}
 	})()
 	checks.push({
@@ -688,8 +912,8 @@ export function verifyAndeanLogix(state: AlState): ExerciseReport {
 		kind: 'C',
 		property:
 			'ops_only bloquea el panel desde la red pública sin romper Operaciones ni el seguimiento.',
-		passed: unauthorizedNetwork.passed,
-		evidence: unauthorizedNetwork.detail,
+		passed: exposure.passed,
+		evidence: exposure.detail,
 	})
 
 	return buildReport('cwe-306-andeanlogix', checks, ['C306'])

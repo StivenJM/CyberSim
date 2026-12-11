@@ -264,7 +264,10 @@ describe('AndinaPay natural messages', () => {
 			text: 'Veo que ya consultaste el aviso de Soporte. Tenemos un reporte que investigar, pero todavía necesitamos comprobar qué ocurrió.',
 		})
 		expect(byTitle(records, 'Materiales del caso')?.text).toContain(
-			'Visual Studio Code, el Repositorio y el Banco criptográfico',
+			'Variables de entorno de los servicios y en Despliegue acceso a los servicios en línea',
+		)
+		expect(byTitle(records, 'Materiales del caso')?.text).not.toContain(
+			'Banco criptográfico',
 		)
 
 		const beforeExploration = visibleNotificationRecords(records).map(

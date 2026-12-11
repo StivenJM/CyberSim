@@ -285,7 +285,7 @@ export function andinaPayNotificationFacts(
 		order: ORDER.resources,
 		tone: 'pending',
 		title: 'Materiales del caso',
-		text: 'En tu equipo tienes los archivos del caso en Visual Studio Code, el Repositorio y el Banco criptográfico. Revisa los materiales disponibles y utiliza esas herramientas para investigar el aviso; tú decides por dónde comenzar.',
+		text: 'En tu equipo tienes los archivos del caso en Visual Studio Code, el Repositorio, las Variables de entorno de los servicios y en Despliegue acceso a los servicios en línea. Revisa los materiales disponibles y utiliza esas herramientas para investigar el aviso; tú decides por dónde comenzar.',
 		occurredAt: null,
 		revision: null,
 		pending: !confirmedDiagnosis,

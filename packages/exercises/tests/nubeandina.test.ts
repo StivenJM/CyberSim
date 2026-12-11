@@ -70,7 +70,17 @@ describe('nubeAndina fixtures', () => {
 
 	it('uses a public 32-byte laboratory HMAC key', () => {
 		expect(ND_HMAC_KEY_HEX).toBe('a1'.repeat(32))
-		expect(ND_DOCUMENTS).toHaveLength(8)
+		expect(ND_DOCUMENTS).toHaveLength(9)
+	})
+
+	it('keeps S09 as S04 content with the S01 authenticator', () => {
+		const s09 = documentById('S09')
+		const s04 = documentById('S04')
+		const s01 = documentById('S01')
+		if (!s09 || !s04 || !s01) throw new Error('missing S01/S04/S09')
+		expect(s09.json).toBe(s04.json)
+		expect(s09.tag).toBe(s01.tag)
+		expect(s09.handle).toBe('BLOB-S09')
 	})
 })
 
@@ -162,5 +172,184 @@ describe('nubeAndina exercise', () => {
 				commit: 'staged',
 			}),
 		).toMatchObject({ ok: true })
+	})
+
+	it('applies S04 effects under the initial flow and reports partial publication on S07', async () => {
+		const s04 = documentById('S04')
+		const s07 = documentById('S07')
+		if (!s04 || !s07) throw new Error('missing fixture')
+		const report = await restoreSession(createNubeAndinaState('N0', 'eager'), {
+			kind: 'blob',
+			payload: base64(s04.json),
+			tag: s04.tag,
+		})
+		expect(report.status).toBe('rejected')
+		expect(report.reason).toBe('extension_type_after_restore')
+		expect(report.effects).toEqual(['restart', 'role_admin', 'config_dirty'])
+		expect(report.after.role).toBe('admin')
+		expect(report.after.restarts).toBe(1)
+		expect(report.hooksInvoked).toBe(1)
+
+		const size = await restoreSession(createNubeAndinaState('N0', 'eager'), {
+			kind: 'blob',
+			payload: base64(s07.json),
+			tag: s07.tag,
+		})
+		expect(size.status).toBe('rejected')
+		expect(size.reason).toBe('size_after_restore')
+		expect(size.partial).toBe(true)
+		expect(size.hooksInvoked).toBe(0)
+		expect(size.after.filters).toEqual({ track: 'security', pageSize: 20 })
+	})
+
+	it('rejects S09 before effects under N3, N4 and N6', async () => {
+		const s09 = documentById('S09')
+		if (!s09) throw new Error('missing S09')
+		for (const diff of ['N3', 'N6'] as const) {
+			const outcome = await restoreSession(
+				createNubeAndinaState(diff, 'staged'),
+				{
+					kind: 'blob',
+					payload: base64(s09.json),
+					tag: s09.tag,
+				},
+			)
+			expect(outcome.status).toBe('rejected')
+			expect(outcome.reason).toBe('integrity')
+			expect(outcome.hooksInvoked).toBe(0)
+		}
+		const n4 = await restoreSession(createNubeAndinaState('N4', 'staged'), {
+			kind: 'handle',
+			handle: s09.handle,
+		})
+		expect(n4.status).toBe('rejected')
+		expect(n4.reason).toBe('invalid_handle')
+	})
+
+	it('applies the strict schema to extra fields, decimals and special keys', async () => {
+		const base = documentById('S01')
+		if (!base) throw new Error('missing S01')
+		const variants: readonly (readonly [string, unknown, string])[] = [
+			[
+				'decimal pageSize',
+				{
+					...JSON.parse(base.json),
+					filters: { track: 'security', pageSize: 10.5 },
+				},
+				'pageSize',
+			],
+			[
+				'extra filter field',
+				{
+					...JSON.parse(base.json),
+					filters: { track: 'security', pageSize: 10, extra: true },
+				},
+				'filters',
+			],
+			[
+				'extensions not an array',
+				{ ...JSON.parse(base.json), extensions: {} },
+				'extensions',
+			],
+			[
+				'special key',
+				JSON.parse(
+					`{"__proto__":{"polluted":true},${base.json.slice(1)}`,
+				) as unknown,
+				'special_key',
+			],
+			[
+				'impossible date',
+				{
+					...JSON.parse(base.json),
+					expiresAt: '2026-02-30T11:00:00Z',
+				},
+				'expiry',
+			],
+		]
+		for (const [label, data, reason] of variants) {
+			const text = JSON.stringify(data)
+			const outcome = await restoreSession(
+				createNubeAndinaState('N3', 'staged'),
+				{
+					kind: 'blob',
+					payload: base64(text),
+					tag: await hmacHex(base64(text)),
+				},
+			)
+			if (outcome.status !== 'rejected' || outcome.reason !== reason)
+				throw new Error(
+					`${label}: ${outcome.status}/${outcome.reason} (esperado ${reason})`,
+				)
+		}
+	})
+
+	it('accepts a passive note with UTF-8 text and rejects nested unknown types', async () => {
+		const base = JSON.parse(documentById('S01')?.json ?? '{}') as Record<
+			string,
+			unknown
+		>
+		const valid = JSON.stringify({
+			...base,
+			extensions: [{ type: 'PassiveNote', text: 'Reunión técnica' }],
+		})
+		const accepted = await restoreSession(
+			createNubeAndinaState('N3', 'staged'),
+			{
+				kind: 'blob',
+				payload: base64(valid),
+				tag: await hmacHex(base64(valid)),
+			},
+		)
+		expect(accepted.status).toBe('ok')
+
+		const nested = JSON.stringify({
+			...base,
+			extensions: [
+				{ type: 'PassiveNote', text: 'Reunión técnica' },
+				{ type: 'PassiveNote', text: 'x', nested: { type: 'RestoreHook' } },
+			],
+		})
+		const rejected = await restoreSession(
+			createNubeAndinaState('N6', 'staged'),
+			{
+				kind: 'blob',
+				payload: base64(nested),
+				tag: await hmacHex(base64(nested)),
+			},
+		)
+		expect(rejected.status).toBe('rejected')
+		expect(rejected.hooksInvoked).toBe(0)
+	})
+
+	it('fails structurally for malformed Base64, invalid UTF-8 and excessive depth', async () => {
+		const malformed = await restoreSession(
+			createNubeAndinaState('N3', 'staged'),
+			{ kind: 'blob', payload: '***', tag: '00' },
+		)
+		expect(malformed.status).toBe('rejected')
+		expect(malformed.reason).toBe('parse')
+
+		const invalidUtf8 = btoa(String.fromCharCode(0xff, 0xfe, 0xfd))
+		const utf8 = await restoreSession(createNubeAndinaState('N3', 'staged'), {
+			kind: 'blob',
+			payload: invalidUtf8,
+			tag: '00',
+		})
+		expect(utf8.status).toBe('rejected')
+
+		let deep: Record<string, unknown> = { type: 'RestoreHook' }
+		for (let index = 0; index < 8; index += 1) deep = { deep }
+		const text = JSON.stringify({
+			...JSON.parse(documentById('S01')?.json ?? '{}'),
+			extension: deep,
+		})
+		const depth = await restoreSession(createNubeAndinaState('N3', 'staged'), {
+			kind: 'blob',
+			payload: base64(text),
+			tag: await hmacHex(base64(text)),
+		})
+		expect(depth.status).toBe('rejected')
+		expect(depth.reason).toBe('depth')
 	})
 })

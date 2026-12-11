@@ -5,8 +5,11 @@ import {
 	BV_REPORT_TITLE,
 	BV_SIMPLIFIED_FIXTURES,
 	BV_SIMPLIFIED_VERIFIER,
+	NUBEANDINA_CASE_VERSIONS,
+	type NubeAndinaCaseSnapshot,
 	prepareAndinaPaySnapshot,
 	prepareBibliotecaVivaSnapshot,
+	prepareNubeAndinaSnapshot,
 } from '@cybersim/exercises'
 import {
 	CASE_CHECKPOINTS,
@@ -32,13 +35,19 @@ interface CaseEvidenceHandler {
 		readonly storedAt: string
 		readonly legacyDiagnosis?: string
 	}) => Promise<{
-		readonly snapshot: AndinaPayCaseSnapshot | BibliotecaVivaCaseSnapshot
+		readonly snapshot:
+			| AndinaPayCaseSnapshot
+			| BibliotecaVivaCaseSnapshot
+			| NubeAndinaCaseSnapshot
 		readonly report: Awaited<
 			ReturnType<typeof prepareAndinaPaySnapshot>
 		>['report']
 	}>
 	readonly studentTests: (
-		snapshot: AndinaPayCaseSnapshot | BibliotecaVivaCaseSnapshot,
+		snapshot:
+			| AndinaPayCaseSnapshot
+			| BibliotecaVivaCaseSnapshot
+			| NubeAndinaCaseSnapshot,
 	) => readonly {
 		readonly testId: string
 		readonly source: 'student'
@@ -98,6 +107,39 @@ const CASES: Readonly<Record<string, CaseEvidenceHandler>> = {
 					source: 'student' as const,
 					outcome: safeResult ? ('pass' as const) : ('fail' as const),
 					fixtureId: `${BV_SIMPLIFIED_FIXTURES}:${execution.revisionId}`,
+				}
+			})
+		},
+	},
+	'cwe-502-nubeandina': {
+		fixtures: NUBEANDINA_CASE_VERSIONS.fixtures,
+		verifier: NUBEANDINA_CASE_VERSIONS.verifier,
+		batteryId: 'nubeandina-server-bqc-1',
+		prepare: (input) =>
+			prepareNubeAndinaSnapshot({
+				...input,
+				previous: input.previous as NubeAndinaCaseSnapshot | undefined,
+			}),
+		studentTests: (snapshot) => {
+			const value = snapshot as NubeAndinaCaseSnapshot
+			const selected = value.work.delivery?.executions ?? []
+			return selected.map((execution) => {
+				const legitimate =
+					execution.fixtureId === 'S01' ||
+					execution.fixtureId === 'S02' ||
+					execution.fixtureId.startsWith('SAVED-')
+				const safeResult = legitimate
+					? execution.status === 'ok' &&
+						execution.effects.length === 0 &&
+						execution.after.role === 'organizer'
+					: execution.status === 'rejected' &&
+						execution.hooksInvoked === 0 &&
+						execution.effects.length === 0
+				return {
+					testId: `${execution.id}:${execution.fixtureId}`,
+					source: 'student' as const,
+					outcome: safeResult ? ('pass' as const) : ('fail' as const),
+					fixtureId: `${NUBEANDINA_CASE_VERSIONS.fixtures}:${execution.fixtureId}`,
 				}
 			})
 		},

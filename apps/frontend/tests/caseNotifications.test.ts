@@ -1221,15 +1221,15 @@ describe('exploration gate and attempt binding', () => {
 })
 
 describe('scope and independence from «Siguiente»', () => {
-	it('limits the notification system to the two investigated cases', () => {
+	it('limits the notification system to the investigated cases with the shared contract', () => {
 		expect(caseNotificationScope('cwe-321-andinapay')).toBe('andinapay')
 		expect(caseNotificationScope('cwe-89-bibliotecaviva')).toBe(
 			'bibliotecaviva',
 		)
+		expect(caseNotificationScope('cwe-502-nubeandina')).toBe('nubeandina')
 		for (const other of [
 			'cwe-434-talentoandino',
 			'cwe-306-andeanlogix',
-			'cwe-502-nubeandina',
 			null,
 			undefined,
 		])
@@ -1240,6 +1240,7 @@ describe('scope and independence from «Siguiente»', () => {
 		const moduleFiles = [
 			'andinaPayNotifications.ts',
 			'bibliotecaVivaNotifications.ts',
+			'nubeAndinaNotifications.ts',
 			'ledger.ts',
 			'visibility.ts',
 			'binding.ts',

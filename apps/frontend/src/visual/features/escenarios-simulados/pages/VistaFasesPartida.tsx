@@ -1,6 +1,7 @@
 import { useEscenarioActual } from '../../../common/contexts/EscenarioContext'
 import AndinaPayPartida from '../../andinapay/components/AndinaPayPartida'
 import BibliotecaVivaPartida from '../../bibliotecaviva/components/BibliotecaVivaPartida'
+import NubeAndinaPartida from '../../nubeandina/components/NubeAndinaPartida'
 import BarraProgresoFases from '../components/BarraProgresoFases'
 import ObjetivoItem from '../components/ObjetivoItem'
 import { useFases } from '../hooks/useFases'
@@ -12,9 +13,11 @@ export default function VistaFasesPartida() {
 	const isAndinaPay = escenario.exercise?.caseId === 'cwe-321-andinapay'
 	const isBibliotecaViva =
 		escenario.exercise?.caseId === 'cwe-89-bibliotecaviva'
+	const isNubeAndina = escenario.exercise?.caseId === 'cwe-502-nubeandina'
 
 	if (isAndinaPay) return <AndinaPayPartida />
 	if (isBibliotecaViva) return <BibliotecaVivaPartida />
+	if (isNubeAndina) return <NubeAndinaPartida />
 
 	if (!faseActual) {
 		return <div>No hay fases disponibles</div>

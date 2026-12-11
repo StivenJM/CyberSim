@@ -36,6 +36,16 @@ import {
 	subscribeBvWindowRequests,
 } from '../../bibliotecaviva/windowRequests'
 import { useECSSceneContext } from '../../escenarios-simulados/context/ECSSceneContext'
+import { NubeAndinaAppWindow } from '../../nubeandina/components/NubeAndinaAppWindow'
+import { NubeAndinaIcon } from '../../nubeandina/components/NubeAndinaIcon'
+import { NubeAndinaMailWindow } from '../../nubeandina/components/NubeAndinaMailWindow'
+import { NubeAndinaVsCodeWindow } from '../../nubeandina/components/NubeAndinaVsCodeWindow'
+import {
+	consumeNdWindowRequest,
+	type NdPortalView,
+	requestNdWindow,
+	subscribeNdWindowRequests,
+} from '../../nubeandina/windowRequests'
 import ModalVPNCliente from '../../simulacion-redes/components/ModalVPNCliente'
 import ModalApps from '../components/ModalApps'
 import ModalConsola from '../components/ModalConsola'
@@ -105,6 +115,9 @@ type VentanaId =
 	| 'bibliotecavivaCorreo'
 	| 'bibliotecavivaPortal'
 	| 'bibliotecavivaVsCode'
+	| 'nubeandinaCorreo'
+	| 'nubeandinaPortal'
+	| 'nubeandinaVsCode'
 
 interface VentanaConfig {
 	id: VentanaId
@@ -136,6 +149,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	const [ordenZ, setOrdenZ] = useState<VentanaId[]>([])
 	const [snapPreviewZone, setSnapPreviewZone] = useState<SnapZone>(null)
 	const [bvPortalView, setBvPortalView] = useState<BvPortalView>('loans')
+	const [ndPortalView, setNdPortalView] = useState<NdPortalView>('sessions')
 	const ultimoClick = useRef<{ id: VentanaId; time: number } | null>(null)
 	const registry = useOptionalActivityRegistry()
 	const activeToolRef = useRef<VentanaId | null>(null)
@@ -229,8 +243,10 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	const isAndinaPayCase = escenario?.exercise?.caseId === 'cwe-321-andinapay'
 	const isBibliotecaVivaCase =
 		escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva'
+	const isNubeAndinaCase = escenario?.exercise?.caseId === 'cwe-502-nubeandina'
 	const isAnalystDevice = dispositivoSeleccionado?.nombre === 'PC Analista'
 	const isLibraryPc = dispositivoSeleccionado?.nombre === 'PC de BibliotecaViva'
+	const isNubePc = dispositivoSeleccionado?.nombre === 'PC de NubeAndina'
 
 	if (isAndinaPayCase && isAnalystDevice) {
 		ventanasConfig.push(
@@ -346,6 +362,57 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		)
 	}
 
+	if (isNubeAndinaCase && isNubePc) {
+		ventanasConfig.push(
+			{
+				id: 'nubeandinaCorreo',
+				titulo: 'Correo',
+				icono: <Mail size={14} />,
+				contenido: (
+					<NubeAndinaMailWindow
+						onOpenApp={(app) => {
+							if (app === 'project') {
+								requestNdWindow({ window: 'nubeandinaVsCode' })
+							} else {
+								requestNdWindow({
+									window: 'nubeandinaPortal',
+									view: app,
+								})
+							}
+						}}
+					/>
+				),
+				posicionInicial: { x: 40, y: 25 },
+			},
+			{
+				id: 'nubeandinaPortal',
+				titulo: 'NubeAndina',
+				icono: <NubeAndinaIcon size={14} />,
+				contenido: (
+					<NubeAndinaAppWindow
+						view={ndPortalView}
+						onViewChange={setNdPortalView}
+					/>
+				),
+				posicionInicial: { x: 50, y: 30 },
+			},
+			{
+				id: 'nubeandinaVsCode',
+				titulo: 'Visual Studio Code',
+				icono: (
+					<img
+						src="/assets/pictures/vscode-icon.webp"
+						alt=""
+						width={14}
+						height={14}
+					/>
+				),
+				contenido: <NubeAndinaVsCodeWindow />,
+				posicionInicial: { x: 60, y: 40 },
+			},
+		)
+	}
+
 	const andinaBridge = isAndinaPayCase
 		? {
 				onObjective: (faseId: number, descripcion: string) =>
@@ -423,6 +490,20 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 			abrirVentanaRef.current(request.window)
 		}
 		const unsubscribe = subscribeBvWindowRequests(openPending)
+		openPending()
+		return unsubscribe
+	}, [])
+
+	useEffect(() => {
+		const openPending = () => {
+			const request = consumeNdWindowRequest()
+			if (!request) return
+			if (request.window === 'nubeandinaPortal') {
+				setNdPortalView(request.view ?? 'sessions')
+			}
+			abrirVentanaRef.current(request.window)
+		}
+		const unsubscribe = subscribeNdWindowRequests(openPending)
 		openPending()
 		return unsubscribe
 	}, [])
@@ -592,7 +673,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 							<div
 								className={`${styles.iconosEscritorio} ${osCategory === 'linux' ? styles.iconosEscritorioLinux : ''}`}
 							>
-								{!isBibliotecaVivaCase ? (
+								{!isBibliotecaVivaCase && !isNubeAndinaCase ? (
 									<>
 										<button
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'estePC' ? styles.iconoAppSeleccionado : ''}`}
@@ -833,6 +914,50 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											onClick={(e) =>
 												handleClickIcono(e, 'bibliotecavivaVsCode')
 											}
+										>
+											<div className={styles.iconoAppImagen}>
+												<img
+													src="/assets/pictures/vscode-icon.webp"
+													alt=""
+													width={48}
+													height={48}
+												/>
+											</div>
+											<span className={styles.iconoAppNombre}>
+												Visual Studio Code
+											</span>
+										</button>
+									</>
+								) : null}
+								{isNubeAndinaCase && isNubePc ? (
+									<>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'nubeandinaCorreo' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="nubeandinaCorreo"
+											onClick={(e) => handleClickIcono(e, 'nubeandinaCorreo')}
+										>
+											<div className={styles.iconoAppImagen}>
+												<Mail size={48} color="#c4d0df" />
+											</div>
+											<span className={styles.iconoAppNombre}>Correo</span>
+										</button>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'nubeandinaPortal' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="nubeandinaPortal"
+											onClick={(e) => handleClickIcono(e, 'nubeandinaPortal')}
+										>
+											<div className={styles.iconoAppImagen}>
+												<NubeAndinaIcon size={48} />
+											</div>
+											<span className={styles.iconoAppNombre}>NubeAndina</span>
+										</button>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'nubeandinaVsCode' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="nubeandinaVsCode"
+											onClick={(e) => handleClickIcono(e, 'nubeandinaVsCode')}
 										>
 											<div className={styles.iconoAppImagen}>
 												<img

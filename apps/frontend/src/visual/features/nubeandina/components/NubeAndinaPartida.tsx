@@ -916,6 +916,21 @@ export default function NubeAndinaPartida() {
 											</button>
 										</div>
 									</details>
+									{work.pendingChecks ? (
+										<div className={styles.actions}>
+											<p className={styles.muted}>
+												Declaración conservada: {work.pendingChecks}
+											</p>
+											<button
+												type="button"
+												onClick={() =>
+													store.updateWork({ pendingChecks: null })
+												}
+											>
+												Quitar declaración de pruebas pendientes
+											</button>
+										</div>
+									) : null}
 								</>
 							) : null}
 							{confirmDelivery && !frozen ? (

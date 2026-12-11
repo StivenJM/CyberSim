@@ -486,9 +486,8 @@ export default function NubeAndinaPartida() {
 								organización.
 							</p>
 							<p className={styles.muted}>
-								Abre la Oficina desde la barra lateral y accede al PC de
-								NubeAndina desde su monitor. El aviso está en Correo. El portal
-								reúne sesiones, muestras, registros y estado del servicio.
+								El aviso está en Correo. El portal reúne sesiones, muestras,
+								registros y estado del servicio.
 							</p>
 						</div>
 					) : null}

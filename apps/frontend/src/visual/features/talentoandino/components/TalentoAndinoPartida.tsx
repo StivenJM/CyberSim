@@ -35,7 +35,7 @@ const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
 const INTRO_PARAGRAPHS = [
 	'TalentoAndino es una bolsa de empleo donde los postulantes cargan su hoja de vida y una fotografía para que los reclutadores revisen sus postulaciones.',
 	'El área de Reclutamiento ha reportado páginas que nadie diseñó, archivos que no reconoce y episodios de lentitud durante la noche. Todavía no se ha establecido si todos esos hechos tienen la misma causa.',
-	'Trabajas con el equipo de desarrollo para investigar el reporte y preparar una intervención dentro del entorno de prueba. Necesitamos conservar las postulaciones legítimas, documentar lo que encuentres y explicar qué pudiste comprobar y qué sigue siendo incierto.',
+	'Trabajas con el equipo de desarrollo para investigar el reporte y preparar una intervención al problema. Necesitamos conservar las postulaciones legítimas, documentar lo que encuentres y explicar qué pudiste comprobar y qué sigue siendo incierto.',
 ]
 
 const RESPONSIBILITY =
@@ -45,7 +45,7 @@ const RESOURCES =
 	'En el PC de TalentoAndino encontrarás Correo, el Portal TalentoAndino y Visual Studio Code. El portal reúne las postulaciones de prueba, los archivos almacenados, los registros y las comprobaciones. Visual Studio Code contiene los requisitos y los archivos del servicio.'
 
 const CONDITIONS =
-	'Trabajarás con documentos de laboratorio y datos ficticios. Puedes investigar los materiales en el orden que consideres útil. Guarda las observaciones que quieras conservar; consultar una pantalla o recibir una confirmación no significa que una explicación haya sido validada.'
+	'Puedes investigar los materiales en el orden que consideres útil. Guarda las observaciones que quieras conservar.'
 
 const CONTINUE_INITIAL =
 	'Continuar con la revisión actual sin aplicar una intervención nueva; conservaré el estado observado para comprobar sus efectos.'
@@ -408,33 +408,6 @@ export default function TalentoAndinoPartida() {
 							Puedes consultar esta consigna. Sus herramientas se habilitarán
 							cuando hayas registrado los productos de las fases anteriores.
 						</p>
-					) : null}
-
-					{selected === 0 ? (
-						<div className={styles.actions}>
-							<button
-								type="button"
-								onClick={() => openApp('talentoandinoCorreo')}
-							>
-								Abrir Correo
-							</button>
-							<button
-								type="button"
-								onClick={() => openApp('talentoandinoPortal', 'applications')}
-							>
-								Abrir Portal TalentoAndino
-							</button>
-							<button
-								type="button"
-								onClick={() => openApp('talentoandinoVsCode')}
-							>
-								Abrir Visual Studio Code
-							</button>
-							<p className={styles.muted}>
-								La barra lateral permite volver a Oficina o a esta Partida sin
-								perder el progreso.
-							</p>
-						</div>
 					) : null}
 
 					{selected === 1 && canWork ? (

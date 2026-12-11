@@ -537,36 +537,10 @@ export default function AndeanLogixPartida() {
 					) : null}
 
 					{selected === 0 ? (
-						<div className={styles.actions}>
-							<button
-								type="button"
-								onClick={() => openApp('andeanlogixCorreo')}
-							>
-								Abrir Correo
-							</button>
-							<button
-								type="button"
-								onClick={() => openApp('andeanlogixPortal', 'tracking')}
-							>
-								Abrir Portal AndeanLogix
-							</button>
-							<button
-								type="button"
-								onClick={() => openApp('andeanlogixInspector')}
-							>
-								Abrir Inspector de peticiones
-							</button>
-							<button
-								type="button"
-								onClick={() => openApp('andeanlogixVsCode')}
-							>
-								Abrir Visual Studio Code
-							</button>
-							<p className={styles.muted}>
-								Lee el aviso del incidente en Correo. Puedes guardar notas sobre
-								los elementos que selecciones mientras investigas.
-							</p>
-						</div>
+						<p className={styles.muted}>
+							Lee el aviso del incidente en Correo. Puedes guardar notas sobre
+							los elementos que selecciones mientras investigas.
+						</p>
 					) : null}
 
 					{selected === 1 && canWork ? (

@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 
 import { LogCategory } from '../../../../shared/types/LogCategory'
 import { useEscenario } from '../../../common/contexts'
+import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import {
 	BV_NOTICE_BODY,
 	BV_NOTICE_TITLE,
 } from '../../bibliotecaviva/data/mailbox'
 import { useBibliotecaVivaCase } from '../../bibliotecaviva/hooks/useBibliotecaVivaCase'
+import { isLegacyCaseNotice } from '../../case-notifications/legacyNotice'
 import { useECSSceneContext } from '../context/ECSSceneContext'
 import styles from '../styles/TarjetaLogNuevo.module.css'
 import {
@@ -24,15 +26,20 @@ export default function TarjetaLogNuevo() {
 		numeroLog,
 	} = useECSSceneContext()
 	const { escenario } = useEscenario()
+	const registry = useOptionalActivityRegistry()
 	const { state: bvState, store: bvStore } = useBibliotecaVivaCase()
+	const caseId = escenario?.exercise?.caseId
 	const isBvNotice =
-		escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva' &&
+		caseId === 'cwe-89-bibliotecaviva' &&
 		(mensajeLog === BV_NOTICE_BODY || mensajeLog === BV_NOTICE_TITLE)
-	const [bvVisible, setBvVisible] = useState(false)
+	// The new case panel replaces the legacy initial notice card, but only once
+	// the attempt is available; otherwise the legacy guidance is still the only
+	// one the student receives.
+	const replacedByCaseNotifications =
+		Boolean(registry?.attemptId) && isLegacyCaseNotice(escenario, mensajeLog)
 
 	useEffect(() => {
 		if (!isBvNotice || bvState.noticeRead || bvState.noticeShown) return
-		setBvVisible(true)
 		bvStore.markNoticeShown()
 	}, [bvState.noticeRead, bvState.noticeShown, bvStore, isBvNotice])
 
@@ -54,7 +61,7 @@ export default function TarjetaLogNuevo() {
 		return null
 	}
 
-	if (isBvNotice && !bvVisible) return null
+	if (replacedByCaseNotifications) return null
 
 	// Mapear el tipo a categorías de log
 	const tipoToCategory: Record<string, LogCategory> = {

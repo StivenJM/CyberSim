@@ -182,7 +182,10 @@ export function BibliotecaVivaVsCodeWindow() {
 	}
 
 	const save = () =>
-		applyCommand({ kind: 'save_revision' }, 'Cambios guardados.')
+		applyCommand(
+			{ kind: 'save_revision' },
+			'Cambios guardados. El portal continúa usando la revisión aplicada.',
+		)
 
 	const apply = async () => {
 		if (state.draftRevision) {

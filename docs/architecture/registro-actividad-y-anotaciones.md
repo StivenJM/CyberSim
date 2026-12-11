@@ -290,6 +290,14 @@ observación/hipótesis/conclusión. El texto libre es suficiente para guardar.
 - Un timeout no duplica la entrega: la operación es idempotente por
   `operationId` y la entrega es única por intento.
 
+## Avisos de orientación de los casos
+
+AndinaPay y BibliotecaViva muestran avisos de responsabilidad y de resultados
+en el panel derecho de registros. Se derivan del expediente persistido y de sus
+recibos, se guardan por intento y nunca dependen del botón «Siguiente». La
+separación entre pruebas del estudiante y batería del verificador se mantiene.
+Ver [avisos de orientación de los casos](avisos-orientacion-casos.md).
+
 ## Sincronización con el servidor
 
 El servidor es la fuente de verdad del expediente y del registro de actividad.

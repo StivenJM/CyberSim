@@ -1,5 +1,11 @@
 import type React from 'react'
+import { useEffect } from 'react'
 import type { LogCategory } from '../../../../shared/types/LogCategory'
+import { useEscenario } from '../../../common/contexts'
+import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
+import { CaseNotificationsList } from '../../case-notifications/components/CaseNotificationsList'
+import { isLegacyCaseNotice } from '../../case-notifications/legacyNotice'
+import { useCaseNotifications } from '../../case-notifications/useCaseNotifications'
 import { useECSSceneContext } from '../context/ECSSceneContext'
 import styles from '../styles/EventLogsPanel.module.css'
 import {
@@ -32,10 +38,26 @@ const LogItem = (log: {
 const EventLogsPanel: React.FC = () => {
 	const { logs, hasNewLog, logsPanelOpen, toggleLogsPanel } =
 		useECSSceneContext()
+	const { escenario } = useEscenario()
+	const registry = useOptionalActivityRegistry()
+	const notifications = useCaseNotifications(escenario?.exercise?.caseId)
+	// The initial notice is superseded only while its replacement is available.
+	const visibleLogs = registry?.attemptId
+		? logs.filter((log) => !isLegacyCaseNotice(escenario, log.content))
+		: logs
+
+	const markNotificationsSeen = notifications.markSeen
+	const unseenNotifications = notifications.unseenCount
+	useEffect(() => {
+		if (logsPanelOpen && unseenNotifications > 0) markNotificationsSeen()
+	}, [logsPanelOpen, unseenNotifications, markNotificationsSeen])
 
 	const handleToggle = () => {
-		toggleLogsPanel(!logsPanelOpen)
+		const open = !logsPanelOpen
+		toggleLogsPanel(open)
+		if (open) notifications.markSeen()
 	}
+	const hasNewMessage = hasNewLog || notifications.unseenCount > 0
 
 	return (
 		<>
@@ -71,41 +93,47 @@ const EventLogsPanel: React.FC = () => {
 						</svg>
 					</button>
 				</header>
-				<section
-					className={styles.logsContent}
-					aria-label="Lista de eventos registrados"
-				>
-					{logs.length === 0 ? (
-						<div className={styles.emptyState}>
-							<svg
-								xmlns="http://www.w3.org/2000/svg"
-								width="48"
-								height="48"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								strokeWidth="1.5"
-								strokeLinecap="round"
-								strokeLinejoin="round"
-								aria-hidden="true"
-							>
-								<path d="M8 9h8m-8 4h6m1 5h-2l-5 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3" />
-							</svg>
-							<p className={styles.emptyStateText}>
-								No hay eventos registrados
-							</p>
-							<span className={styles.emptyStateSubtext}>
-								Los eventos aparecerán aquí cuando ocurran
-							</span>
-						</div>
-					) : (
-						logs.map(
-							(
-								log,
-								index: number, // biome-ignore lint/suspicious/noArrayIndexKey: These stateless log rows retain their arrival order.
-							) => <LogItem key={index} {...log} />,
-						)
-					)}
+				<section className={styles.logsContent}>
+					<CaseNotificationsList records={notifications.records} />
+					<section aria-label="Lista de eventos registrados">
+						{visibleLogs.length === 0 ? (
+							notifications.records.length === 0 ? (
+								<div className={styles.emptyState}>
+									<svg
+										xmlns="http://www.w3.org/2000/svg"
+										width="48"
+										height="48"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										strokeWidth="1.5"
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										aria-hidden="true"
+									>
+										<path d="M8 9h8m-8 4h6m1 5h-2l-5 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3" />
+									</svg>
+									<p className={styles.emptyStateText}>
+										No hay eventos registrados
+									</p>
+									<span className={styles.emptyStateSubtext}>
+										Los eventos aparecerán aquí cuando ocurran
+									</span>
+								</div>
+							) : (
+								<p className={styles.emptyStateSubtext}>
+									No hay eventos de la escena registrados.
+								</p>
+							)
+						) : (
+							visibleLogs.map(
+								(
+									log,
+									index: number, // biome-ignore lint/suspicious/noArrayIndexKey: These stateless log rows retain their arrival order.
+								) => <LogItem key={index} {...log} />,
+							)
+						)}
+					</section>
 				</section>
 			</aside>
 
@@ -133,7 +161,7 @@ const EventLogsPanel: React.FC = () => {
 							d="M8 9h8m-8 4h6m1 5h-2l-5 3v-3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v5.5M19 16v3m0 3v.01"
 						/>
 					</svg>
-					{hasNewLog && <span className={styles.newLogIndicator} />}
+					{hasNewMessage && <span className={styles.newLogIndicator} />}
 				</button>
 			)}
 		</>

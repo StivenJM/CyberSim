@@ -35,6 +35,7 @@ El [índice documental](docs/README.md) organiza las referencias opcionales por 
 |---|---|
 | [Arquitectura](docs/architecture/README.md) | Componentes, ECS, backend, API, datos, integraciones y seguridad |
 | [Guías](docs/guides/README.md) | Uso, pruebas, escenarios, mantenimiento y operación |
+| [Estándar oficial de testing](docs/guides/estandar-de-testing.md) | Fuente normativa principal para diseñar, clasificar, ejecutar y mantener pruebas |
 | [Proyecto](docs/project/README.md) | Visión, requisitos, HU001–HU025, reglas y riesgos |
 | [ADRs](docs/project/adrs/README.md) | Decisiones, alternativas y justificaciones |
 
@@ -57,7 +58,9 @@ pnpm test
 pnpm build
 ```
 
-`pnpm test` ejecuta las pruebas rápidas sin PostgreSQL (unitarias, componentes React aislados con happy-dom e infraestructura). `pnpm test:all` añade la integración headless con Express y PostgreSQL real desechable mediante `pnpm test:integration`, con presupuesto global de 180 s y sin servicios externos. El proyecto no mantiene pruebas E2E ni Playwright. Consulta las [pruebas de integración](docs/guides/tests-de-integracion.md) y [pruebas y calidad](docs/guides/pruebas-y-calidad.md).
+`pnpm test` ejecuta las pruebas rápidas sin PostgreSQL (unitarias, componentes React aislados con happy-dom, infraestructura, seguridad de base e integraciones rápidas). `pnpm test:integration` ejecuta la integración headless con Express y PostgreSQL real desechable dentro de un presupuesto global de 180 s (objetivo habitual <120 s) y sin servicios externos. `pnpm test:all` ejecuta `pnpm test` y después `pnpm test:integration`; en el estado actual verificado repite las integraciones rápidas, duplicación registrada como pendiente en el estándar. El proyecto no mantiene pruebas E2E ni Playwright.
+
+Antes de modificar código, pruebas, ejercicios, contratos, infraestructura o workflows, consulta el **[estándar oficial de testing](docs/guides/estandar-de-testing.md)**. Son accesos operativos la [guía de pruebas de integración](docs/guides/tests-de-integracion.md) y la [guía de pruebas y calidad](docs/guides/pruebas-y-calidad.md).
 
 
 </details>

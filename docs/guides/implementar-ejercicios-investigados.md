@@ -33,7 +33,7 @@ pnpm run build
 
 Son formas verificadas en manifiestos locales, **no resultados ejecutados de esta entrega**. Elegir tests focales existentes de comandos/eventos/fases/tiempo, `scenarioNormalizer`, `ECSManager`, `Progreso`, `PrismaProgresoRepository` e `IntegrationContract` cuando se toque su comportamiento. Crear tests nuevos para casos/registro; no fingir que ya existen por nombrarlos en un comando.
 
-Las pruebas de integración de simulación viven en `apps/frontend/tests/integration/simulacion.spec.ts`; preparar el entorno que exige la guía actual antes de ejecutarlas. No lanzar sincronización DB, migraciones, embeddings o publicación RAG sin revisar efectos y autorización.
+Antes de añadir o modificar pruebas, consulta el [estándar oficial de testing](estandar-de-testing.md). Las pruebas de dominio y simulación viven en `packages/exercises/tests`, `apps/frontend/tests/Sistema*.test.ts`, `apps/frontend/tests/ECSManager.test.ts` y `apps/backend/tests`; los componentes aislados en `apps/frontend/tests/components` y las integraciones en `apps/frontend/tests/integration` y `apps/backend/tests/integration`. No lanzar sincronización DB, migraciones, embeddings o publicación RAG sin revisar efectos y autorización.
 
 ## 4. Verificación que debe observarse
 

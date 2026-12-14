@@ -1,8 +1,8 @@
 # Guía de calidad para desarrolladores
 
-Las pruebas de integración con Express y PostgreSQL real tienen su propia [guía de tests de integración](tests-de-integracion.md). Se ejecutan en CI en un job paralelo con presupuesto global de 180 s; no hay pruebas E2E ni Playwright.
+> Esta guía es un **acceso operativo**. La fuente normativa principal para diseñar, clasificar, escribir y validar pruebas es el [estándar oficial de testing](estandar-de-testing.md); si existe contradicción, prevalece el estándar. Las pruebas de integración con Express y PostgreSQL real tienen además su [guía operativa de tests de integración](tests-de-integracion.md). No hay pruebas E2E ni Playwright. El presupuesto global de integración es de 180 s (objetivo habitual <120 s) y se ejecuta en CI en un job paralelo.
 
-Esta guía explica cómo comprobar que un cambio de CyberSim conserva el lint, el formato, los tipos, los tests y el build. Ejecuta los comandos desde la raíz del repositorio y repite los checks afectados después de corregir un fallo. Un build correcto confirma la compilación; las pruebas y verificaciones de ejecución cubren riesgos diferentes.
+Esta guía explica cómo comprobar que un cambio de CyberSim conserva el lint, el formato, los tipos, los tests y el build. Ejecuta los comandos desde la raíz del repositorio y repite los checks afectados después de corregir un fallo. Un build correcto confirma la compilación; las pruebas y verificaciones de ejecución cubren riesgos diferentes. Antes de modificar código, pruebas, ejercicios, contratos, infraestructura o workflows, consulta el [estándar oficial de testing](estandar-de-testing.md) y aplica su procedimiento obligatorio.
 
 ## 1. Elegir el entorno y preparar las dependencias
 
@@ -105,6 +105,8 @@ No desactives reglas globales ni agregues supresiones solo para hacer pasar un c
 ```powershell
 pnpm test:unit
 pnpm test:components
+pnpm test:infra
+pnpm test:integration:safety
 pnpm test:integration:fast
 pnpm test:integration
 pnpm coverage
@@ -112,15 +114,17 @@ pnpm coverage
 
 En Docker, antepón `docker compose --profile tools run --rm --no-deps tools` a cada comando. Los filtros también permiten ejecutar lint, typecheck y build de una sola app durante el desarrollo; la validación antes de entregar debe cubrir ambas.
 
-Frontend prueba el motor ECS, sistemas de simulación, stores, notificaciones y componentes React aislados con Testing Library sobre happy-dom. Backend cubre login, registro, grupos, progreso y correo con mocks; las fronteras HTTP, autorización real, evidencia y persistencia PostgreSQL se prueban en `pnpm test:integration`. La cobertura se mide en todos los workspaces con `pnpm coverage`, sin excluir archivos de producción difíciles de comprobar y sin umbrales arbitrarios.
+Consulta en el [estándar oficial de testing](estandar-de-testing.md) la clasificación de cada nivel, la regla del nivel mínimo suficiente y la Definition of Done. Frontend prueba el motor ECS, sistemas de simulación, stores, notificaciones y componentes React aislados con Testing Library sobre happy-dom; el entorno Node sigue siendo el predeterminado y `happy-dom` se activa por archivo de componente. Backend cubre login, registro, grupos, progreso y correo con dobles; las fronteras HTTP, autorización real, evidencia y persistencia PostgreSQL se prueban en `pnpm test:integration`. La cobertura se mide en todos los workspaces con `pnpm coverage`, sin excluir archivos de producción difíciles de comprobar y sin umbrales arbitrarios; una cobertura alta no sustituye aserciones funcionales.
+
+`pnpm test` ejecuta la suite rápida sin PostgreSQL: unitarias, componentes, infraestructura, seguridad de base e integraciones rápidas. `pnpm test:all` ejecuta `pnpm test` y después `pnpm test:integration`; en el estado actual verificado repite las integraciones rápidas (frontend e integraciones HTTP/evidence del backend) porque el runner vuelve a ejecutarlas dentro de la suite completa. Es una duplicación registrada como pendiente en el [estándar](estandar-de-testing.md#56-observaciones-de-consistencia-con-el-repositorio); no se debe afirmar que existe deduplicación.
 
 ### Integración con PostgreSQL aislado
 
-`pnpm test:integration` crea automáticamente un contenedor PostgreSQL desechable (o usa una `CYBERSIM_TEST_DATABASE_URL` explícita en loopback con nombre `cybersim_test_*`), aplica migraciones y seed, ejecuta las suites backend/frontend y limpia los recursos. El presupuesto global es de 180 s (objetivo habitual <120 s) y el runner falla ante timeouts, suites vacías, skips inesperados o ejecución incompleta. Consulta [pruebas de integración](tests-de-integracion.md).
+`pnpm test:integration` crea automáticamente un contenedor PostgreSQL desechable (o usa una `CYBERSIM_TEST_DATABASE_URL` explícita en loopback con nombre `cybersim_test_*`), aplica migraciones y seed, ejecuta las suites backend/frontend y limpia los recursos. El presupuesto global es de 180 s (objetivo habitual <120 s) y el runner falla ante timeouts, suites vacías, skips inesperados o ejecución incompleta. Consulta el [estándar oficial de testing](estandar-de-testing.md) para la normativa completa y [pruebas de integración](tests-de-integracion.md) para el resumen operativo.
 
 Usa este check al cambiar persistencia, migraciones, coordinación, permisos o contratos de integración. No uses `db:push` ni `reset` contra una base de trabajo.
 
-No hay pruebas E2E ni navegador automatizado en la estrategia vigente. Se perdió cobertura de renderizado WebGL real, interacciones gráficas, layout/fuente del navegador, raycasting integrado, recorridos completos y servicios externos reales; ese riesgo residual está aceptado y documentado en [pruebas de integración](tests-de-integracion.md#garantías-residuales-aceptadas-al-retirar-e2e).
+No hay pruebas E2E ni navegador automatizado en la estrategia vigente. Se perdió cobertura de renderizado WebGL real, interacciones gráficas, layout/fuente del navegador, raycasting integrado, recorridos completos y servicios externos reales; ese riesgo residual está aceptado y documentado en [pruebas de integración](tests-de-integracion.md#garantías-residuales-aceptadas-al-retirar-e2e) y en el [estándar oficial de testing](estandar-de-testing.md#52-garantías-residuales-de-la-estrategia).
 
 ## 5. Asegurar el build y revisar sus artefactos
 
@@ -170,7 +174,7 @@ Antes de entregar o hacer commit:
 4. Artefactos comprobados y diff revisado, incluidos los cambios automáticos de Biome.
 5. Comandos, entorno, resultados y advertencias materiales indicados en la entrega.
 
-El [workflow actual](../../.github/workflows/ci.yml) ejecuta dos jobs paralelos sobre la misma revisión del PR y falla explícitamente ante conflictos de merge: `validate_quality` (lint/formato, Prisma, typecheck, unitarias, componentes, infraestructura y build) e `integration` (suite de integración con PostgreSQL de servicio y presupuesto global de 180 s). Tiene `concurrency` para cancelar ejecuciones obsoletas y no usa `continue-on-error`. La validación remota de CI debe comprobarse en GitHub; una ejecución local correcta no acredita el workflow remoto.
+El [workflow actual](../../.github/workflows/ci.yml) ejecuta dos jobs paralelos que parten de la rama del PR e integran temporalmente la base, fallando explícitamente ante conflictos de merge: `validate_quality` (lint/formato, Prisma, typecheck, unitarias, componentes, infraestructura y build) e `integration` (suite de integración con PostgreSQL de servicio y presupuesto global de 180 s). Tiene `concurrency` para cancelar ejecuciones obsoletas del mismo PR y no usa `continue-on-error`. Los dos jobs hacen merges temporales independientes, por lo que no está garantizado formalmente que validen el mismo commit de integración de GitHub en todos los casos; la discrepancia está registrada en el [estándar oficial de testing](estandar-de-testing.md#56-observaciones-de-consistencia-con-el-repositorio). La validación remota de CI y la protección de ramas deben comprobarse en GitHub; una ejecución local correcta no acredita el workflow remoto.
 
 ## Concurrencia manual
 
@@ -257,4 +261,4 @@ Los checks Linux de lint, formato, tipos, unitarias y build funcionaron sin red.
 
 </details>
 
-Fuentes: [scripts raíz](../../package.json), [frontend](../../apps/frontend/package.json), [backend](../../apps/backend/package.json), [Biome](../../biome.json), [Vitest/Vite](../../apps/frontend/vite.config.ts), [runner de integración](../../infra/integration/run.mjs) y [PostgreSQL aislado](../../infra/test-db.mjs).
+Fuentes: [estándar oficial de testing](estandar-de-testing.md), [scripts raíz](../../package.json), [frontend](../../apps/frontend/package.json), [backend](../../apps/backend/package.json), [Biome](../../biome.json), [Vitest/Vite](../../apps/frontend/vite.config.ts), [runner de integración](../../infra/integration/run.mjs), [seguridad de base de integración](../../infra/integration/safety.mjs) y [PostgreSQL aislado](../../infra/test-db.mjs).

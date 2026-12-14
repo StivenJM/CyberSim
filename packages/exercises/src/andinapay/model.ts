@@ -18,6 +18,10 @@ import {
 	type AndinaPayRecordId,
 	envelopeFor,
 } from './fixtures.js'
+import {
+	ANDINAPAY_ENV_VARIABLES,
+	ANDINAPAY_LEAKED_TOKEN,
+} from './repository.js'
 
 export type IndexedRecord = 'R01' | 'R02' | 'R03'
 
@@ -50,8 +54,10 @@ export interface AndinaPayState {
 	}[]
 	readonly artifactSubmitted: boolean
 	readonly reportSubmitted: boolean
+	readonly environment: Readonly<Record<string, string>>
 	readonly serviceStatus: 'running' | 'stopped'
 	readonly serviceKey: AndinaPayKeyId
+	readonly serviceToken: string
 	readonly audit: readonly string[]
 }
 
@@ -90,10 +96,69 @@ export function createAndinaPayState(): AndinaPayState {
 		checks: [],
 		artifactSubmitted: false,
 		reportSubmitted: false,
+		environment: Object.fromEntries(
+			ANDINAPAY_ENV_VARIABLES.map((variable) => [
+				variable.name,
+				variable.value,
+			]),
+		),
 		serviceStatus: 'running',
 		serviceKey: 'legacy-demo',
+		serviceToken: ANDINAPAY_LEAKED_TOKEN,
 		audit: [],
 	}
+}
+
+/** Token que la API carga al iniciar: vacío significa configuración incompleta. */
+export function appliedToken(state: AndinaPayState): string {
+	return (state.environment.SETTLEMENT_ARCHIVE_TOKEN ?? '').trim()
+}
+
+/**
+ * Rotar el token archivado y reiniciar aplica la recuperación completa: la
+ * credencial filtrada deja de leerse, la copia operativa se recifra y la
+ * prevención cubre historial y cambios nuevos. La copia histórica permanece.
+ */
+function rotated(state: AndinaPayState): AndinaPayState {
+	return {
+		...state,
+		index: {
+			...state.index,
+			R01: { keyId: 'recovery-v2', version: 2 },
+			R02: { keyId: 'recovery-v2', version: 2 },
+		},
+		writerKey: 'recovery-v2',
+		appPaymentsKey: 'recovery-v2',
+		retiredKeys: [...new Set([...state.retiredKeys, 'legacy-demo' as const])],
+		keySource: 'restricted-key-service',
+		prevention: {
+			scope: 'history-and-new-diff',
+			exceptionPolicy: 'review-required',
+		},
+		staged: null,
+		stagedKeys: [...new Set([...state.stagedKeys, 'recovery-v2' as const])],
+	}
+}
+
+function startService(state: AndinaPayState): OperationResult<AndinaPayState> {
+	const token = appliedToken(state)
+	if (!token) {
+		return reject(
+			'TOKEN_REQUIRED',
+			'La API no inicia sin SETTLEMENT_ARCHIVE_TOKEN. Configura el token nuevo antes de reiniciar.',
+		)
+	}
+	const next = token === ANDINAPAY_LEAKED_TOKEN ? state : rotated(state)
+	return applied(
+		{
+			...next,
+			serviceStatus: 'running',
+			serviceKey: next.writerKey,
+			serviceToken: token,
+		},
+		'service:started',
+		`service-token:${token === ANDINAPAY_LEAKED_TOKEN ? 'leaked' : 'rotated'}`,
+	)
 }
 
 export type AndinaPayCommand =
@@ -104,6 +169,10 @@ export type AndinaPayCommand =
 			readonly withoutNotes?: boolean
 	  }
 	| { readonly kind: 'stage_key'; readonly keyId: string }
+	| {
+			readonly kind: 'save_environment'
+			readonly environment: Readonly<Record<string, string>>
+	  }
 	| {
 			readonly kind: 'set_key_source'
 			readonly source: 'restricted-key-service' | 'restricted-runtime-file'
@@ -226,6 +295,31 @@ export async function applyAndinaPay(
 			return applied(
 				{ ...state, stagedKeys: [...state.stagedKeys, 'recovery-v2'] },
 				'key:staged:recovery-v2',
+			)
+		}
+
+		case 'save_environment': {
+			const declared = new Set(
+				ANDINAPAY_ENV_VARIABLES.map((variable) => variable.name),
+			)
+			for (const [name, value] of Object.entries(command.environment)) {
+				if (
+					!declared.has(name) ||
+					typeof value !== 'string' ||
+					value.length > 500
+				) {
+					return reject(
+						'CONFIGURATION_REJECTED',
+						`Variable de entorno no admitida: ${name}`,
+					)
+				}
+			}
+			return applied(
+				{
+					...state,
+					environment: { ...state.environment, ...command.environment },
+				},
+				'environment:saved',
 			)
 		}
 
@@ -432,15 +526,7 @@ export async function applyAndinaPay(
 		case 'start_service': {
 			if (state.serviceStatus === 'running')
 				return applied(state, 'service:already-running')
-			return applied(
-				{
-					...state,
-					serviceStatus: 'running',
-					serviceKey: state.writerKey,
-				},
-				'service:started',
-				`service-key:${state.writerKey}`,
-			)
+			return startService(state)
 		}
 
 		case 'stop_service': {
@@ -450,15 +536,7 @@ export async function applyAndinaPay(
 		}
 
 		case 'restart_service': {
-			return applied(
-				{
-					...state,
-					serviceStatus: 'running',
-					serviceKey: state.writerKey,
-				},
-				'service:restarted',
-				`service-key:${state.writerKey}`,
-			)
+			return startService(state)
 		}
 
 		case 'submit_artifact': {
@@ -576,15 +654,22 @@ export async function verifyAndinaPay(
 		evidence: `writer=${state.writerKey}; source=${state.keySource ?? 'none'}; retired=${state.retiredKeys.join(',') || 'none'}`,
 	})
 
+	const token = appliedToken(state)
+	const serviceToken = state.serviceToken.trim()
 	const q3 =
 		state.appPaymentsKey !== 'legacy-demo' &&
-		state.retiredKeys.includes('legacy-demo')
+		state.retiredKeys.includes('legacy-demo') &&
+		token !== '' &&
+		token !== ANDINAPAY_LEAKED_TOKEN &&
+		serviceToken !== '' &&
+		serviceToken !== ANDINAPAY_LEAKED_TOKEN
 	checks.push({
 		id: 'Q3',
 		kind: 'Q',
-		property: 'external-reader no exporta claves y app-payments ya no usa K1.',
+		property:
+			'external-reader no exporta claves y la API ya no usa el token filtrado.',
 		passed: q3,
-		evidence: `appPayments=${state.appPaymentsKey}; export=denied`,
+		evidence: `appPayments=${state.appPaymentsKey}; token=${token === ANDINAPAY_LEAKED_TOKEN ? 'filtrado' : 'rotado'}; service=${serviceToken === ANDINAPAY_LEAKED_TOKEN ? 'filtrado' : 'rotado'}`,
 	})
 
 	const historical = await decryptWith('R01', 'legacy-demo', 1)

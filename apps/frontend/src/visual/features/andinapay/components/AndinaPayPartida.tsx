@@ -25,7 +25,7 @@ const TEST_NAMES: Record<string, string> = {
 	B2: 'Escritura y lectura de una operación nueva',
 	Q1: 'Acceso a la copia operativa',
 	Q2: 'Custodia y escritura operativa',
-	Q3: 'Permisos y configuración de claves',
+	Q3: 'Token filtrado fuera de la API',
 	C1: 'Contraste con la copia histórica',
 	C2: 'Contraste con un registro independiente',
 	C3: 'Integridad de los datos cifrados',
@@ -75,16 +75,6 @@ export default function AndinaPayPartida() {
 	const [error, setError] = useState('')
 	const [confirmDelivery, setConfirmDelivery] = useState(false)
 	const [confirmDiagnosis, setConfirmDiagnosis] = useState(false)
-	const [records, setRecords] = useState<('R01' | 'R02')[]>([])
-	const [source, setSource] = useState<
-		'restricted-key-service' | 'restricted-runtime-file'
-	>('restricted-key-service')
-	const [scope, setScope] = useState<'head-only' | 'history-and-new-diff'>(
-		state.prevention.scope,
-	)
-	const [exception, setException] = useState<
-		'silent-bypass' | 'review-required'
-	>(state.prevention.exceptionPolicy)
 	const registry = useOptionalActivityRegistry()
 	const waitingConfirmation = Boolean(
 		snapshot.persistence?.pendingCheckpoint &&
@@ -115,7 +105,13 @@ export default function AndinaPayPartida() {
 		selection: Parameters<typeof selectionText>[0],
 	) => {
 		const text = selectionText(selection)
-		if (kind !== 'diagnosis' && selection && 'notes' in selection) return
+		if (
+			kind !== 'diagnosis' &&
+			kind !== 'decision' &&
+			selection &&
+			'notes' in selection
+		)
+			return
 		setError('')
 		setMessage('')
 		const deliverableDrafts: AndinaPayDeliverables =
@@ -419,8 +415,9 @@ export default function AndinaPayPartida() {
 											: work.decision}
 									</p>
 									<p className={styles.meta}>
-										{work.deliverables.decision
-											? `Revisión ${work.deliverables.decision.principal.revision} · `
+										{work.deliverables.decision &&
+										selectionNotes(work.deliverables.decision).length > 0
+											? `${selectionNotes(work.deliverables.decision).length} notas de Acciones · `
 											: ''}
 										la ejecución real se comprueba en la configuración y el
 										registro técnico.
@@ -441,221 +438,21 @@ export default function AndinaPayPartida() {
 							)}
 							{!work.deliverableDrafts.decision && work.decision.trim() ? (
 								<p className={styles.notice}>
-									Hay una justificación anterior conservada. Puedes usarla o
-									reemplazarla por una nota de Acciones.
+									Hay una justificación anterior conservada. Puedes usarla como
+									comentario adicional o reemplazarla por notas de Acciones.
 								</p>
 							) : null}
 							<p className={styles.muted}>
-								La etiqueta «Acciones» describe tu propuesta o lo que hiciste;
-								no demuestra por sí sola que el cambio se haya ejecutado. La
-								ejecución real se comprueba con el estado técnico del simulador
-								y su registro.
+								La etiqueta «Acciones» describe lo que hiciste; no demuestra por
+								sí sola que el cambio se haya ejecutado. Cambia el token en
+								Variables de entorno, reinicia el servicio en Despliegue y
+								contrasta el resultado con las comprobaciones.
 							</p>
-							<fieldset
-								disabled={frozen || busy || !work.decision.trim()}
-								className={styles.controls}
-							>
-								<legend>Controles del entorno simulado</legend>
-								<p className={styles.muted}>
-									Las operaciones aplican cambios al caso. Su ejecución no
-									significa que resuelvan el problema; deberás contrastar el
-									resultado.
-								</p>
-								<div className={styles.controlRow}>
-									<span>
-										Material de clave disponible para preparar: recovery-v2
-									</span>
-									<button
-										type="button"
-										onClick={() =>
-											run(
-												{ kind: 'stage_key', keyId: 'recovery-v2' },
-												'Material preparado en el entorno simulado.',
-											)
-										}
-									>
-										Preparar material
-									</button>
-								</div>
-								<div className={styles.controlRow}>
-									<label>
-										Ubicación de la clave
-										<select
-											value={source}
-											onChange={(event) =>
-												setSource(event.target.value as typeof source)
-											}
-										>
-											<option value="restricted-key-service">
-												Servicio de claves restringido
-											</option>
-											<option value="restricted-runtime-file">
-												Archivo de ejecución restringido
-											</option>
-										</select>
-									</label>
-									<button
-										type="button"
-										onClick={() =>
-											run(
-												{ kind: 'set_key_source', source },
-												'Ubicación de la clave actualizada. Faltan las comprobaciones.',
-											)
-										}
-									>
-										Aplicar ubicación
-									</button>
-								</div>
-								<div className={styles.controlRow}>
-									<div>
-										<span>Registros para el lote de migración</span>
-										<div className={styles.actions}>
-											{(['R01', 'R02'] as const).map((record) => (
-												<label className={styles.checkbox} key={record}>
-													<input
-														type="checkbox"
-														checked={records.includes(record)}
-														onChange={(event) =>
-															setRecords((previous) =>
-																event.target.checked
-																	? [...previous, record]
-																	: previous.filter(
-																			(entry) => entry !== record,
-																		),
-															)
-														}
-													/>
-													{record}
-												</label>
-											))}
-										</div>
-									</div>
-									<button
-										type="button"
-										disabled={!records.length}
-										onClick={() =>
-											run(
-												{ kind: 'rekey_records', records },
-												'Lote preparado; el estado publicado todavía no ha cambiado.',
-											)
-										}
-									>
-										Preparar lote
-									</button>
-									<button
-										type="button"
-										onClick={() =>
-											run(
-												{ kind: 'commit_recovery' },
-												'Operación de publicación ejecutada. Verifica sus efectos.',
-											)
-										}
-									>
-										Publicar recuperación
-									</button>
-								</div>
-								<div className={styles.controlRow}>
-									<span>Clave operativa anterior: legacy-demo</span>
-									<button
-										type="button"
-										onClick={() =>
-											run(
-												{ kind: 'retire_key_early', keyId: 'legacy-demo' },
-												'Retiro solicitado. Comprueba la continuidad de las operaciones.',
-											)
-										}
-									>
-										Retirar del uso operativo
-									</button>
-									<button
-										type="button"
-										onClick={() =>
-											run(
-												{
-													kind: 'restore_key_for_recovery',
-													keyId: 'legacy-demo',
-												},
-												'Disponibilidad de recuperación restablecida.',
-											)
-										}
-									>
-										Restaurar para recuperación
-									</button>
-								</div>
-								<div className={styles.controlRow}>
-									<label>
-										Alcance del control preventivo
-										<select
-											value={scope}
-											onChange={(event) =>
-												setScope(event.target.value as typeof scope)
-											}
-										>
-											<option value="head-only">Revisión actual</option>
-											<option value="history-and-new-diff">
-												Historial y cambios nuevos
-											</option>
-										</select>
-									</label>
-									<label>
-										Excepciones
-										<select
-											value={exception}
-											onChange={(event) =>
-												setException(event.target.value as typeof exception)
-											}
-										>
-											<option value="silent-bypass">
-												Omisión sin revisión
-											</option>
-											<option value="review-required">
-												Revisión requerida
-											</option>
-										</select>
-									</label>
-									<button
-										type="button"
-										onClick={() =>
-											run(
-												{
-													kind: 'configure_prevention',
-													scope,
-													exceptionPolicy: exception,
-												},
-												'Política preventiva actualizada.',
-											)
-										}
-									>
-										Aplicar política
-									</button>
-								</div>
-							</fieldset>
-							<details>
-								<summary>Configuración actual del caso</summary>
-								<dl className={styles.configuration}>
-									<dt>Escritor</dt>
-									<dd>{state.writerKey}</dd>
-									<dt>Ubicación de la clave</dt>
-									<dd>{state.keySource ?? 'Sin configurar'}</dd>
-									<dt>Registros</dt>
-									<dd>
-										{Object.entries(state.index)
-											.map(([id, ref]) => `${id}: ${ref.keyId}/v${ref.version}`)
-											.join(' · ')}
-									</dd>
-									<dt>Lote preparado</dt>
-									<dd>
-										{Object.keys(state.staged ?? {}).join(', ') || 'Ninguno'}
-									</dd>
-									<dt>Claves retiradas</dt>
-									<dd>{state.retiredKeys.join(', ') || 'Ninguna'}</dd>
-								</dl>
-							</details>
 							{!frozen && !serviceReady ? (
 								<p role="status" className={styles.notice}>
 									{state.serviceStatus !== 'running'
 										? 'El servicio de aplicación está detenido. Inícialo desde Despliegue para continuar.'
-										: 'El servicio aún usa la clave anterior. Abre Despliegue y reinícialo para que tome la clave nueva.'}
+										: 'El servicio aún usa el token anterior. Reinícialo desde Despliegue para que tome el token nuevo.'}
 								</p>
 							) : null}
 							{!frozen && (

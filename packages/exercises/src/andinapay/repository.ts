@@ -66,6 +66,9 @@ const GITIGNORE: RepositoryFile = {
 	lines: ['.env', '.venv/', '__pycache__/', '*.py[cod]'],
 }
 
+/** Credencial archivada que el aviso del incidente muestra filtrada. */
+export const ANDINAPAY_LEAKED_TOKEN = 'andinapay-demo-only-k1-7d13b59f'
+
 const ENV_LOCAL: RepositoryFile = {
 	path: '.env',
 	lines: [
@@ -73,7 +76,7 @@ const ENV_LOCAL: RepositoryFile = {
 		'APP_ENV=training',
 		'APP_PORT=8000',
 		'LOG_LEVEL=DEBUG',
-		'SETTLEMENT_ARCHIVE_TOKEN=andinapay-demo-only-k1-7d13b59f',
+		`SETTLEMENT_ARCHIVE_TOKEN=${ANDINAPAY_LEAKED_TOKEN}`,
 	],
 }
 
@@ -229,7 +232,7 @@ const APP_CONFIG: RepositoryFile = {
 		'# Settings retained for the v1 settlement archive importer.',
 		'LEGACY_KEY_ID = "legacy-demo"',
 		'SETTLEMENT_ARCHIVE_TOKEN = os.getenv("SETTLEMENT_ARCHIVE_TOKEN") or (',
-		'    "andinapay-demo-only-k1-7d13b59f"',
+		`    "${ANDINAPAY_LEAKED_TOKEN}"`,
 		')',
 		'LEGACY_KEY_MATERIAL = SETTLEMENT_ARCHIVE_TOKEN',
 		'',
@@ -656,7 +659,7 @@ export const ANDINAPAY_PROPOSED_CHANGE: RepositoryFile = {
 	lines: [
 		'# Copia propuesta en revisión; repite el token literal.',
 		'SETTLEMENT_ARCHIVE_TOKEN = (',
-		'    "andinapay-demo-only-k1-7d13b59f"',
+		`    "${ANDINAPAY_LEAKED_TOKEN}"`,
 		')',
 	],
 }

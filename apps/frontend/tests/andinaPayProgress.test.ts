@@ -73,6 +73,47 @@ describe('AndinaPay: productos, sincronización y entregas', () => {
 			notes: [note],
 		})
 	})
+	it('resuelve la intervención rotando el token y reiniciando el servicio', async () => {
+		const { store } = setup()
+		await diagnosis(store)
+		await store.run({
+			kind: 'save_environment',
+			environment: { SETTLEMENT_ARCHIVE_TOKEN: '' },
+		})
+		await expect(store.run({ kind: 'restart_service' })).rejects.toThrow(
+			'SETTLEMENT_ARCHIVE_TOKEN',
+		)
+		await store.run({
+			kind: 'save_environment',
+			environment: {
+				SETTLEMENT_ARCHIVE_TOKEN: 'andinapay-demo-only-k2-8f21c4a2',
+			},
+		})
+		expect(store.getSnapshot().state.serviceToken).toBe(
+			'andinapay-demo-only-k1-7d13b59f',
+		)
+		await store.run({ kind: 'restart_service' })
+		expect(store.getSnapshot().state.serviceToken).toBe(
+			'andinapay-demo-only-k2-8f21c4a2',
+		)
+		const report = await store.review()
+		expect(report.B).toBe(true)
+		expect(report.Q).toBe(true)
+	})
+
+	it('impide cambiar variables antes de sellar el diagnóstico', async () => {
+		const { store } = setup()
+		store.markNotice()
+		await expect(
+			store.run({
+				kind: 'save_environment',
+				environment: {
+					SETTLEMENT_ARCHIVE_TOKEN: 'andinapay-demo-only-k2-8f21c4a2',
+				},
+			}),
+		).rejects.toThrow('Sella tu diagnóstico')
+	})
+
 	it('advances and restores the phase after explicitly presenting without notes or text', async () => {
 		const { store, key, storage } = setup()
 		store.markNotice()

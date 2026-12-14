@@ -121,7 +121,7 @@ export function nubeAndinaNotificationFacts(
 			order: ORDER.resources,
 			tone: 'pending',
 			title: 'Materiales del caso',
-			text: 'En NubeAndina puedes consultar las sesiones, las muestras recibidas, los registros y el estado del servicio. En Visual Studio Code está el proyecto con sus dependencias. Contrasta esos recursos con el aviso; tú decides por dónde comenzar.',
+			text: 'En NubeAndina puedes consultar las sesiones, las muestras recibidas, los registros y el estado del servicio. En Visual Studio Code está el proyecto con sus dependencias. Contrasta esos recursos con el aviso.',
 			occurredAt: null,
 			revision: null,
 			pending: true,

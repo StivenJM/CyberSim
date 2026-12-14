@@ -48,6 +48,45 @@ test('muestra primero el encargo sin controles de solución y permite consultar 
 	).toBe(true)
 })
 
+test('la intervención se prepara con notas de Acciones y sin controles del entorno', async ({
+	page,
+}) => {
+	await page.addInitScript(
+		({ state, work }) => {
+			localStorage.setItem(
+				'cybersim:andinapay:1:case',
+				JSON.stringify({ state, work, noticeRead: true, revision: 3 }),
+			)
+			localStorage.setItem('cybersim:andinapay:1:notice', '1')
+		},
+		{
+			state: {
+				...createAndinaPayState(),
+				sealedDiagnosis: 'El token del archivo de liquidaciones se filtró.',
+			},
+			work: emptyAndinaPayWork(),
+		},
+	)
+	await page.goto('/fases-partida')
+	await page.getByRole('button', { name: /Intervención justificada/ }).click()
+	await expect(
+		page.getByText('Controles del entorno simulado', { exact: true }),
+	).toHaveCount(0)
+	await expect(
+		page.getByRole('button', { name: 'Preparar material', exact: true }),
+	).toHaveCount(0)
+	await expect(
+		page.getByRole('heading', { name: 'Preparar desde mis notas' }),
+	).toBeVisible()
+	await expect(
+		page.getByText(/Selecciona una o varias notas de Acciones/),
+	).toBeVisible()
+	await expect(
+		page.getByLabel('No usar ninguna nota en esta intervención'),
+	).toBeVisible()
+	await expect(page.getByText(/Cambia el token en/)).toBeVisible()
+})
+
 test('la navegación lateral entra a la oficina sin quedar atrapada en la partida', async ({
 	page,
 }) => {

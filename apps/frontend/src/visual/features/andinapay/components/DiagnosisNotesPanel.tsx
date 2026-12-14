@@ -1,13 +1,23 @@
 import {
-	type CaseDiagnosisSelection,
 	type CaseNoteRevisionCopy,
 	type CaseNoteSelection,
 	caseSelectionNotes,
 	caseSelectionText,
 } from '@cybersim/exercises'
+import type { ActivityNoteType } from '@cybersim/scenario-contract'
 import type { ActivityNote } from '../../activity-registry/ActivityRegistryProvider'
 import styles from '../styles/AndinaPayPartida.module.css'
 
+const TYPE_LABEL: Record<ActivityNoteType, string> = {
+	observation: 'Observaciones',
+	action: 'Acciones',
+}
+
+/**
+ * Selección de notas para un producto narrativo. El diagnóstico usa
+ * Observaciones; la intervención justificada usa Acciones. En ambos casos se
+ * fija la revisión elegida y el comentario adicional es opcional.
+ */
 export function DiagnosisNotesPanel({
 	notes,
 	selection,
@@ -16,6 +26,7 @@ export function DiagnosisNotesPanel({
 	disabled,
 	maxChars,
 	initialText,
+	noteType = 'observation',
 }: {
 	readonly notes: readonly ActivityNote[]
 	readonly selection: CaseNoteSelection | null
@@ -24,7 +35,10 @@ export function DiagnosisNotesPanel({
 	readonly disabled: boolean
 	readonly maxChars: number
 	readonly initialText: string
+	readonly noteType?: ActivityNoteType
 }) {
+	const product = noteType === 'observation' ? 'diagnóstico' : 'intervención'
+	const chip = TYPE_LABEL[noteType]
 	const selected = caseSelectionNotes(selection)
 	const additionalText = selection
 		? 'notes' in selection
@@ -34,7 +48,11 @@ export function DiagnosisNotesPanel({
 	const omitNotes = Boolean(
 		selection && 'notes' in selection && selection.omitNotes,
 	)
-	const change = (patch: Partial<CaseDiagnosisSelection>) =>
+	const change = (patch: {
+		notes?: readonly CaseNoteRevisionCopy[]
+		additionalText?: string
+		omitNotes?: boolean
+	}) =>
 		onChange({
 			notes: selected,
 			additionalText,
@@ -45,14 +63,13 @@ export function DiagnosisNotesPanel({
 		.filter((note) => note.state === 'active')
 		.flatMap((note) => {
 			const latest = note.revisions.at(-1)
-			if (!latest || (latest.noteType ?? 'observation') !== 'observation')
-				return []
+			if (!latest || (latest.noteType ?? 'observation') !== noteType) return []
 			const copy: CaseNoteRevisionCopy = selected.find(
 				(entry) => entry.noteId === note.id,
 			) ?? {
 				noteId: note.id,
 				revision: note.currentRevision,
-				noteType: 'observation',
+				noteType,
 				text: latest.text,
 				resourceRefs: latest.resourceRefs,
 			}
@@ -69,14 +86,14 @@ export function DiagnosisNotesPanel({
 	return (
 		<section
 			className={styles.deliverablePanel}
-			aria-label="Preparar diagnóstico desde mis notas"
+			aria-label={`Preparar ${product} desde mis notas`}
 		>
 			<header className={styles.deliverableHeader}>
 				<div>
 					<h3>Preparar desde mis notas</h3>
 					<p className={styles.muted}>
-						Selecciona una o varias notas de Observaciones, o indica que no
-						usarás ninguna. La revisión elegida se conserva al presentar.
+						Selecciona una o varias notas de {chip}, o indica que no usarás
+						ninguna. La revisión elegida se conserva al presentar.
 					</p>
 				</div>
 				<span className={styles.deliverableCount} data-overflow={overflow}>
@@ -85,8 +102,8 @@ export function DiagnosisNotesPanel({
 			</header>
 			{available.length === 0 ? (
 				<p className={styles.notice}>
-					No tienes notas de Observaciones. Puedes crear una nota o indicar que
-					no usarás ninguna.
+					No tienes notas de {chip}. Puedes crear una nota o indicar que no
+					usarás ninguna.
 				</p>
 			) : null}
 			<div className={styles.notePickList}>
@@ -97,7 +114,7 @@ export function DiagnosisNotesPanel({
 							key={copy.noteId}
 							className={styles.notePick}
 							data-active={checked}
-							data-note-type="observation"
+							data-note-type={noteType}
 						>
 							<input
 								type="checkbox"
@@ -115,11 +132,8 @@ export function DiagnosisNotesPanel({
 									})
 								}
 							/>
-							<span
-								className={styles.noteTypeChip}
-								data-note-type="observation"
-							>
-								Observaciones
+							<span className={styles.noteTypeChip} data-note-type={noteType}>
+								{chip}
 							</span>
 							<span className={styles.notePickTitle}>
 								{title} · v{copy.revision}
@@ -140,7 +154,8 @@ export function DiagnosisNotesPanel({
 						change({ omitNotes: event.target.checked, notes: [] })
 					}
 				/>
-				No usar ninguna nota en este diagnóstico
+				No usar ninguna nota en {noteType === 'observation' ? 'este' : 'esta'}{' '}
+				{product}
 			</label>
 			{onCreateNote ? (
 				<div className={styles.actions}>
@@ -150,11 +165,11 @@ export function DiagnosisNotesPanel({
 				</div>
 			) : null}
 			<div className={styles.field}>
-				<label htmlFor="diagnosis-additional-text">
+				<label htmlFor={`${noteType}-additional-text`}>
 					Comentario adicional (opcional)
 				</label>
 				<textarea
-					id="diagnosis-additional-text"
+					id={`${noteType}-additional-text`}
 					value={additionalText}
 					rows={4}
 					maxLength={maxChars}
@@ -173,7 +188,9 @@ export function DiagnosisNotesPanel({
 					<p className={styles.label}>Versión que se presentará</p>
 					{selected.map((copy) => (
 						<div key={copy.noteId}>
-							<p className={styles.meta}>Observaciones · v{copy.revision}</p>
+							<p className={styles.meta}>
+								{chip} · v{copy.revision}
+							</p>
 							<p className={styles.previewText}>{copy.text}</p>
 						</div>
 					))}

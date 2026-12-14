@@ -1,4 +1,5 @@
 import {
+	ANDINAPAY_LEAKED_TOKEN,
 	type AndinaPayCaseSnapshot,
 	type AndinaPayCaseWork,
 	type AndinaPayCommand,
@@ -41,7 +42,7 @@ export const ANDINAPAY_PHASES = [
 	{
 		name: 'Intervención justificada',
 		description:
-			'Decide cómo responder al problema que has diagnosticado. Justifica la prioridad y las alternativas consideradas; aplica tus cambios en el entorno simulado y procura conservar las operaciones legítimas.',
+			'Decide cómo responder al problema que has diagnosticado. Justifica la prioridad y las alternativas consideradas; cambia el token del archivo de liquidaciones en Variables de entorno y reinicia el servicio para que la API deje de usar la credencial filtrada.',
 		product: 'Decisión justificada y configuración resultante identificable.',
 	},
 	{
@@ -138,11 +139,16 @@ export function phaseRequirements({
 	const recoveryCommitted =
 		state.writerKey === 'recovery-v2' &&
 		state.retiredKeys.includes('legacy-demo')
+	const appliedToken = (state.environment.SETTLEMENT_ARCHIVE_TOKEN ?? '').trim()
 	return [
 		[['Aviso del incidente consultado', noticeRead]],
 		[['Diagnóstico inicial presentado', state.sealedDiagnosis !== null]],
 		[
 			['Decisión y alternativas registradas', Boolean(work.decision.trim())],
+			[
+				'Token filtrado reemplazado',
+				appliedToken !== '' && appliedToken !== ANDINAPAY_LEAKED_TOKEN,
+			],
 			[
 				'Intervención preparada para contrastar',
 				work.interventionReady || state.artifactSubmitted,
@@ -154,7 +160,7 @@ export function phaseRequirements({
 			...(recoveryCommitted
 				? [
 						[
-							'Servicio reiniciado con la clave nueva',
+							'Servicio reiniciado con el token nuevo',
 							state.serviceKey === 'recovery-v2',
 						] as [string, boolean],
 					]

@@ -257,7 +257,7 @@ export function talentoAndinoNotificationFacts(
 		order: ORDER.resources,
 		tone: 'pending',
 		title: 'Materiales del caso',
-		text: 'En el Portal TalentoAndino puedes revisar las postulaciones, los archivos y los registros. En Visual Studio Code están los requisitos y la configuración del servicio. Contrasta esos materiales con el aviso; tú decides por dónde comenzar.',
+		text: 'En el Portal TalentoAndino puedes revisar las postulaciones, los archivos y los registros. En Visual Studio Code están los requisitos y la configuración del servicio. Contrasta esos materiales con el aviso.',
 		occurredAt: null,
 		revision: null,
 		pending: !confirmedDiagnosis,

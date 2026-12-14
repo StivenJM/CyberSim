@@ -15,7 +15,7 @@ pendiente.
 
 | Caso | Módulo | Estado inicial | Ruta de referencia | Comprobaciones |
 |---|---|---|---|---|
-| AndinaPay (CWE-321) | `src/andinapay` | K1 activa, índice R01/R02 con K1 | stage K2 → fuente restringida → recifrar R01/R02 → publicar → prevención | B1, B2, Q1–Q3, C1–C5 |
+| AndinaPay (CWE-321) | `src/andinapay` | token filtrado en `.env`, copia R01/R02 con K1 | rotar `SETTLEMENT_ARCHIVE_TOKEN` → reiniciar `app-payments` (recuperación y prevención aplicadas por el reinicio) | B1, B2, Q1–Q3, C1–C5 |
 | BibliotecaViva (CWE-89) | `src/bibliotecaviva` | concat, un título, sesión S101, SQLite en worker | separar consulta y valores, identidad de sesión, prueba del reporte | BV-S-B, BV-S-Q, BV-S-C, BV-S-report |
 | TalentoAndino (CWE-434) | `src/talentoandino` | V0/L0/N0/S0/D0/P0 | V2/L1/N1 + S1 o S2 + D1 + P1, cuarentena y migración | TA-B1, TA-B2, TA-Q1–Q6, TA-C1 |
 | AndeanLogix (CWE-306) | `src/andeanlogix` | ui_only, bypass activo, ingreso público | server_roles, sin bypass, ops_only | B306, Q306, C306 |

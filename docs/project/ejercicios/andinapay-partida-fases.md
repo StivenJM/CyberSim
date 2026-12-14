@@ -16,11 +16,11 @@ Los textos literales, productos y nombres se mantienen en `ANDINAPAY_PHASES`; lo
 | --- | --- | --- | --- |
 | Familiarización | Comprender el encargo, distinguir afirmaciones y consultar fuentes en cualquier orden | Aviso consultado y al menos una fuente incorporada | Referencias reales añadidas desde las herramientas |
 | Diagnóstico fundamentado | Proponer mecanismo, alcance y límites con referencias concretas | Diagnóstico no vacío sellado explícitamente | Texto inicial y copia de las referencias citadas en ese momento |
-| Intervención justificada | Priorizar una decisión, considerar alternativas y aplicar controles del simulador | Decisión registrada y confirmación de pasar a verificación | Decisión, configuración resultante y operaciones del modelo |
+| Intervención justificada | Priorizar una decisión, considerar alternativas y rotar el token del archivo de liquidaciones | Decisión registrada, token reemplazado y confirmación de pasar a verificación | Decisión desde notas de Acciones y configuración resultante del reinicio |
 | Verificación y entrega técnica | Elegir pruebas, anticipar resultados e interpretarlos | Prueba propia, interpretación, revisión automática de la versión y confirmación de congelación | Predicciones, resultados propios e historial, batería automática separada y copia técnica con revisión y hash |
 | Informe y cierre | Comunicar hallazgos, decisión, alcance, exposición residual y desconocidos | Informe no vacío vinculado a la entrega técnica | Texto final, fechas y expediente exportable |
 
-Las consignas futuras pueden consultarse. Los controles de intervención se habilitan después del diagnóstico y la justificación. Los indicadores distinguen «Pendiente», «En curso» y «Producto registrado»; la selección visual de una fase no modifica el avance real.
+Las consignas futuras pueden consultarse. Las variables del entorno y el servicio se habilitan para editar después del diagnóstico; la fase se prepara con notas de Acciones y un comentario opcional. Los indicadores distinguen «Pendiente», «En curso» y «Producto registrado»; la selección visual de una fase no modifica el avance real.
 
 ## Elementos de interfaz
 
@@ -29,7 +29,8 @@ Las consignas futuras pueden consultarse. Los controles de intervención se habi
 - Panel de fase: explicación, producto esperado, requisitos registrados y acciones pertinentes.
 - Expediente lateral: fuentes, diagnóstico, pruebas de la versión actual, entrega técnica e informe. Los contadores expresan hechos registrados, no una nota.
 - Diagnóstico inicial con confirmación de sellado; no se sobrescribe después de ver opciones de intervención.
-- Intervención con controles del modelo de dominio: material de clave, fuente, lote, publicación, retiro/restauración y prevención. No se aplica una solución con un solo botón ni se preseleccionan registros para migrar.
+- Intervención preparada como el diagnóstico: notas de Acciones con revisión fijada, opción explícita de no usar ninguna y comentario adicional opcional. No hay panel de controles ni selección de registros para migrar.
+- El cambio técnico ocurre en las aplicaciones del escritorio: «Variables de entorno» guarda el token nuevo del archivo de liquidaciones y «Despliegue» reinicia `app-payments` para que lo tome. Reiniciar sin token se rechaza; un token distinto del filtrado aplica la recuperación de la copia operativa y la prevención.
 - Verificación: pruebas elegibles con predicción previa, resultado observable e interpretación escrita. Una batería automática comprueba la versión, pero no se presenta como selección propia del estudiante.
 - Confirmación específica antes de congelar; informe final y exportación JSON con huella SHA-256.
 - Superficies grises, estados de color discretos, foco de teclado y estados textuales; sin resplandores. El diseño se apila en anchos pequeños.
@@ -38,7 +39,7 @@ Las consignas futuras pueden consultarse. Los controles de intervención se habi
 
 Un almacén compartido por estudiante sustituye las copias independientes de estado del escritorio y Partida. Las operaciones asíncronas se serializan para no perder fuentes añadidas simultáneamente. La lectura del aviso notifica inmediatamente al resto de las vistas. Se migra el formato anterior `{ state }`.
 
-Cambiar controles invalida los resultados de la configuración anterior y la revisión automática; el historial de pruebas previas permanece conservado. La entrega técnica incluye copia de estado, decisión, resultados esperados, interpretación, pruebas y comprobación automática, identificada por revisión, fecha y huella. Después de congelarla solo se puede completar el informe; después del informe no se sobrescribe el expediente.
+Cambiar variables o reiniciar el servicio invalida los resultados de la configuración anterior y la revisión automática; el historial de pruebas previas permanece conservado. La entrega técnica incluye copia de estado, decisión, resultados esperados, interpretación, pruebas y comprobación automática, identificada por revisión, fecha y huella. Después de congelarla solo se puede completar el informe; después del informe no se sobrescribe el expediente.
 
 Los errores de almacenamiento, de operación y del registro remoto se muestran por separado; un fallo técnico no se convierte en un juicio sobre el estudiante. Se permite exportar el expediente aun si el registro remoto falla.
 

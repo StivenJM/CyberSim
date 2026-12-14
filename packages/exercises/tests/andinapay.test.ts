@@ -18,6 +18,7 @@ import {
 	ANDINAPAY_ARTIFACTS,
 	ANDINAPAY_CHECKOUT_FILES,
 	ANDINAPAY_ENV_VARIABLES,
+	ANDINAPAY_LEAKED_TOKEN,
 	ANDINAPAY_PROPOSED_CHANGE,
 	ANDINAPAY_REVISIONS,
 	diffRevisionsRows,
@@ -30,6 +31,7 @@ import {
 	prepareAndinaPaySnapshot,
 	selectionText,
 } from '../src/andinapay/submission.js'
+import { assertCaseDeliverables } from '../src/caseNotes.js'
 
 async function recovered(): Promise<AndinaPayState> {
 	let state = createAndinaPayState()
@@ -63,6 +65,36 @@ function unwrap(
 ): AndinaPayState {
 	if (!result.ok) throw new Error(`${result.code}: ${result.detail}`)
 	return result.state
+}
+
+const ROTATED_TOKEN = 'andinapay-demo-only-k2-8f21c4a2'
+
+function withToken(state: AndinaPayState, token: string): AndinaPayState {
+	return {
+		...state,
+		environment: {
+			...state.environment,
+			SETTLEMENT_ARCHIVE_TOKEN: token,
+		},
+	}
+}
+
+async function rotated(): Promise<AndinaPayState> {
+	let state = createAndinaPayState()
+	state = unwrap(
+		await applyAndinaPay(state, {
+			kind: 'submit_diagnosis',
+			text: 'El token de archivo se filtró y la API lo sigue usando.',
+		}),
+	)
+	state = unwrap(
+		await applyAndinaPay(state, {
+			kind: 'save_environment',
+			environment: withToken(state, ROTATED_TOKEN).environment,
+		}),
+	)
+	state = unwrap(await applyAndinaPay(state, { kind: 'restart_service' }))
+	return state
 }
 
 describe('andinaPay fixtures', () => {
@@ -232,13 +264,80 @@ describe('andinaPay exercise', () => {
 		expect(report.C.C4).toBe(false)
 	})
 
-	it('reaches B and Q through the declared recovery route', async () => {
-		const report = await verifyAndinaPay(await recovered())
+	it('reaches B and Q by rotating the token and restarting the service', async () => {
+		const report = await verifyAndinaPay(await rotated())
 
 		expect(report.B).toBe(true)
 		expect(report.Q).toBe(true)
-		expect(report.C.C4).toBe(false)
-		expect(report.residualExposure).toBe(true)
+		expect(report.C.C4).toBe(true)
+		expect(report.residualExposure).toBe(false)
+	})
+
+	it('keeps the leaked credential in operation until the restart applies it', async () => {
+		let state = unwrap(
+			await applyAndinaPay(createAndinaPayState(), {
+				kind: 'submit_diagnosis',
+				text: 'El token de archivo se filtró.',
+			}),
+		)
+		state = unwrap(
+			await applyAndinaPay(state, {
+				kind: 'save_environment',
+				environment: withToken(state, ROTATED_TOKEN).environment,
+			}),
+		)
+
+		expect(state.environment.SETTLEMENT_ARCHIVE_TOKEN).toBe(ROTATED_TOKEN)
+		expect(state.serviceToken).toBe(ANDINAPAY_LEAKED_TOKEN)
+		expect((await verifyAndinaPay(state)).Q).toBe(false)
+
+		state = unwrap(await applyAndinaPay(state, { kind: 'restart_service' }))
+		expect(state.serviceToken).toBe(ROTATED_TOKEN)
+		expect(state.index.R01).toEqual({ keyId: 'recovery-v2', version: 2 })
+		expect(state.index.R02).toEqual({ keyId: 'recovery-v2', version: 2 })
+		expect(state.retiredKeys).toContain('legacy-demo')
+		expect((await verifyAndinaPay(state)).Q).toBe(true)
+	})
+
+	it('does not rotate while the leaked token stays configured', async () => {
+		let state = unwrap(
+			await applyAndinaPay(createAndinaPayState(), {
+				kind: 'submit_diagnosis',
+				text: 'El token de archivo se filtró.',
+			}),
+		)
+		state = unwrap(
+			await applyAndinaPay(state, {
+				kind: 'save_environment',
+				environment: withToken(state, ANDINAPAY_LEAKED_TOKEN).environment,
+			}),
+		)
+		state = unwrap(await applyAndinaPay(state, { kind: 'restart_service' }))
+
+		expect(state.writerKey).toBe('legacy-demo')
+		expect(state.index.R01).toEqual({ keyId: 'legacy-demo', version: 1 })
+		expect((await verifyAndinaPay(state)).Q).toBe(false)
+	})
+
+	it('refuses to start the service without a token', async () => {
+		const state = withToken(createAndinaPayState(), '')
+		const stopped = unwrap(
+			await applyAndinaPay(state, { kind: 'stop_service' }),
+		)
+		const outcome = await applyAndinaPay(stopped, { kind: 'start_service' })
+
+		expect(outcome).toMatchObject({ ok: false, code: 'TOKEN_REQUIRED' })
+		expect((await verifyAndinaPay(stopped)).B).toBe(true)
+	})
+
+	it('rejects environment values that the case does not declare', async () => {
+		const state = createAndinaPayState()
+		expect(
+			await applyAndinaPay(state, {
+				kind: 'save_environment',
+				environment: { PATH: '/usr/bin' },
+			}),
+		).toMatchObject({ ok: false, code: 'CONFIGURATION_REJECTED' })
 	})
 
 	it('fails the legitimate function when K1 is retired before migrating', async () => {
@@ -415,6 +514,57 @@ describe('andinaPay exercise', () => {
 		).rejects.toThrow('no coincide')
 	})
 
+	it('accepts action notes and an optional comment for the decision deliverable', () => {
+		const actionCopy = {
+			noteId: 'note-action',
+			revision: 2,
+			noteType: 'action' as const,
+			text: 'Roté el token del archivo de liquidaciones y reinicié la API.',
+			resourceRefs: [],
+		}
+		const snapshot = {
+			state: createAndinaPayState(),
+			work: {
+				...emptyAndinaPayWork(),
+				decision: actionCopy.text,
+				deliverableDrafts: {
+					...emptyAndinaPayDeliverables(),
+					decision: {
+						notes: [actionCopy],
+						additionalText:
+							'Reinicié el servicio para que tome el token nuevo.',
+						omitNotes: false,
+					},
+				},
+			},
+			noticeRead: true,
+			revision: 0,
+			storageError: null,
+		}
+		const parsed = parseAndinaPaySnapshot(snapshot)
+
+		expect(parsed.work.deliverableDrafts.decision).toMatchObject({
+			notes: [actionCopy],
+			additionalText: 'Reinicié el servicio para que tome el token nuevo.',
+		})
+		expect(() =>
+			parseAndinaPaySnapshot({
+				...snapshot,
+				work: {
+					...snapshot.work,
+					deliverableDrafts: {
+						...snapshot.work.deliverableDrafts,
+						decision: {
+							notes: [{ ...actionCopy, noteType: 'observation' }],
+							additionalText: '',
+							omitNotes: false,
+						},
+					},
+				},
+			}),
+		).toThrow('Acciones')
+	})
+
 	it('accepts legacy work without note labels as observations', () => {
 		const snapshot = {
 			state: { ...createAndinaPayState(), evidence: ['AP-H2'] },
@@ -441,5 +591,105 @@ describe('andinaPay exercise', () => {
 		const parsed = parseAndinaPaySnapshot(snapshot)
 		expect(parsed.work.deliverableDrafts).toEqual(emptyAndinaPayDeliverables())
 		expect(parsed.work.deliverables).toEqual(emptyAndinaPayDeliverables())
+	})
+})
+
+describe('andinaPay formato persistido anterior', () => {
+	const legacyState = () => {
+		const state: Partial<AndinaPayState> = {
+			...createAndinaPayState(),
+			sealedDiagnosis: 'Diagnóstico previo.',
+			artifactSubmitted: true,
+		}
+		delete state.environment
+		delete state.serviceToken
+		return state as AndinaPayState
+	}
+
+	it('rellena environment y serviceToken al cargar un expediente antiguo', () => {
+		const parsed = parseAndinaPaySnapshot({
+			state: legacyState(),
+			work: emptyAndinaPayWork(),
+			noticeRead: true,
+			revision: 3,
+			storageError: null,
+		})
+
+		expect(parsed.state.environment.SETTLEMENT_ARCHIVE_TOKEN).toBe(
+			ANDINAPAY_LEAKED_TOKEN,
+		)
+		expect(parsed.state.serviceToken).toBe(ANDINAPAY_LEAKED_TOKEN)
+	})
+
+	it('permite presentar el informe de una entrega congelada antes del cambio', async () => {
+		const previous = {
+			state: legacyState(),
+			work: {
+				...emptyAndinaPayWork(),
+				decision: 'Decisión previa.',
+				interpretation: 'Interpretación previa.',
+				interventionReady: true,
+			},
+			noticeRead: true,
+			revision: 4,
+			storageError: null,
+		}
+		const candidate = {
+			...previous,
+			state: {
+				...createAndinaPayState(),
+				sealedDiagnosis: 'Diagnóstico previo.',
+				artifactSubmitted: true,
+			},
+			work: { ...previous.work, reportDraft: 'Informe final.' },
+		}
+
+		const prepared = await prepareAndinaPaySnapshot({
+			snapshot: candidate,
+			previous,
+			checkpoint: 'report',
+			serverRevision: 5,
+			storedAt: '2026-12-05T00:00:00.000Z',
+		})
+
+		expect(prepared.snapshot.work.reportDraft).toBe('Informe final.')
+		expect(prepared.snapshot.state.artifactSubmitted).toBe(true)
+	})
+
+	it('acepta el entregable decision con notas de Acciones y conserva el formato anterior', () => {
+		const copy = (noteType: 'observation' | 'action', noteId = 'n-1') => ({
+			noteId,
+			revision: 2,
+			noteType,
+			text: 'texto',
+			resourceRefs: [],
+		})
+		const decision = {
+			notes: [copy('action')],
+			additionalText: '',
+			omitNotes: false,
+		}
+		const deliverables = (value: unknown) => ({
+			diagnosis: null,
+			decision: value,
+			interpretation: null,
+			report: null,
+		})
+
+		expect(() =>
+			assertCaseDeliverables(deliverables(decision), 'work'),
+		).not.toThrow()
+		expect(() =>
+			assertCaseDeliverables(
+				deliverables({ ...decision, notes: [copy('observation')] }),
+				'work',
+			),
+		).toThrow('selecciona notas de Acciones')
+		expect(() =>
+			assertCaseDeliverables(
+				deliverables({ principal: copy('action'), supporting: [] }),
+				'work',
+			),
+		).not.toThrow()
 	})
 })

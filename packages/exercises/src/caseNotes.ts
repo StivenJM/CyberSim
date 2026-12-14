@@ -40,7 +40,7 @@ export type CaseNoteSelection =
 
 export type CaseDeliverables = Readonly<{
 	diagnosis: CaseNoteSelection | null
-	decision: CaseDeliverableSelection | null
+	decision: CaseNoteSelection | null
 	interpretation: CaseDeliverableSelection | null
 	report: CaseDeliverableSelection | null
 }>
@@ -136,10 +136,10 @@ export function assertCaseDeliverableCopy(
 export function assertCaseDeliverableSelection(
 	value: unknown,
 	label: string,
-	diagnosis = false,
+	notesType?: 'observation' | 'action',
 ): void {
 	assert(isCaseObject(value), `${label}: preparación inválida.`)
-	if (diagnosis && 'notes' in value) {
+	if (notesType && 'notes' in value) {
 		assert(
 			Array.isArray(value.notes) &&
 				value.notes.length <= 11 &&
@@ -147,13 +147,13 @@ export function assertCaseDeliverableSelection(
 				value.additionalText.length <= 5000 &&
 				typeof value.omitNotes === 'boolean' &&
 				(!value.omitNotes || value.notes.length === 0),
-			`${label}: selección de diagnóstico inválida.`,
+			`${label}: selección de notas inválida.`,
 		)
 		for (const [index, copy] of value.notes.entries()) {
 			assertCaseDeliverableCopy(copy, `${label}.notes[${index}]`)
 			assert(
-				copy.noteType === 'observation',
-				`${label}: selecciona notas de Observaciones.`,
+				copy.noteType === notesType,
+				`${label}: selecciona notas de ${notesType === 'action' ? 'Acciones' : 'Observaciones'}.`,
 			)
 		}
 		assert(
@@ -186,7 +186,11 @@ export function assertCaseDeliverables(value: unknown, label: string): void {
 			assertCaseDeliverableSelection(
 				selection,
 				`${label}.${kind}`,
-				kind === 'diagnosis',
+				kind === 'diagnosis'
+					? 'observation'
+					: kind === 'decision'
+						? 'action'
+						: undefined,
 			)
 	}
 }

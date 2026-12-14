@@ -20,7 +20,7 @@ Lee primero el resumen y sigue después la guía si aún no tienes el entorno pr
 | Implementar después los ejercicios investigados | [Guía específica](guides/implementar-ejercicios-investigados.md), [arquitectura propuesta](architecture/escenarios-investigativos.md) y [plan canónico](project/ejercicios/plan-implementacion.md) |
 | Comprender o crear escenarios | [Arquitectura modular](architecture/escenarios-modulares.md), [guía de creación](guides/escenarios.md) y [motor ECS](architecture/simulacion-ecs.md) |
 | Investigar un módulo, contrato o integración | [Índice técnico](architecture/README.md) y [arquitectura Docker](architecture/desarrollo-docker.md) |
-| Ejecutar checks o mantener el proyecto | [Pruebas y calidad](guides/pruebas-y-calidad.md) y [mantenimiento](guides/mantenimiento.md) |
+| Ejecutar checks o mantener el proyecto | [Estándar oficial de testing](guides/estandar-de-testing.md), [pruebas y calidad](guides/pruebas-y-calidad.md) y [mantenimiento](guides/mantenimiento.md) |
 | Comprender requisitos y comportamiento de usuarios | [Proyecto](project/README.md), [HUs](project/historias-de-usuario.md) y [uso del sistema](guides/uso-del-sistema.md) |
 | Saber por qué se eligió una solución | [Decisiones D01–D26](project/decisiones-desarrollo-docker.md), [ADRs](project/adrs/README.md) y [auditoría](architecture/auditoria-desarrollo-docker.md) |
 | Consultar evidencia, límites y configuración pendiente | [Estado del entorno](project/estado-desarrollo-docker.md), [riesgos](project/riesgos-y-pendientes.md) y [revisión del sistema](architecture/revision-del-sistema.md) |

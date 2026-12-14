@@ -1,6 +1,6 @@
 # Mantenimiento para humanos y asistentes de IA
 
-Esta guía permite localizar cambios y preservar el comportamiento del producto. Describe la estructura existente; no sustituye las instrucciones del usuario o las reglas del repositorio que existan en una sesión de trabajo.
+Esta guía permite localizar cambios y preservar el comportamiento del producto. Describe la estructura existente; no sustituye las instrucciones del usuario o las reglas del repositorio que existan en una sesión de trabajo. Antes de modificar código, pruebas, ejercicios, contratos, infraestructura o workflows, consulta el [estándar oficial de testing](estandar-de-testing.md).
 
 ## Reconocer el estado de trabajo
 
@@ -23,11 +23,11 @@ Para trabajo asociado a una funcionalidad, consultar [el catálogo de HUs](../pr
 | Autorización | Middleware, router, caso de uso y ownership del recurso | [Seguridad](../architecture/seguridad.md), [ADR 0005](../project/adrs/0005-autorizacion-en-servidor.md) |
 | Persistencia | Puerto/repo, `schema.prisma`, migraciones | [Datos](../architecture/modelo-de-datos.md), [operación](operacion-y-despliegue.md) |
 | Nivel educativo | Definición, índice, metadatos en ambas apps, exportador | [Escenarios](escenarios.md), [reglas](../project/reglas-funcionales.md) |
-| Regla simulada | `ecs/systems`, controller, componentes y hooks consumidores | [ECS](../architecture/simulacion-ecs.md), [pruebas](pruebas-y-calidad.md) |
+| Regla simulada | `ecs/systems`, controller, componentes y hooks consumidores | [ECS](../architecture/simulacion-ecs.md), [estándar de testing](estandar-de-testing.md) |
 | Chat/RAG/audio | Fachada cliente, repo nativo, servicios y prompt | [Integraciones](../architecture/integraciones.md), [configuración](configuracion.md) |
 | n8n | Adaptador, DTO/caso de uso y consumidor frontend | [API](../architecture/api-http.md), [integraciones](../architecture/integraciones.md) |
 | URL API | Config central, adaptadores chat/generador, hook análisis, Vite | [Configuración](configuracion.md), [frontend](../architecture/frontend.md) |
-| Proceso de validación | Scripts por workspace, configs y CI | [Pruebas](pruebas-y-calidad.md) |
+| Proceso de validación | Scripts por workspace, configs y CI | [Estándar de testing](estandar-de-testing.md), [pruebas y calidad](pruebas-y-calidad.md) |
 
 ## Implementar una funcionalidad backend
 

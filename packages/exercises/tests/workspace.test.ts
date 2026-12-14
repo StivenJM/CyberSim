@@ -11,14 +11,23 @@ import {
 } from '../src/workspace.js'
 
 describe('exercise workspace views', () => {
-	it('registers a closed view set per case with a single always-available expediente', () => {
+	it('registers a closed view set per case with the investigation material always available', () => {
 		for (const caseId of INVESTIGATED_CASE_IDS) {
 			const views = INVESTIGATED_CASES[caseId].views
 			expect(views.length).toBeGreaterThanOrEqual(5)
 			expect(new Set(views.map((view) => view.id)).size).toBe(views.length)
 			const always = views.filter((view) => view.gate === 'always')
-			expect(always).toHaveLength(1)
-			expect(always[0]?.id).toBe('expediente')
+			if (caseId === 'cwe-306-andeanlogix') {
+				expect(always.map((view) => view.id)).toEqual([
+					'expediente',
+					'peticiones',
+					'sesiones',
+					'rutas',
+				])
+			} else {
+				expect(always).toHaveLength(1)
+				expect(always[0]?.id).toBe('expediente')
+			}
 			for (const view of views) {
 				expect(view.label.trim().length).toBeGreaterThan(0)
 				expect(view.description.trim().length).toBeGreaterThan(0)
@@ -28,11 +37,13 @@ describe('exercise workspace views', () => {
 		}
 	})
 
-	it('offers only the A0 view before the diagnosis is sealed', () => {
+	it('offers the A0 investigation views before the diagnosis is sealed', () => {
 		for (const caseId of INVESTIGATED_CASE_IDS) {
-			expect(availableViewIds(caseId, { diagnosisSealed: false })).toEqual([
-				'expediente',
-			])
+			expect(availableViewIds(caseId, { diagnosisSealed: false })).toEqual(
+				caseId === 'cwe-306-andeanlogix'
+					? ['expediente', 'peticiones', 'sesiones', 'rutas']
+					: ['expediente'],
+			)
 			expect(firstAvailableView(caseId, { diagnosisSealed: false })).toBe(
 				'expediente',
 			)

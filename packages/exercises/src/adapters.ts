@@ -93,57 +93,25 @@ function rejected(error: string): AdapterResult {
 
 const ANDINAPAY_ACTIONS: readonly ExerciseAction[] = [
 	{
-		id: 'stage-key',
-		label: 'Preparar K2 para migración',
+		id: 'rotate-token',
+		label: 'Rotar el token del archivo de liquidaciones',
 		apply: async (state) =>
 			toResult(
 				await applyAndinaPay(state as AndinaPayState, {
-					kind: 'stage_key',
-					keyId: 'recovery-v2',
+					kind: 'save_environment',
+					environment: {
+						SETTLEMENT_ARCHIVE_TOKEN: 'andinapay-demo-only-k2-8f21c4a2',
+					},
 				}),
 			),
 	},
 	{
-		id: 'restricted-source',
-		label: 'Fijar fuente de clave restringida',
+		id: 'restart-service',
+		label: 'Reiniciar app-payments con el token nuevo',
 		apply: async (state) =>
 			toResult(
 				await applyAndinaPay(state as AndinaPayState, {
-					kind: 'set_key_source',
-					source: 'restricted-key-service',
-				}),
-			),
-	},
-	{
-		id: 'rekey',
-		label: 'Recifrar R01 y R02 en staged',
-		apply: async (state) =>
-			toResult(
-				await applyAndinaPay(state as AndinaPayState, {
-					kind: 'rekey_records',
-					records: ['R01', 'R02'],
-				}),
-			),
-	},
-	{
-		id: 'commit',
-		label: 'Publicar recuperación',
-		apply: async (state) =>
-			toResult(
-				await applyAndinaPay(state as AndinaPayState, {
-					kind: 'commit_recovery',
-				}),
-			),
-	},
-	{
-		id: 'prevention',
-		label: 'Configurar prevención',
-		apply: async (state) =>
-			toResult(
-				await applyAndinaPay(state as AndinaPayState, {
-					kind: 'configure_prevention',
-					scope: 'history-and-new-diff',
-					exceptionPolicy: 'review-required',
+					kind: 'restart_service',
 				}),
 			),
 	},

@@ -1,6 +1,6 @@
 # Guía de calidad para desarrolladores
 
-Los recorridos de navegador con frontend, API y PostgreSQL reales tienen su propia [guía de tests de integración](tests-de-integracion.md). Incluyen reset protegido, datos de instalación y HUs de ambos perfiles; se ejecutan aparte de los checks habituales y de GitHub Actions.
+Las pruebas de integración con Express y PostgreSQL real tienen su propia [guía de tests de integración](tests-de-integracion.md). Se ejecutan en CI en un job paralelo con presupuesto global de 180 s; no hay pruebas E2E ni Playwright.
 
 Esta guía explica cómo comprobar que un cambio de CyberSim conserva el lint, el formato, los tipos, los tests y el build. Ejecuta los comandos desde la raíz del repositorio y repite los checks afectados después de corregir un fallo. Un build correcto confirma la compilación; las pruebas y verificaciones de ejecución cubren riesgos diferentes.
 
@@ -11,7 +11,7 @@ Puedes comprobar la calidad en Docker o con Node en el host. Usa una sola ruta p
 | Entorno | Preparación | Cuándo usarlo |
 |---|---|---|
 | Docker | Docker Desktop iniciado, configuración local inicializada e imagen tools reconstruida | Validar con las dependencias Linux que usa el entorno de desarrollo |
-| Host | Node >=22.13.0 y pnpm 12.14.0; Docker y CI usan Node 24.22.0 | Trabajar directamente con Node y ejecutar Playwright localmente |
+| Host | Node >=22.13.0 y pnpm 12.14.0; Docker y CI usan Node 24.22.0 | Trabajar directamente con Node, componentes (happy-dom) e integración con PostgreSQL |
 
 Las versiones de pnpm y Biome están fijadas en [el manifiesto raíz](../../package.json). Si el repositorio acaba de clonarse, sigue primero [desarrollo local](desarrollo-local.md). Los checks básicos no necesitan credenciales de OpenAI, Google Drive ni SMTP.
 
@@ -49,7 +49,7 @@ El comando pnpm debe mostrar la versión declarada en packageManager. Con Corepa
 |---|---|---|
 | Lint, formato e imports | `pnpm lint` | Biome termina con código 0, sin errores ni advertencias |
 | Tipos | `pnpm typecheck` | TypeScript termina correctamente en frontend y backend |
-| Tests unitarios y contratos sin base | `pnpm test` | Ningún test falla; las omisiones se explican antes de aceptar el cambio |
+| Pruebas rápidas sin PostgreSQL | `pnpm test` | Pasan unitarias, componentes, infraestructura e integración headless sin base |
 | Build | `pnpm build` | Se generan los artefactos de ambas apps sin errores |
 
 En PowerShell, este bloque ejecuta los checks en orden y se detiene ante el primer fallo.
@@ -72,7 +72,7 @@ foreach ($check in @('lint', 'typecheck', 'test', 'build')) {
 }
 ```
 
-No continúes al commit si un comando falla. En particular, que build termine correctamente no compensa un fallo de lint, tipos o tests. Las seis pruebas backend que requieren PostgreSQL se omiten en el test básico cuando CYBERSIM_TEST_DATABASE no está activado; ejecútalas mediante la base aislada del apartado 4 cuando corresponda, sin apuntarlas a una base de trabajo.
+No continúes al commit si un comando falla. En particular, que build termine correctamente no compensa un fallo de lint, tipos o tests. Las pruebas que requieren PostgreSQL viven en `pnpm test:integration`, que crea una base desechable y falla ante omisiones, suites vacías o ejecución incompleta.
 
 ## 3. Mantener lint y formato con Biome
 
@@ -103,59 +103,24 @@ No desactives reglas globales ni agregues supresiones solo para hacer pasar un c
 ### Unitarias y pruebas por workspace
 
 ```powershell
-pnpm --filter @cybersim/frontend test
-pnpm --filter @cybersim/backend test
-pnpm --filter @cybersim/frontend coverage
+pnpm test:unit
+pnpm test:components
+pnpm test:integration:fast
+pnpm test:integration
+pnpm coverage
 ```
 
 En Docker, antepón `docker compose --profile tools run --rm --no-deps tools` a cada comando. Los filtros también permiten ejecutar lint, typecheck y build de una sola app durante el desarrollo; la validación antes de entregar debe cubrir ambas.
 
-Frontend prueba el motor ECS y sistemas de simulación. Backend cubre login, registro, grupos, progreso y correo con mocks, además del contrato de integraciones. La cobertura frontend ayuda a localizar casos sin probar; su porcentaje no demuestra cobertura de la API ni de los proveedores reales, y no existe un umbral global de cobertura establecido en CI.
+Frontend prueba el motor ECS, sistemas de simulación, stores, notificaciones y componentes React aislados con Testing Library sobre happy-dom. Backend cubre login, registro, grupos, progreso y correo con mocks; las fronteras HTTP, autorización real, evidencia y persistencia PostgreSQL se prueban en `pnpm test:integration`. La cobertura se mide en todos los workspaces con `pnpm coverage`, sin excluir archivos de producción difíciles de comprobar y sin umbrales arbitrarios.
 
-### PostgreSQL aislado
+### Integración con PostgreSQL aislado
 
-Con el PostgreSQL local preparado y disponible, usa la herramienta que crea su propia base temporal:
+`pnpm test:integration` crea automáticamente un contenedor PostgreSQL desechable (o usa una `CYBERSIM_TEST_DATABASE_URL` explícita en loopback con nombre `cybersim_test_*`), aplica migraciones y seed, ejecuta las suites backend/frontend y limpia los recursos. El presupuesto global es de 180 s (objetivo habitual <120 s) y el runner falla ante timeouts, suites vacías, skips inesperados o ejecución incompleta. Consulta [pruebas de integración](tests-de-integracion.md).
 
-```powershell
-docker compose up -d postgres
-if ($LASTEXITCODE -ne 0) { throw 'No se pudo iniciar PostgreSQL.' }
-docker compose --profile tools run --rm --no-deps tools node infra/test-db.mjs
-if ($LASTEXITCODE -ne 0) { throw 'Fallaron los tests con PostgreSQL aislado.' }
-```
+Usa este check al cambiar persistencia, migraciones, coordinación, permisos o contratos de integración. No uses `db:push` ni `reset` contra una base de trabajo.
 
-[infra/test-db.mjs](../../infra/test-db.mjs) necesita acceso a PostgreSQL y un usuario con permiso CREATE DATABASE. Crea una base con prefijo cybersim_contract_test_, aplica las migraciones y el seed allí, ejecuta todos los tests backend y elimina esa base al terminar. Los datos de prueba no se siembran en la base de trabajo. Si el proceso se interrumpe, comprueba si quedó una base con ese prefijo antes de la siguiente ejecución.
-
-Usa este check al cambiar persistencia, migraciones, coordinación, permisos o contratos de integración. Si el servicio todavía está iniciándose, confirma que esté healthy con `docker compose ps postgres` antes de lanzar la prueba. No uses db:push ni reset como atajo para resolver un fallo.
-
-### Navegador con Playwright
-
-Con Node y pnpm preparados en el host:
-
-```powershell
-pnpm --filter @cybersim/frontend exec playwright install chromium
-if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar Chromium.' }
-pnpm test:e2e --workers=2 --reporter=line
-if ($LASTEXITCODE -ne 0) { throw 'Fallaron las pruebas de navegador.' }
-```
-
-En Linux, si faltan bibliotecas del navegador, usa `pnpm --filter @cybersim/frontend exec playwright install --with-deps chromium`, como hace CI.
-
-Playwright inicia Vite automáticamente en http://localhost:5173 y puede reutilizar un servidor fuera de CI. Libera ese puerto o asegúrate de que el servidor reutilizado corresponda al código que pruebas. Las suites actuales interceptan HTTP, siembran una sesión fixture y no necesitan Express ni PostgreSQL. Verifican rutas, formularios, vistas y el montaje de la escena 3D; no prueban autenticación ni IA real.
-
-Para separar los recorridos durante el diagnóstico:
-
-```powershell
-pnpm test:e2e --grep-invert @slow
-pnpm test:e2e --grep @slow
-```
-
-El segundo comando incluye el smoke WebGL. Para consultar el reporte HTML usa `pnpm --filter @cybersim/frontend exec playwright show-report playwright-report/e2e` después de una ejecución con el reporter HTML predeterminado, o revisa trazas y errores en los artefactos de la ejecución. Los reportes E2E e integración usan carpetas hermanas para que una ejecución no borre las evidencias de la otra.
-
-### Persistencia de intentos
-
-Las pruebas de API para crear, actualizar y entregar un intento y comprobar su propiedad se ejecutan
-en la [suite de integración real](tests-de-integracion.md#persistencia-y-propiedad-de-intentos), no en
-la suite E2E con mocks.
+No hay pruebas E2E ni navegador automatizado en la estrategia vigente. Se perdió cobertura de renderizado WebGL real, interacciones gráficas, layout/fuente del navegador, raycasting integrado, recorridos completos y servicios externos reales; ese riesgo residual está aceptado y documentado en [pruebas de integración](tests-de-integracion.md#garantías-residuales-aceptadas-al-retirar-e2e).
 
 ## 5. Asegurar el build y revisar sus artefactos
 
@@ -188,9 +153,8 @@ Construir imágenes de desarrollo no sustituye `pnpm build`: sus comandos princi
 | Cliente Prisma ausente | Ejecutar db:generate en el host o reconstruir tools en Docker |
 | Fallo de instalación congelada | Coherencia entre manifiestos y lockfile; no regenerarlo solo para ocultar el fallo |
 | Test fallido | Primera aserción y escenario de reproducción; ejecutar el test específico con el filtro del workspace |
-| Seis tests backend omitidos | Son los casos con PostgreSQL: ejecutar la herramienta de base aislada |
+| Falla o se agota el presupuesto de integración | Revisar `summary.json` y los logs en `INTEGRATION_REPORT_DIR`; comprobar PostgreSQL/Docker y que no haya suites vacías u omitidas |
 | Build fallido | Primera causa real de TypeScript/Vite/Prisma, antes de los errores derivados |
-| Playwright no inicia | Chromium instalado, puerto 5173 y requisitos de WebGL; revisar la traza del caso |
 | Docker comprueba código anterior | Reconstruir tools; no basta con editar los archivos del host |
 | EPERM antes de ejecutar un check | Distinguir permisos del entorno de una regresión; repetir en un entorno permitido sin dar por aprobado el check |
 
@@ -202,15 +166,11 @@ Antes de entregar o hacer commit:
 
 1. Instalación reproducible y cliente Prisma preparados.
 2. Lint sin errores ni advertencias, tipos correctos, tests sin fallos y build correcto en ambas apps.
-3. Casos relevantes de PostgreSQL y navegador ejecutados; omisiones y límites registrados.
+3. Pruebas de componentes y de integración (incluido PostgreSQL real) ejecutadas con sus resultados reales.
 4. Artefactos comprobados y diff revisado, incluidos los cambios automáticos de Biome.
 5. Comandos, entorno, resultados y advertencias materiales indicados en la entrega.
 
-El [workflow actual](../../.github/workflows/ci.yml) ejecuta instalación congelada, lint, generación Prisma, typecheck, tests y build en PRs hacia develop y main. Otro job instala Chromium con --with-deps y ejecuta los E2E. El smoke 3D está marcado continue-on-error; revisa ese resultado aunque CI permita continuar. Las pruebas PostgreSQL reales no se ejecutan automáticamente en ese workflow.
-
-El job de calidad intenta un merge temporal con la base, mientras E2E usa el checkout del PR. Resolver conflictos y verificar el estado que se pretende integrar sigue siendo parte de la entrega. Una ejecución local correcta no acredita que el workflow remoto ya se haya ejecutado.
-
-Las integraciones reales se comprueban con el procedimiento de [desarrollo local](desarrollo-local.md#pruebas-de-integraciones); pueden necesitar credenciales, destinatario de prueba y presupuesto. Ningún check básico sustituye esa aceptación.
+El [workflow actual](../../.github/workflows/ci.yml) ejecuta dos jobs paralelos sobre la misma revisión del PR y falla explícitamente ante conflictos de merge: `validate_quality` (lint/formato, Prisma, typecheck, unitarias, componentes, infraestructura y build) e `integration` (suite de integración con PostgreSQL de servicio y presupuesto global de 180 s). Tiene `concurrency` para cancelar ejecuciones obsoletas y no usa `continue-on-error`. La validación remota de CI debe comprobarse en GitHub; una ejecución local correcta no acredita el workflow remoto.
 
 ## Concurrencia manual
 
@@ -231,7 +191,7 @@ Se comprobó además el comando Docker de Biome sobre /host con configuración e
 
 ## Evidencia de ejecuciones anteriores
 
-Estos resultados describen ejecuciones concretas, no un estado permanente del repositorio. El procedimiento vigente es el de los apartados anteriores. La [revisión del sistema](../architecture/revision-del-sistema.md) conserva resultados y límites de revisiones previas.
+Estos resultados describen ejecuciones concretas, no un estado permanente del repositorio. El procedimiento vigente es el de los apartados anteriores. Las menciones a E2E/Playwright del desplegable histórico corresponden a la estrategia retirada y no son comandos vigentes. La [revisión del sistema](../architecture/revision-del-sistema.md) conserva resultados y límites de revisiones previas.
 
 <details>
 <summary>Migraciones a pnpm y Biome: resultados del 19 de octubre de 2026</summary>
@@ -297,4 +257,4 @@ Los checks Linux de lint, formato, tipos, unitarias y build funcionaron sin red.
 
 </details>
 
-Fuentes: [scripts raíz](../../package.json), [frontend](../../apps/frontend/package.json), [backend](../../apps/backend/package.json), [Biome](../../biome.json), [Vitest/Vite](../../apps/frontend/vite.config.ts), [Playwright](../../apps/frontend/playwright.config.ts) y [PostgreSQL aislado](../../infra/test-db.mjs).
+Fuentes: [scripts raíz](../../package.json), [frontend](../../apps/frontend/package.json), [backend](../../apps/backend/package.json), [Biome](../../biome.json), [Vitest/Vite](../../apps/frontend/vite.config.ts), [runner de integración](../../infra/integration/run.mjs) y [PostgreSQL aislado](../../infra/test-db.mjs).

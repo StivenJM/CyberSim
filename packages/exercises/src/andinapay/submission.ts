@@ -243,6 +243,23 @@ export function assertAndinaPayState(
 			knownKey(value.serviceKey),
 		'Estado del servicio inválido.',
 	)
+	const declaredEnvironment = new Set(
+		ANDINAPAY_ENV_VARIABLES.map((variable) => variable.name),
+	)
+	assert(
+		isCaseObject(value.environment) &&
+			Object.entries(value.environment).every(
+				([name, entry]) =>
+					declaredEnvironment.has(name) &&
+					typeof entry === 'string' &&
+					entry.length <= 500,
+			),
+		'Configuración de entorno inválida.',
+	)
+	assert(
+		typeof value.serviceToken === 'string' && value.serviceToken.length <= 500,
+		'Token del servicio inválido.',
+	)
 	assert(
 		Array.isArray(value.checks) &&
 			value.checks.length <= ANDINAPAY_CHECKS.length &&
@@ -411,8 +428,13 @@ export async function prepareAndinaPaySnapshot(input: {
 }> {
 	const candidate = parseAndinaPaySnapshot(input.snapshot)
 	const previous = input.previous
+	// Older rows predate `environment`/`serviceToken`; backfill them before
+	// comparing so a delivery frozen with the former format stays resubmittable.
+	const previousState: AndinaPayState | null = previous
+		? { ...createAndinaPayState(), ...previous.state }
+		: null
 	const diagnosis =
-		previous?.state.sealedDiagnosis ?? input.legacyDiagnosis ?? null
+		previousState?.sealedDiagnosis ?? input.legacyDiagnosis ?? null
 	if (diagnosis !== null && candidate.state.sealedDiagnosis !== diagnosis)
 		throw new Error('No se puede cambiar el diagnóstico inicial sellado.')
 	if (
@@ -424,8 +446,8 @@ export async function prepareAndinaPaySnapshot(input: {
 	let state: AndinaPayState = {
 		...candidate.state,
 		sealedDiagnosis: diagnosis,
-		artifactSubmitted: previous?.state.artifactSubmitted ?? false,
-		reportSubmitted: previous?.state.reportSubmitted ?? false,
+		artifactSubmitted: previousState?.artifactSubmitted ?? false,
+		reportSubmitted: previousState?.reportSubmitted ?? false,
 	}
 	let work: AndinaPayCaseWork = {
 		...candidate.work,
@@ -463,7 +485,7 @@ export async function prepareAndinaPaySnapshot(input: {
 		)
 	}
 	let report: ExerciseReport | null = null
-	if (!previous?.state.artifactSubmitted) {
+	if (!previousState?.artifactSubmitted) {
 		work = {
 			...work,
 			testHistory: work.testHistory.map((test) => ({
@@ -473,10 +495,10 @@ export async function prepareAndinaPaySnapshot(input: {
 			review: work.review === null ? null : await verifyAndinaPay(state),
 		}
 	}
-	if (previous?.state.artifactSubmitted) {
+	if (previous && previousState?.artifactSubmitted) {
 		assert(
 			computeAttemptContentHash(configuration(candidate.state)) ===
-				computeAttemptContentHash(configuration(previous.state)),
+				computeAttemptContentHash(configuration(previousState)),
 			'La entrega técnica está congelada.',
 		)
 		for (const field of [
@@ -490,7 +512,7 @@ export async function prepareAndinaPaySnapshot(input: {
 					computeAttemptContentHash(previous.work[field]),
 				'No se pueden sustituir productos de la entrega técnica.',
 			)
-		state = previous.state
+		state = previousState
 		work = {
 			...previous.work,
 			reportDraft: candidate.work.reportDraft,

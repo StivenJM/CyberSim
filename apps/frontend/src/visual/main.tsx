@@ -29,6 +29,7 @@ import VistaDetalleEstudiante from './features/admin-docente-y-estudiante/pages/
 import VistaDocente from './features/admin-docente-y-estudiante/pages/VistaDocente.tsx'
 import VistaPerfil from './features/admin-docente-y-estudiante/pages/VistaPerfil.tsx'
 import { AgentMalvadoProvider } from './features/agent-malvado/presentation/context/AgentMalvadoContext.tsx'
+import { AndeanLogixPersistence } from './features/andeanlogix/components/AndeanLogixPersistence'
 import { AndinaPayPersistence } from './features/andinapay/components/AndinaPayPersistence'
 import { BibliotecaVivaPersistence } from './features/bibliotecaviva/components/BibliotecaVivaPersistence'
 import { ChatProvider } from './features/chat/context/ChatContext.tsx'
@@ -41,7 +42,9 @@ import VistaFasesPartida from './features/escenarios-simulados/pages/VistaFasesP
 import VistaOficina from './features/escenarios-simulados/pages/VistaOficina.tsx'
 import VistaSeleccionNiveles from './features/escenarios-simulados/pages/VistaSeleccionNiveles.tsx'
 import Dispositivos from './features/hardening-de-dispositivos/pages/Dispositivos.tsx'
+import { NubeAndinaPersistence } from './features/nubeandina/components/NubeAndinaPersistence'
 import Redes from './features/simulacion-redes/pages/Redes.tsx'
+import { TalentoAndinoPersistence } from './features/talentoandino/components/TalentoAndinoPersistence'
 
 const shouldRedirect = sessionStorage.getItem('redirect-on-reload')
 if (shouldRedirect === 'true') {
@@ -64,6 +67,9 @@ function GameProvidersLayout() {
 				<ActivityRegistryProvider>
 					<AndinaPayPersistence />
 					<BibliotecaVivaPersistence />
+					<TalentoAndinoPersistence />
+					<AndeanLogixPersistence />
+					<NubeAndinaPersistence />
 					<ModalProvider>
 						<ChatProvider>
 							<FasesProvider>

@@ -129,6 +129,8 @@ Banco criptográfico: seleccionar un envelope y una clave candidata; verificar t
 
 ### F2: intervención controlada
 
+> **Estado implementado:** la partida resuelve la intervención rotando `SETTLEMENT_ARCHIVE_TOKEN` en «Variables de entorno» y reiniciando el servicio en «Despliegue»; la recuperación de la copia operativa y la prevención se aplican como parte de ese reinicio. La fase narrativa se prepara con notas de Acciones y un comentario opcional. Detalle en [andinapay-partida-fases.md](andinapay-partida-fases.md).
+
 | Operación semántica | Precondición / efecto concreto | Error y límite |
 |---|---|---|
 | `record_evidence` | Añade referencia inmutable a revisión/archivo/envelope/resultado | Referencia inexistente: `EVIDENCE_NOT_FOUND`; sin cambio |

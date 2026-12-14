@@ -163,7 +163,7 @@ export function bibliotecaVivaNotificationFacts(
 		order: ORDER.resources,
 		tone: 'pending',
 		title: 'Materiales del caso',
-		text: 'En el PC de BibliotecaViva tienes el correo, el portal con el registro de consultas y el proyecto del servicio en Visual Studio Code. Revisa esos materiales y utiliza las herramientas para investigar; tú decides por dónde comenzar.',
+		text: 'En el PC de BibliotecaViva tienes el correo, el portal con el registro de consultas y el proyecto del servicio en Visual Studio Code. Revisa esos materiales y utiliza las herramientas para investigar.',
 		occurredAt: null,
 		revision: null,
 		pending: !confirmedDiagnosis,

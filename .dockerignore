@@ -11,9 +11,7 @@
 !.env.example
 workspace
 docs
-.playwright
 test-results
-playwright-report
 .dev
 **/*.log
 

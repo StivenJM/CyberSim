@@ -107,19 +107,17 @@ export const ANDEANLOGIX_REFERENCE: AlConfig = {
 async function andinapayReference(): Promise<AndinaPayState> {
 	let state = createAndinaPayState()
 	const steps = [
-		{ kind: 'submit_diagnosis' as const, text: 'Clave histórica expuesta.' },
-		{ kind: 'stage_key' as const, keyId: 'recovery-v2' },
 		{
-			kind: 'set_key_source' as const,
-			source: 'restricted-key-service' as const,
+			kind: 'submit_diagnosis' as const,
+			text: 'El token del archivo de liquidaciones se filtró y la API lo sigue usando.',
 		},
-		{ kind: 'rekey_records' as const, records: ['R01', 'R02'] as const },
-		{ kind: 'commit_recovery' as const },
 		{
-			kind: 'configure_prevention' as const,
-			scope: 'history-and-new-diff' as const,
-			exceptionPolicy: 'review-required' as const,
+			kind: 'save_environment' as const,
+			environment: {
+				SETTLEMENT_ARCHIVE_TOKEN: 'andinapay-demo-only-k2-8f21c4a2',
+			},
 		},
+		{ kind: 'restart_service' as const },
 	]
 	for (const step of steps) {
 		const outcome = await applyAndinaPay(state, step)

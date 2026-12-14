@@ -1,0 +1,12 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"types": ["node", "vite/client"],
+		"tsBuildInfoFile": "./node_modules/.tmp/tsconfig.tests.tsbuildinfo"
+	},
+	"include": [
+		"tests/components/**/*.ts",
+		"tests/components/**/*.tsx",
+		"tests/integration/**/*.ts"
+	]
+}

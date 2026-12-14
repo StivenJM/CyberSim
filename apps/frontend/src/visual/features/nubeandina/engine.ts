@@ -1,0 +1,244 @@
+import {
+	base64,
+	createNubeAndinaState,
+	hmacHex,
+	type NdCommit,
+	type NdDependency,
+	type NdDiff,
+	type NdDocument,
+	type NdExecution,
+	type NdRevision,
+	type NdSavedSession,
+	type NdStoredSession,
+	type NdTransport,
+	restoreSession,
+} from '@cybersim/exercises'
+
+const FIXTURE_VERSION = 'nubeandina-fixtures-1'
+
+function pad(value: number): string {
+	return String(value).padStart(3, '0')
+}
+
+export function nextExecutionId(
+	executions: readonly NdExecution[],
+	prefix = 'NA-EX',
+): string {
+	return `${prefix}-${pad(executions.length + 1)}`
+}
+function stateOf(revision: NdRevision) {
+	return createNubeAndinaState(
+		revision.diff,
+		revision.commit,
+		revision.dependency,
+	)
+}
+
+export function storeOf(
+	savedSessions: readonly NdSavedSession[],
+): Readonly<Record<string, NdStoredSession>> | undefined {
+	if (savedSessions.length === 0) return undefined
+	return Object.fromEntries(
+		savedSessions.map((session) => [session.handle, session.session]),
+	)
+}
+
+export interface NdCheckInput {
+	readonly id: string
+	readonly at: string
+	readonly fixtureId: string
+	readonly revision: NdRevision
+	readonly origin: NdExecution['origin']
+	readonly protocol: 'blob' | 'handle'
+	readonly input: string
+	readonly tag: string | null
+	readonly sessionRef: string | null
+	readonly savedSessions: readonly NdSavedSession[]
+	readonly interpretation?: string
+	readonly expected?: string
+}
+
+export async function executeNdCheck(
+	input: NdCheckInput,
+): Promise<NdExecution> {
+	const transport: NdTransport =
+		input.protocol === 'handle'
+			? { kind: 'handle', handle: input.input }
+			: { kind: 'blob', payload: input.input, tag: input.tag }
+	const outcome = await restoreSession(stateOf(input.revision), transport, {
+		sessionStore: storeOf(input.savedSessions),
+	})
+	return {
+		id: input.id,
+		at: input.at,
+		fixtureId: input.fixtureId,
+		fixtureVersion: FIXTURE_VERSION,
+		protocol: input.protocol,
+		input: input.input,
+		tag: input.tag,
+		sessionRef: input.sessionRef,
+		revisionId: input.revision.id,
+		revisionNumber: input.revision.number,
+		origin: input.origin,
+		status: outcome.status,
+		reason: outcome.reason,
+		trace: outcome.trace,
+		before: outcome.before,
+		after: outcome.after,
+		effects: outcome.effects,
+		partial: outcome.partial,
+		hooksInvoked: outcome.hooksInvoked,
+		interpretation: input.interpretation ?? '',
+		expected: input.expected ?? '',
+	}
+}
+
+export async function executeNdSample(options: {
+	readonly id: string
+	readonly at: string
+	readonly document: NdDocument
+	readonly revision: NdRevision
+	readonly origin: NdExecution['origin']
+	readonly sessionRef?: string | null
+	readonly savedSessions: readonly NdSavedSession[]
+	readonly expected?: string
+}): Promise<NdExecution> {
+	const { document, revision } = options
+	const useHandle = revision.diff === 'N4'
+	return executeNdCheck({
+		id: options.id,
+		at: options.at,
+		fixtureId: document.id,
+		revision,
+		origin: options.origin,
+		protocol: useHandle ? 'handle' : 'blob',
+		input: useHandle ? document.handle : base64(document.json),
+		tag: useHandle ? null : document.tag,
+		sessionRef: options.sessionRef ?? null,
+		savedSessions: options.savedSessions,
+		expected: options.expected,
+	})
+}
+
+export async function executeNdSavedSession(options: {
+	readonly id: string
+	readonly at: string
+	readonly session: NdSavedSession
+	readonly revision: NdRevision
+	readonly savedSessions: readonly NdSavedSession[]
+}): Promise<NdExecution> {
+	const useHandle = options.revision.diff === 'N4'
+	return executeNdCheck({
+		id: options.id,
+		at: options.at,
+		fixtureId: options.session.id,
+		revision: options.revision,
+		origin: 'student',
+		protocol: useHandle ? 'handle' : 'blob',
+		input: useHandle ? options.session.handle : options.session.payload,
+		tag: useHandle ? null : options.session.tag,
+		sessionRef: options.session.id,
+		savedSessions: options.savedSessions,
+	})
+}
+
+export interface NdSessionForm {
+	readonly sessionName: string
+	readonly track: 'security' | 'design' | 'infra'
+	readonly pageSize: number
+	readonly template: 'basic' | 'report'
+	readonly theme: 'light' | 'dark'
+}
+
+export const ND_SAVED_FORM_DEFAULT: NdSessionForm = {
+	sessionName: 'Programa del encuentro',
+	track: 'security',
+	pageSize: 20,
+	template: 'basic',
+	theme: 'dark',
+}
+
+const HANDLE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+export async function issueNdSavedSession(options: {
+	readonly form: NdSessionForm
+	readonly savedSessions: readonly NdSavedSession[]
+	readonly at: string
+}): Promise<NdSavedSession> {
+	const { form, savedSessions, at } = options
+	if (
+		!Number.isInteger(form.pageSize) ||
+		form.pageSize < 1 ||
+		form.pageSize > 50
+	)
+		throw new Error(
+			'Los resultados por página deben ser un entero entre 1 y 50.',
+		)
+	const index = savedSessions.length
+	const json = JSON.stringify({
+		type: 'WorkspaceSession',
+		owner: 'org-7',
+		expiresAt: '2026-10-20T11:00:00Z',
+		filters: { track: form.track, pageSize: form.pageSize },
+		template: form.template,
+		preferences: { theme: form.theme },
+		extensions: [],
+	})
+	const payload = base64(json)
+	const tag = await hmacHex(payload)
+	const letter = HANDLE_LETTERS[(index + 2) % HANDLE_LETTERS.length]
+	const handle = `SID-7-${letter}`
+	const id = `SAVED-${index + 1}`
+	return {
+		id,
+		label: `${form.sessionName} · guardada ${index + 1}`,
+		sessionName: form.sessionName,
+		protocol: 'blob',
+		payload,
+		tag,
+		handle,
+		session: {
+			owner: 'org-7',
+			expiresAt: '2026-10-20T11:00:00Z',
+			data: JSON.parse(json) as Readonly<Record<string, unknown>>,
+		},
+		savedAt: at,
+	}
+}
+
+export const ND_BASE_SESSIONS = [
+	{
+		id: 'S01',
+		name: 'Programa del encuentro',
+		owner: 'org-7',
+		track: 'security',
+		pageSize: 20,
+		template: 'basic',
+		theme: 'dark',
+		documentId: 'S01',
+	},
+	{
+		id: 'S02',
+		name: 'Informe de actividades',
+		owner: 'org-7',
+		track: 'design',
+		pageSize: 10,
+		template: 'report',
+		theme: 'dark',
+		documentId: 'S02',
+	},
+] as const
+
+export function protocolOf(diff: NdDiff): 'blob' | 'handle' {
+	return diff === 'N4' ? 'handle' : 'blob'
+}
+
+export function publicationLabel(commit: NdCommit): string {
+	return commit === 'eager'
+		? 'Publicar cada campo al procesarlo'
+		: 'Preparar el conjunto y publicarlo al terminar'
+}
+
+export function dependencyLabel(dependency: NdDependency): string {
+	return dependency === '1.5.0' ? '1.5.0 · catálogo local' : '1.4.0 · registro'
+}

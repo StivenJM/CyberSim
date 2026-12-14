@@ -12,8 +12,11 @@ import {
 	TipoEvento,
 } from '../../shared/types/DeviceEnums'
 import type { DefinicionEscenario } from '../../shared/types/EscenarioTypes'
+import { ANDEANLOGIX_PHASES } from '../../visual/features/andeanlogix/state/phases'
 import { ANDINAPAY_PHASES } from '../../visual/features/andinapay/state/caseProgress'
 import { BIBLIOTECAVIVA_PHASES } from '../../visual/features/bibliotecaviva/state/phases'
+import { NUBEANDINA_PHASES } from '../../visual/features/nubeandina/state/phases'
+import { TA_PHASES } from '../../visual/features/talentoandino/state/phases'
 import { ColoresRed } from '../colores'
 
 /**
@@ -60,49 +63,34 @@ const SEEDS: readonly ExerciseSeed[] = [
 		id: 103,
 		caseId: 'cwe-434-talentoandino',
 		slug: 'talentoandino-cargas-seguras',
-		titulo: 'TalentoAndino: admisión de archivos',
+		titulo: 'TalentoAndino: archivos inesperados',
 		descripcion:
-			'El portal guarda lo que el candidato sube y lo sirve desde una carpeta pública. Implantar admisión, cuarentena y entrega mediada.',
+			'Reclutamiento reportó páginas inesperadas y archivos que no reconoce. Investiga la carga de documentos, realiza una intervención y comprueba que las postulaciones legítimas sigan funcionando.',
 		zona: 'TalentoAndino · Estación de Análisis',
-		dispositivo: 'TA-IR-01',
-		fases: [
-			'Familiarización',
-			'Diagnóstico D1',
-			'Admisión y cuarentena',
-			'Pruebas e informe',
-		],
+		dispositivo: 'PC de TalentoAndino',
+		fases: TA_PHASES.map((phase) => phase.name),
 	},
 	{
 		id: 104,
 		caseId: 'cwe-306-andeanlogix',
 		slug: 'andeanlogix-funciones-criticas',
-		titulo: 'AndeanLogix: funciones administrativas',
+		titulo: 'AndeanLogix: cancelaciones sin explicación',
 		descripcion:
-			'El panel administrativo no comprueba identidad ni permiso en todas sus rutas. Restablecer la matriz de acceso sin bloquear Operaciones.',
+			'Soporte reportó cancelaciones que ningún operador reconoce. Investiga el servicio, prepara una intervención y comprueba sus efectos sin impedir el trabajo autorizado',
 		zona: 'AndeanLogix · Estación de Análisis',
-		dispositivo: 'AL-IR-01',
-		fases: [
-			'Familiarización',
-			'Diagnóstico D1',
-			'Política de acceso',
-			'Pruebas e informe',
-		],
+		dispositivo: 'PC de AndeanLogix',
+		fases: ANDEANLOGIX_PHASES.map((phase) => phase.name),
 	},
 	{
 		id: 105,
 		caseId: 'cwe-502-nubeandina',
 		slug: 'nubeandina-sesiones-no-confiables',
-		titulo: 'NubeAndina: restauración de sesiones',
+		titulo: 'NubeAndina: un reporte sobre sesiones',
 		descripcion:
-			'La restauración reconstruye tipos desde datos del cliente. Verificar integridad, esquema y autoridad antes de publicar.',
-		zona: 'NubeAndina · Estación de Análisis',
-		dispositivo: 'NA-IR-01',
-		fases: [
-			'Familiarización',
-			'Diagnóstico D1',
-			'Restauración segura',
-			'Pruebas e informe',
-		],
+			'Operaciones reportó cambios inesperados al retomar sesiones de trabajo. Investiga los materiales disponibles, prepara una intervención y comprueba sus efectos.',
+		zona: 'NubeAndina · Gestión de eventos',
+		dispositivo: 'PC de NubeAndina',
+		fases: NUBEANDINA_PHASES.map((phase) => phase.name),
 	},
 ]
 
@@ -171,19 +159,35 @@ function dispositivoDeCaso(
 function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 	const isAndinaPay = seed.caseId === 'cwe-321-andinapay'
 	const isBibliotecaViva = seed.caseId === 'cwe-89-bibliotecaviva'
+	const isTalentoAndino = seed.caseId === 'cwe-434-talentoandino'
+	const isAndeanLogix = seed.caseId === 'cwe-306-andeanlogix'
+	const isNubeAndina = seed.caseId === 'cwe-502-nubeandina'
+	const isEmpresaExercise = isTalentoAndino || isAndeanLogix || isNubeAndina
 	const redes = isAndinaPay
 		? [
 				{ nombre: 'LAB', color: ColoresRed.CIAN },
 				{ nombre: 'Internet', color: ColoresRed.ROJO },
 			]
-		: [
-				{
-					nombre: isBibliotecaViva ? 'BibliotecaViva' : 'LAB',
-					color: isBibliotecaViva ? ColoresRed.TURQUESA : ColoresRed.CIAN,
-				},
-			]
+		: isEmpresaExercise
+			? [
+					{
+						nombre: isNubeAndina ? 'NubeAndina' : 'LAB',
+						color: isNubeAndina ? ColoresRed.TURQUESA : ColoresRed.CIAN,
+					},
+					{ nombre: 'Internet', color: ColoresRed.ROJO },
+				]
+			: [
+					{
+						nombre: isBibliotecaViva ? 'BibliotecaViva' : 'LAB',
+						color: isBibliotecaViva ? ColoresRed.TURQUESA : ColoresRed.CIAN,
+					},
+				]
 
-	const redDeCaso = isBibliotecaViva ? 'BibliotecaViva' : 'LAB'
+	const redDeCaso = isBibliotecaViva
+		? 'BibliotecaViva'
+		: isNubeAndina
+			? 'NubeAndina'
+			: 'LAB'
 
 	const espaciosBibliotecaViva = [
 		{
@@ -242,6 +246,333 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 					'Router de la oficina',
 					'Routing local',
 					{ x: 3, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+	]
+
+	const espaciosTalentoAndino = [
+		{
+			id: 1,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100,
+					TipoDispositivo.WORKSTATION,
+					'PC de TalentoAndino',
+					'Correo, Portal TalentoAndino y Visual Studio Code',
+					{ x: 0, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 2,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 1,
+					TipoDispositivo.SERVER,
+					'Servidor Talento',
+					'Servicio de documentos del portal',
+					{ x: -2.5, y: 0, z: 0, rotacionY: 180 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 3,
+			mueble: Mueble.LIBRE,
+			posicion: { x: 2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 2,
+					TipoDispositivo.SERVER,
+					'Datos Talento',
+					'Base de datos de postulaciones',
+					{ x: 2.5, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 4,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 3,
+					TipoDispositivo.SERVER,
+					'Respaldo Talento',
+					'Respaldo y recuperación de archivos',
+					{ x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 5,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 4,
+					TipoDispositivo.SWITCH,
+					'Switch Talento',
+					'Conmutación de la red local',
+					{ x: 3, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 6,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 5,
+					TipoDispositivo.ROUTER,
+					'Router Talento',
+					'Routing, firewall e Internet',
+					{ x: 3, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso, 'Internet'],
+					{ conectadoAInternet: true },
+				),
+			],
+		},
+		{
+			id: 7,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 2.5, rotacionY: 180 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 6,
+					TipoDispositivo.WORKSTATION,
+					'Soporte Talento',
+					'Correo y herramientas internas',
+					{ x: 0, y: 0, z: 2.5, rotacionY: 180 },
+					[redDeCaso],
+				),
+			],
+		},
+	]
+
+	const espaciosAndeanLogix = [
+		{
+			id: 1,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100,
+					TipoDispositivo.WORKSTATION,
+					seed.dispositivo,
+					'Correo, Portal, Inspector y Visual Studio Code',
+					{ x: 0, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 2,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 1,
+					TipoDispositivo.SERVER,
+					'Servidor Andean',
+					'Seguimiento público y panel administrativo',
+					{ x: -2.5, y: 0, z: 0, rotacionY: 180 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 3,
+			mueble: Mueble.LIBRE,
+			posicion: { x: 2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 2,
+					TipoDispositivo.SERVER,
+					'Datos Andean',
+					'Base de datos de operaciones',
+					{ x: 2.5, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 4,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 3,
+					TipoDispositivo.SERVER,
+					'Identidad Andean',
+					'Autenticación y sesiones administrativas',
+					{ x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 5,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 4,
+					TipoDispositivo.SWITCH,
+					'Switch Andean',
+					'Conmutación de la red local',
+					{ x: 3, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 6,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 5,
+					TipoDispositivo.ROUTER,
+					'Router Andean',
+					'Routing, firewall e Internet',
+					{ x: 3, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso, 'Internet'],
+					{ conectadoAInternet: true },
+				),
+			],
+		},
+		{
+			id: 7,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 2.5, rotacionY: 180 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 6,
+					TipoDispositivo.WORKSTATION,
+					'Soporte Andean',
+					'Correo y herramientas internas',
+					{ x: 0, y: 0, z: 2.5, rotacionY: 180 },
+					[redDeCaso],
+				),
+			],
+		},
+	]
+
+	const espaciosNubeAndina = [
+		{
+			id: 1,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100,
+					TipoDispositivo.WORKSTATION,
+					'PC de NubeAndina',
+					'Correo, NubeAndina y Visual Studio Code',
+					{ x: 0, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 2,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 1,
+					TipoDispositivo.SERVER,
+					'Servidor Nube',
+					'Servicio de sesiones de trabajo',
+					{ x: -2.5, y: 0, z: 0, rotacionY: 180 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 3,
+			mueble: Mueble.LIBRE,
+			posicion: { x: 2.5, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 2,
+					TipoDispositivo.SERVER,
+					'Sesiones Nube',
+					'Almacén de sesiones de trabajo',
+					{ x: 2.5, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 4,
+			mueble: Mueble.LIBRE,
+			posicion: { x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 3,
+					TipoDispositivo.SERVER,
+					'Eventos Nube',
+					'Registro y agenda de eventos',
+					{ x: -2.5, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 5,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 0, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 4,
+					TipoDispositivo.SWITCH,
+					'Switch Nube',
+					'Conmutación de la red local',
+					{ x: 3, y: 0, z: 0, rotacionY: 0 },
+					[redDeCaso],
+				),
+			],
+		},
+		{
+			id: 6,
+			mueble: Mueble.RACK,
+			posicion: { x: 3, y: 0, z: 2.5, rotacionY: 0 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 5,
+					TipoDispositivo.ROUTER,
+					'Router Nube',
+					'Routing, firewall e Internet',
+					{ x: 3, y: 0, z: 2.5, rotacionY: 0 },
+					[redDeCaso, 'Internet'],
+					{ conectadoAInternet: true },
+				),
+			],
+		},
+		{
+			id: 7,
+			mueble: Mueble.MESA,
+			posicion: { x: 0, y: 0, z: 2.5, rotacionY: 180 },
+			dispositivos: [
+				dispositivoDeCaso(
+					seed.id * 100 + 6,
+					TipoDispositivo.WORKSTATION,
+					'Soporte Nube',
+					'Correo y herramientas internas',
+					{ x: 0, y: 0, z: 2.5, rotacionY: 180 },
 					[redDeCaso],
 				),
 			],
@@ -314,23 +645,29 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 			]
 		: isBibliotecaViva
 			? espaciosBibliotecaViva
-			: [
-					{
-						id: 1,
-						mueble: Mueble.MESA,
-						posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
-						dispositivos: [
-							dispositivoDeCaso(
-								seed.id * 100,
-								TipoDispositivo.WORKSTATION,
-								seed.dispositivo,
-								'Expediente, banco y verificador',
-								{ x: 0, y: 0, z: 0, rotacionY: 0 },
-								['LAB'],
-							),
-						],
-					},
-				]
+			: isTalentoAndino
+				? espaciosTalentoAndino
+				: isAndeanLogix
+					? espaciosAndeanLogix
+					: isNubeAndina
+						? espaciosNubeAndina
+						: [
+								{
+									id: 1,
+									mueble: Mueble.MESA,
+									posicion: { x: 0, y: 0, z: 0, rotacionY: 0 },
+									dispositivos: [
+										dispositivoDeCaso(
+											seed.id * 100,
+											TipoDispositivo.WORKSTATION,
+											seed.dispositivo,
+											'Expediente, banco y verificador',
+											{ x: 0, y: 0, z: 0, rotacionY: 0 },
+											['LAB'],
+										),
+									],
+								},
+							]
 
 	return {
 		id: seed.id,
@@ -353,7 +690,13 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 				? (ANDINAPAY_PHASES[index]?.description ?? nombre)
 				: isBibliotecaViva
 					? (BIBLIOTECAVIVA_PHASES[index]?.description ?? nombre)
-					: nombre,
+					: isTalentoAndino
+						? (TA_PHASES[index]?.description ?? nombre)
+						: isAndeanLogix
+							? (ANDEANLOGIX_PHASES[index]?.description ?? nombre)
+							: isNubeAndina
+								? (NUBEANDINA_PHASES[index]?.description ?? nombre)
+								: nombre,
 			faseActual: index === 0,
 			completada: false,
 			objetivos: isAndinaPay
@@ -368,7 +711,28 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 								completado: false,
 							},
 						]
-					: [],
+					: isTalentoAndino
+						? [
+								{
+									descripcion: TA_PHASES[index]?.product ?? nombre,
+									completado: false,
+								},
+							]
+						: isAndeanLogix
+							? [
+									{
+										descripcion: ANDEANLOGIX_PHASES[index]?.product ?? nombre,
+										completado: false,
+									},
+								]
+							: isNubeAndina
+								? [
+										{
+											descripcion: NUBEANDINA_PHASES[index]?.product ?? nombre,
+											completado: false,
+										},
+									]
+								: [],
 		})),
 		zonas: [
 			{

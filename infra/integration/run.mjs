@@ -1,569 +1,504 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdir, open, readFile, unlink, writeFile } from 'node:fs/promises'
-import http from 'node:http'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { parseEnv } from 'node:util'
-import { Pool } from 'pg'
-import { assertDisposableDatabase, assertLocalIntegration } from './safety.mjs'
+import { Client } from 'pg'
+import { assertDisposableTestDatabaseUrl } from './safety.mjs'
 
-assertLocalIntegration()
-const args = process.argv.slice(2)
-const core = args.includes('--core')
-const email = !args.includes('--skip-email')
-const headless = args.includes('--headless')
-const testArgs = args.filter(
-	(arg) => !['--core', '--skip-email', '--headless'].includes(arg),
-)
-for (let i = 0; i < testArgs.length; i++) {
-	if (['--headed', '--debug', '--ui', '--list'].includes(testArgs[i])) continue
-	if (testArgs[i] === '--grep' && testArgs[i + 1]) {
-		i++
-		continue
-	}
-	// Filtro posicional de Playwright: una ruta dentro de tests/.
-	if (/^tests\/[\w./-]+$/.test(testArgs[i])) continue
-	throw new Error(
-		'Opciones: --core, --skip-email, --headless, --headed, --debug, --ui, --list, --grep <expresión> o una ruta tests/....',
-	)
-}
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const backend = path.join(root, 'apps/backend')
-const frontend = path.join(root, 'apps/frontend')
-const external = {
-	...parseEnv(await readFile(path.join(root, '.env'), 'utf8').catch(() => '')),
-	...process.env,
-}
-if (!core && !testArgs.includes('--list')) {
-	for (const key of [
-		'OPENAI_API_KEY',
-		...(email
-			? [
-					'SMTP_HOST',
-					'SMTP_USER',
-					'SMTP_PASS',
-					'FROM_EMAIL',
-					'VERIFY_RECIPIENT',
-				]
-			: []),
-	])
-		if (!external[key])
-			throw new Error(
-				`Falta ${key}. Consulta docs/guides/tests-de-integracion.md. --core ejecuta únicamente flujos sin proveedores externos.`,
-			)
-}
+const HARD_BUDGET_MS = 180_000
+const CLEANUP_RESERVE_MS = 8_000
+const TARGET_MS = 120_000
+const requestedBudget = Number(
+	process.env.INTEGRATION_BUDGET_MS || HARD_BUDGET_MS,
+)
+const budgetMs = Math.min(
+	Number.isFinite(requestedBudget) && requestedBudget > 0
+		? requestedBudget
+		: HARD_BUDGET_MS,
+	HARD_BUDGET_MS,
+)
 const id = randomBytes(12).toString('hex')
-const project = `cybersim-integration-${id}`
-const folder = path.join(root, '.dev/integration', id)
-await mkdir(folder, { recursive: true })
-const emptyEnv = path.join(folder, 'empty.env')
-await writeFile(emptyEnv, '')
-const env = {
-	...process.env,
-	DOTENV_CONFIG_PATH: emptyEnv,
-	CYBERSIM_INTEGRATION_RUN: id,
-	CYBERSIM_INTEGRATION_CONTAINER: project,
-	CYBERSIM_INTEGRATION_KEY: randomBytes(32).toString('hex'),
-	INTEGRATION_EXTERNAL: core ? '0' : '1',
-	INTEGRATION_EMAIL: email ? '1' : '0',
-	INTEGRATION_HEADLESS: headless ? '1' : '0',
-	INTEGRATION_RECIPIENT: external.VERIFY_RECIPIENT || '',
+const containerName = `cybersim-test-${id}`
+const databaseName = `cybersim_test_${id}`
+const reportDir =
+	process.env.INTEGRATION_REPORT_DIR ||
+	path.join(os.tmpdir(), `cybersim-integration-${id}`)
+const phases = []
+const activeChildren = new Set()
+let containerStarted = false
+let cleanupDone = false
+
+function log(message) {
+	console.log(`[integration] ${message}`)
 }
-// Drive y la administración de n8n de desarrollo no forman parte de la suite.
-for (const key of [
-	'GOOGLE_CLIENT_ID',
-	'GOOGLE_CLIENT_SECRET',
-	'GOOGLE_DRIVE_FOLDER_ID',
-	'N8N_ADMIN_API_KEY',
-])
-	delete env[key]
-for (const key of [
-	'JWT_SECRET',
-	'INTERNAL_SIGNING_KEY',
-	'N8N_ENCRYPTION_KEY',
-	'N8N_RUNNERS_AUTH_TOKEN',
-	'N8N_TO_BACKEND_TOKEN',
-	'BACKEND_TO_N8N_TOKEN',
-	'MAINTENANCE_TOKEN',
-])
-	env[key] = randomBytes(32).toString('hex')
-for (const key of [
-	'OPENAI_API_KEY',
-	'OPENAI_TUTOR_MODEL',
-	'OPENAI_COMPLEX_MODEL',
-	'OPENAI_EMBEDDING_MODEL',
-	'SMTP_HOST',
-	'SMTP_PORT',
-	'SMTP_SECURE',
-	'SMTP_USER',
-	'SMTP_PASS',
-	'FROM_EMAIL',
-])
-	env[key] = external[key] || ''
-const children = []
-if (testArgs.includes('--list')) {
-	const result = spawnSync(
-		process.execPath,
-		[
-			path.join(frontend, 'node_modules/@playwright/test/cli.js'),
-			'test',
-			'--config',
-			'playwright.integration.config.ts',
-			...(core ? ['--project=core'] : []),
-			...testArgs,
-		],
-		{
-			cwd: frontend,
-			stdio: 'inherit',
-			env: {
-				...env,
-				INTEGRATION_CONTROL_URL: 'http://127.0.0.1:1',
-				INTEGRATION_BASE_URL: 'http://127.0.0.1:1',
-			},
-		},
-	)
-	process.exit(result.status ?? 1)
+
+async function phase(name, work) {
+	const started = Date.now()
+	try {
+		return await work()
+	} finally {
+		phases.push({ name, ms: Date.now() - started })
+	}
 }
-let created = false,
-	lock,
-	pool,
-	control
-const composeFile = path.join(folder, 'compose.json')
-const composeArgs = [
-	'compose',
-	'--project-directory',
-	root,
-	'--env-file',
-	emptyEnv,
-	'-f',
-	composeFile,
-	'--project-name',
-	project,
-]
-function docker(args, capture = false) {
+
+async function freePort() {
+	return new Promise((resolve, reject) => {
+		const server = net.createServer()
+		server.once('error', reject)
+		server.listen(0, '127.0.0.1', () => {
+			const address = server.address()
+			if (!address || typeof address === 'string') {
+				server.close(() => reject(new Error('sin puerto libre')))
+				return
+			}
+			const { port } = address
+			server.close(() => resolve(port))
+		})
+	})
+}
+
+function dockerSync(args, timeout = 30_000) {
 	const result = spawnSync('docker', args, {
 		cwd: root,
-		env,
 		encoding: 'utf8',
-		stdio: capture ? 'pipe' : 'inherit',
-		timeout: 300000,
+		timeout,
 	})
 	if (result.status !== 0)
-		throw new Error(capture ? result.stderr : 'Falló Docker.')
-	return result.stdout?.trim()
+		throw new Error(
+			`docker ${args.slice(0, 2).join(' ')} falló: ${(result.stderr || result.stdout || '').trim()}`,
+		)
+	return (result.stdout || '').trim()
 }
-const compose = (args, capture = false) =>
-	docker([...composeArgs, ...args], capture)
-function node(args) {
-	const result = spawnSync(process.execPath, args, {
-		cwd: backend,
-		env,
-		stdio: 'inherit',
-		timeout: 180000,
-	})
-	if (result.status !== 0)
-		throw new Error('Falló Prisma; no se ejecutan pruebas.')
-}
-async function freePort() {
-	const server = net.createServer()
-	await new Promise((resolve, reject) => {
-		server.once('error', reject)
-		server.listen(0, '127.0.0.1', resolve)
-	})
-	const port = server.address().port
-	await new Promise((resolve) => server.close(resolve))
-	return port
-}
-async function waitFor(url, ms = 120000) {
-	const end = Date.now() + ms
-	while (Date.now() < end) {
+
+function stopProcessTree(child) {
+	if (!child || child.exitCode !== null || child.killed) return
+	if (process.platform === 'win32') {
+		spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+			stdio: 'ignore',
+			timeout: 5000,
+		})
+	} else {
 		try {
-			if ((await fetch(url, { signal: AbortSignal.timeout(2000) })).ok) return
+			process.kill(-child.pid, 'SIGKILL')
 		} catch {
-			/* Arranque en curso. */
-		}
-		await sleep(500)
-	}
-	throw new Error(`Servicio no disponible: ${new URL(url).pathname}`)
-}
-let stopping = false
-async function diagnostics() {
-	const secrets = Object.entries(env)
-		.filter(
-			([key, value]) => /KEY|TOKEN|SECRET|PASS/.test(key) && value.length > 6,
-		)
-		.map(([, value]) => value)
-	const redact = (text) =>
-		secrets.reduce((out, secret) => out.replaceAll(secret, '[REDACTED]'), text)
-	if (created) {
-		const result = spawnSync(
-			'docker',
-			[...composeArgs, 'logs', '--no-color', '--tail', '150'],
-			{
-				cwd: root,
-				env,
-				encoding: 'utf8',
-				timeout: 30000,
-			},
-		)
-		await writeFile(
-			path.join(folder, 'services.log'),
-			redact(`${result.stdout || ''}\n${result.stderr || ''}`),
-		)
-	}
-	if (created && !core && env.N8N_ADMIN_API_KEY) {
-		try {
-			const headers = { 'X-N8N-API-KEY': env.N8N_ADMIN_API_KEY }
-			const response = await fetch(
-				`${env.N8N_URL}/api/v1/executions?status=error&limit=20`,
-				{ headers, signal: AbortSignal.timeout(5000) },
-			)
-			const errors = []
-			for (const item of (await response.json()).data || []) {
-				const detail = await fetch(
-					`${env.N8N_URL}/api/v1/executions/${item.id}?includeData=true`,
-					{ headers, signal: AbortSignal.timeout(5000) },
-				).then((r) => r.json())
-				errors.push({
-					id: item.id,
-					workflowId: item.workflowId,
-					lastNode: detail.data?.resultData?.lastNodeExecuted,
-					error: detail.data?.resultData?.error,
-				})
+			try {
+				child.kill('SIGKILL')
+			} catch {
+				/* already exited */
 			}
-			await writeFile(
-				path.join(folder, 'workflow-errors.json'),
-				redact(JSON.stringify(errors, null, 2)),
+		}
+	}
+}
+
+function killActiveChildren() {
+	for (const child of activeChildren) stopProcessTree(child)
+	activeChildren.clear()
+}
+
+async function runCommand(command, args, options = {}) {
+	const {
+		env,
+		cwd = root,
+		deadline,
+		logName,
+		reserveMs = CLEANUP_RESERVE_MS,
+	} = options
+	const remaining = deadline - reserveMs - Date.now()
+	if (remaining <= 0)
+		throw Object.assign(
+			new Error(`INTEGRATION_TIME_BUDGET_EXCEEDED antes de ${logName}`),
+			{ code: 'INTEGRATION_TIME_BUDGET_EXCEEDED' },
+		)
+	const isWindows = process.platform === 'win32'
+	const executable = isWindows ? `${command}.cmd` : command
+	const logPath = path.join(reportDir, `${logName}.log`)
+	const output = []
+	const quote = (value) =>
+		/[\s"]/u.test(value) ? `"${value.replace(/"/g, '\\"')}"` : value
+	const child = isWindows
+		? spawn(
+				process.env.ComSpec || 'cmd.exe',
+				['/d', '/s', '/c', [executable, ...args.map(quote)].join(' ')],
+				{
+					cwd,
+					env,
+					detached: false,
+					stdio: ['ignore', 'pipe', 'pipe'],
+				},
 			)
-		} catch {
-			console.warn('No se pudo recoger el diagnóstico de n8n.')
-		}
-	}
-}
-async function cleanup() {
-	if (stopping) return
-	stopping = true
-	control?.close()
-	for (const child of children.reverse()) {
-		if (child.exitCode !== null) continue
-		if (process.platform === 'win32')
-			spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-				stdio: 'ignore',
+		: spawn(command, args, {
+				cwd,
+				env,
+				detached: true,
+				stdio: ['ignore', 'pipe', 'pipe'],
 			})
-		else {
-			child.kill('SIGTERM')
-			await Promise.race([
-				new Promise((r) => child.once('exit', r)),
-				sleep(3000),
-			])
-			if (child.exitCode === null) child.kill('SIGKILL')
-		}
+	activeChildren.add(child)
+	let timedOut = false
+	const timer = setTimeout(() => {
+		timedOut = true
+		stopProcessTree(child)
+	}, remaining)
+	const collect = (chunk) => {
+		const text = chunk.toString()
+		output.push(text)
+		if (output.length > 400) output.shift()
 	}
-	await pool?.end()
-	if (created) {
-		if (project !== `cybersim-integration-${id}` || !/^[a-f0-9]{24}$/.test(id))
-			throw new Error('Limpieza insegura.')
-		compose(['down', '--volumes', '--remove-orphans'])
+	child.stdout?.on('data', collect)
+	child.stderr?.on('data', collect)
+	const exitCode = await new Promise((resolve, reject) => {
+		child.once('error', reject)
+		child.once('close', (code, signal) => resolve(code ?? (signal ? 1 : 0)))
+	})
+	clearTimeout(timer)
+	activeChildren.delete(child)
+	await writeFile(logPath, output.join(''), 'utf8')
+	if (timedOut)
+		throw Object.assign(
+			new Error(`INTEGRATION_TIME_BUDGET_EXCEEDED ejecutando ${logName}`),
+			{ code: 'INTEGRATION_TIME_BUDGET_EXCEEDED', logPath },
+		)
+	if (exitCode !== 0) {
+		const tail = output.join('').trim().split(/\r?\n/).slice(-60).join('\n')
+		throw Object.assign(
+			new Error(
+				`${logName} terminó con código ${exitCode}.\n${tail}\nDiagnóstico: ${logPath}`,
+			),
+			{ code: 'INTEGRATION_COMMAND_FAILED', logPath },
+		)
 	}
-	if (lock) {
-		await lock.close()
-		await unlink(path.join(root, '.dev/integration/active.lock'))
-	}
+	return logPath
 }
-process.once('SIGINT', () => {
-	void cleanup().finally(() => process.exit(130))
-})
-process.once('SIGTERM', () => {
-	void cleanup().finally(() => process.exit(143))
-})
-try {
+
+async function assertReport(file, label) {
+	let report
 	try {
-		lock = await open(path.join(root, '.dev/integration/active.lock'), 'wx')
-		await lock.writeFile(JSON.stringify({ id, pid: process.pid }))
+		report = JSON.parse(await readFile(file, 'utf8'))
 	} catch {
 		throw new Error(
-			'Ya hay una suite activa en este checkout. Consulta la guía para limpiar una ejecución interrumpida.',
+			`${label}: reporte JSON inválido o ausente (${file}). La suite no puede considerarse válida.`,
 		)
 	}
-	const config = JSON.parse(
-		await readFile(path.join(root, 'compose.yaml'), 'utf8'),
-	)
-	const names = core
-		? ['postgres', 'backend']
-		: ['postgres', 'backend', 'qdrant', 'n8n', 'runner', 'piper']
-	const services = Object.fromEntries(
-		names.map((name) => [name, config.services[name]]),
-	)
-	for (const [name, service] of Object.entries(services)) {
-		delete service.develop
-		delete service.ports
-		if (name === 'postgres') delete service.depends_on
-		if (name === 'backend')
-			service.depends_on = { postgres: { condition: 'service_healthy' } }
+	const total = Number(report.numTotalTests ?? 0)
+	const passed = Number(report.numPassedTests ?? 0)
+	const failed = Number(report.numFailedTests ?? 0)
+	const pending = Number(report.numPendingTests ?? 0)
+	const todo = Number(report.numTodoTests ?? 0)
+	const suites = Array.isArray(report.testResults)
+		? report.testResults.length
+		: 0
+	if (total === 0 || suites === 0)
+		throw new Error(`${label}: suite vacía (0 pruebas o 0 archivos).`)
+	if (report.success !== true || failed > 0)
+		throw new Error(`${label}: pruebas fallidas (${failed}/${total}).`)
+	if (pending > 0 || todo > 0)
+		throw new Error(
+			`${label}: skips inesperados (pending=${pending}, todo=${todo}).`,
+		)
+	if (passed !== total)
+		throw new Error(
+			`${label}: ejecución incompleta (${passed}/${total} aprobadas).`,
+		)
+	return {
+		files: suites,
+		total,
+		passed,
+		failed,
+		pending,
+		todo,
 	}
-	const pgPort = await freePort(),
-		apiPort = await freePort(),
-		internalPort = await freePort(),
-		frontPort = await freePort()
-	const database = `cybersim_integration_${id}`
+}
+
+async function provisionDatabase() {
+	if (process.env.CYBERSIM_TEST_DATABASE_URL) {
+		const url = assertDisposableTestDatabaseUrl(
+			process.env.CYBERSIM_TEST_DATABASE_URL,
+		)
+		return { url: url.toString(), external: true, provisionMs: 0 }
+	}
+	const image = process.env.INTEGRATION_POSTGRES_IMAGE || 'postgres:16-alpine'
 	const password = randomBytes(24).toString('hex')
-	services.postgres.environment = {
-		POSTGRES_USER: 'postgres',
-		POSTGRES_PASSWORD: password,
-		POSTGRES_DB: database,
+	const port = await freePort()
+	dockerSync([
+		'run',
+		'-d',
+		'--rm',
+		'--name',
+		containerName,
+		'-e',
+		'POSTGRES_USER=postgres',
+		'-e',
+		`POSTGRES_PASSWORD=${password}`,
+		'-e',
+		`POSTGRES_DB=${databaseName}`,
+		'-p',
+		`127.0.0.1:${port}:5432`,
+		image,
+	])
+	containerStarted = true
+	const deadline = Date.now() + 60_000
+	for (;;) {
+		const ready = spawnSync(
+			'docker',
+			[
+				'exec',
+				containerName,
+				'pg_isready',
+				'-U',
+				'postgres',
+				'-d',
+				databaseName,
+			],
+			{ encoding: 'utf8', timeout: 5000 },
+		)
+		if (ready.status === 0) break
+		if (Date.now() > deadline)
+			throw new Error('PostgreSQL desechable no estuvo listo a tiempo.')
+		await sleep(500)
 	}
-	services.postgres.ports = [`127.0.0.1:${pgPort}:5432`]
-	services.backend.ports = [
-		`127.0.0.1:${apiPort}:3000`,
-		`127.0.0.1:${internalPort}:3001`,
-	]
-	Object.assign(services.backend.environment, {
-		PGDATABASE: database,
-		PGPASSWORD: password,
-		FRONTEND_URL: `http://127.0.0.1:${frontPort}`,
+	return {
+		url: `postgresql://postgres:${password}@127.0.0.1:${port}/${databaseName}`,
+		external: false,
+		provisionMs: 0,
+	}
+}
+
+async function cleanup() {
+	if (cleanupDone) return 0
+	cleanupDone = true
+	killActiveChildren()
+	const started = Date.now()
+	if (containerStarted) {
+		spawnSync('docker', ['rm', '-f', containerName], {
+			encoding: 'utf8',
+			timeout: 10_000,
+		})
+	}
+	return Date.now() - started
+}
+
+process.once('SIGINT', async () => {
+	await cleanup()
+	process.exit(130)
+})
+process.once('SIGTERM', async () => {
+	await cleanup()
+	process.exit(143)
+})
+
+let exitCode = 1
+let failure = null
+let summary = null
+const runStarted = Date.now()
+try {
+	await mkdir(reportDir, { recursive: true })
+	const provisionStart = Date.now()
+	const database = await provisionDatabase()
+	const provisionMs = Date.now() - provisionStart
+	const budgetStart = Date.now()
+	const deadline = budgetStart + budgetMs
+	const emptyEnv = path.join(reportDir, 'empty.env')
+	await writeFile(emptyEnv, '')
+	const secrets = {
+		JWT_SECRET: randomBytes(32).toString('hex'),
+		INTERNAL_SIGNING_KEY: randomBytes(32).toString('hex'),
+		MAINTENANCE_TOKEN: randomBytes(32).toString('hex'),
+	}
+	const env = {
+		...process.env,
+		DOTENV_CONFIG_PATH: emptyEnv,
+		DATABASE_URL: database.url,
+		DIRECT_URL: database.url,
+		CYBERSIM_TEST_DATABASE_URL: database.url,
+		CYBERSIM_TEST_DATABASE: '1',
+		NODE_ENV: 'test',
+		JWT_SECRET: secrets.JWT_SECRET,
+		INTERNAL_SIGNING_KEY: secrets.INTERNAL_SIGNING_KEY,
+		MAINTENANCE_TOKEN: secrets.MAINTENANCE_TOKEN,
+		FRONTEND_URL: 'http://127.0.0.1:5173',
+		FROM_EMAIL: 'integration@example.invalid',
+		OPENAI_API_KEY: '',
+		SMTP_HOST: '',
+		SMTP_USER: '',
+		SMTP_PASS: '',
+		SMTP_PORT: '',
+		SMTP_SECURE: '',
+		VERIFY_RECIPIENT: '',
+		QDRANT_URL: '',
+		GOOGLE_CLIENT_ID: '',
+		GOOGLE_CLIENT_SECRET: '',
+		GOOGLE_DRIVE_FOLDER_ID: '',
+		N8N_ADMIN_API_KEY: '',
+		PYTHONWARNINGS: 'ignore',
+	}
+
+	const backendReport = path.join(reportDir, 'backend-integration.json')
+	const frontendReport = path.join(reportDir, 'frontend-integration.json')
+
+	await phase('prepare', async () => {
+		await runCommand(
+			'pnpm',
+			['--filter', '@cybersim/backend', 'exec', 'prisma', 'generate'],
+			{ env, deadline, logName: 'prisma-generate' },
+		)
 	})
-	// La imagen recién construida contiene las fuentes y Prisma de Linux.
-	// Evitar bind de src generado en Windows y el watcher durante las pruebas.
-	services.backend.command = [
-		'pnpm',
-		'--filter',
-		'@cybersim/backend',
-		'exec',
-		'tsx',
-		'src/server.ts',
-	]
-	if (!core) {
-		for (const [name, port] of [
-			['n8n', 5678],
-			['qdrant', 6333],
-			['piper', 5000],
-		]) {
-			const hostPort = await freePort()
-			services[name].ports = [`127.0.0.1:${hostPort}:${port}`]
-			env[`${name.toUpperCase()}_URL`] = `http://127.0.0.1:${hostPort}`
-		}
-		services.piper.image = 'cybersim-piper:latest'
-	}
-	const volumes = Object.fromEntries(
-		Object.keys(config.volumes).map((name) => [name, {}]),
-	)
-	await writeFile(
-		composeFile,
-		JSON.stringify({ name: project, services, volumes }, null, 2),
-		{ mode: 0o600 },
-	)
-	env.DATABASE_URL = `postgresql://postgres:${password}@127.0.0.1:${pgPort}/${database}`
-	env.DIRECT_URL = env.DATABASE_URL
-	env.INTEGRATION_API_URL = `http://127.0.0.1:${apiPort}`
-	env.INTEGRATION_BASE_URL = `http://127.0.0.1:${frontPort}`
-	env.BACKEND_INTERNAL_URL = `http://127.0.0.1:${internalPort}`
-	env.BACKEND_URL = env.INTEGRATION_API_URL
-	env.PREPARATION_DIR = path.join(folder, 'preparation')
-	assertDisposableDatabase(env)
-	console.log(
-		`Integración: ${project}. Base aislada; proveedores ${core ? 'fuera de este comando' : 'reales'}.`,
-	)
-	created = true
-	compose(['build', 'backend'])
-	compose(['up', '--detach', '--wait', 'postgres'])
-	node(['node_modules/prisma/build/index.js', 'generate'])
-	node(['node_modules/prisma/build/index.js', 'migrate', 'reset', '--force'])
-	node(['node_modules/tsx/dist/cli.mjs', 'prisma/seed.ts'])
-	pool = new Pool({ connectionString: env.DATABASE_URL })
-	await pool.query('INSERT INTO coordinacion_integracion(id) VALUES(1)')
-	compose(['up', '--detach', ...names.filter((name) => name !== 'postgres')])
-	await waitFor(`${env.INTEGRATION_API_URL}/health/live`)
-	if (!core) {
-		node([
-			path.join(frontend, 'node_modules/tsx/dist/cli.mjs'),
-			path.join(frontend, 'scripts/export-rag-knowledge.ts'),
-		])
-		await waitFor(`${env.N8N_URL}/healthz`)
-		// /healthz responde antes de que n8n termine de montar sus controladores REST.
-		const readyDeadline = Date.now() + 120000
-		while (true) {
-			const ready = await fetch(`${env.N8N_URL}/rest/settings`, {
-				signal: AbortSignal.timeout(5000),
-			}).catch(() => null)
-			if (
-				ready?.ok &&
-				ready.headers.get('content-type')?.includes('application/json')
-			)
-				break
-			if (Date.now() > readyDeadline)
-				throw new Error('La API REST de n8n no quedó lista.')
-			await sleep(1000)
-		}
-		const setup = await fetch(`${env.N8N_URL}/rest/owner/setup`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				email: 'integration@example.invalid',
-				firstName: 'Integration',
-				lastName: 'CyberSim',
-				password: `It1!${randomBytes(18).toString('hex')}`,
-			}),
-		})
-		if (
-			!setup.ok ||
-			!setup.headers.get('content-type')?.includes('application/json')
+	await phase('migrate', async () => {
+		await runCommand(
+			'pnpm',
+			[
+				'--filter',
+				'@cybersim/backend',
+				'exec',
+				'prisma',
+				'migrate',
+				'reset',
+				'--force',
+			],
+			{ env, deadline, logName: 'prisma-migrate-reset' },
 		)
-			throw new Error(
-				`Inicialización n8n: HTTP ${setup.status}, tipo ${setup.headers.get('content-type')}`,
-			)
-		const cookie = setup.headers
-			.getSetCookie()
-			.map((item) => item.split(';')[0])
-			.join('; ')
-		const scopeResponse = await fetch(`${env.N8N_URL}/rest/api-keys/scopes`, {
-			headers: { Cookie: cookie },
-		})
-		if (
-			!scopeResponse.ok ||
-			!scopeResponse.headers.get('content-type')?.includes('application/json')
+	})
+	await phase('seed', async () => {
+		await runCommand(
+			'pnpm',
+			['--filter', '@cybersim/backend', 'exec', 'tsx', 'prisma/seed.ts'],
+			{ env, deadline, logName: 'prisma-seed' },
 		)
-			throw new Error(
-				`Scopes n8n: HTTP ${scopeResponse.status}, tipo ${scopeResponse.headers.get('content-type')}`,
-			)
-		const scopeBody = await scopeResponse.json()
-		const keyResponse = await fetch(`${env.N8N_URL}/rest/api-keys`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json', Cookie: cookie },
-			body: JSON.stringify({
-				label: 'CyberSim integration',
-				expiresAt: null,
-				scopes: scopeBody.data,
-			}),
-		})
-		if (
-			!keyResponse.ok ||
-			!keyResponse.headers.get('content-type')?.includes('application/json')
-		)
-			throw new Error(
-				`Crear clave n8n: HTTP ${keyResponse.status}, tipo ${keyResponse.headers.get('content-type')}`,
-			)
-		const keyBody = await keyResponse.json()
-		env.N8N_ADMIN_API_KEY = keyBody.data?.rawApiKey || keyBody.data?.apiKey
-		if (!keyResponse.ok || !env.N8N_ADMIN_API_KEY)
-			throw new Error(`Clave n8n: HTTP ${keyResponse.status}`)
-		const prepare = spawn(process.execPath, ['infra/tools.mjs', 'prepare'], {
-			cwd: root,
-			env,
-			stdio: 'inherit',
-		})
-		children.push(prepare)
-		console.log(
-			'Preparando workflows y conocimiento reales; puede tardar varios minutos.',
-		)
-		const deadline = Date.now() + 900000
-		while (true) {
-			if (
-				(
-					await pool.query(
-						'SELECT revision_id FROM coordinacion_integracion WHERE id=1',
-					)
-				).rows[0].revision_id
-			)
-				break
-			if (Date.now() > deadline)
-				throw new Error('El índice real no quedó disponible en 15 minutos.')
-			await sleep(2000)
-		}
-	}
-	control = http.createServer(async (req, res) => {
+		const client = new Client({ connectionString: database.url })
+		await client.connect()
 		try {
-			assertDisposableDatabase(env)
-			if (
-				req.headers.authorization !== `Bearer ${env.CYBERSIM_INTEGRATION_KEY}`
-			) {
-				res.writeHead(403).end()
-				return
-			}
-			const url = new URL(req.url, 'http://127.0.0.1')
-			let result
-			if (req.method === 'POST' && url.pathname === '/reset') {
-				const busy = await pool.query(
-					"SELECT 1 FROM operacion_integracion WHERE clase <> 'index' AND estado IN ('activa','esperando','incierta') LIMIT 1",
-				)
-				if (busy.rowCount)
-					throw new Error(
-						'Hay operaciones de usuario pendientes; no es seguro resetear todavía.',
-					)
-				node([
-					'node_modules/tsx/dist/cli.mjs',
-					'tests/browser-integration/reset-domain.ts',
-				])
-				result = { success: true }
-			} else if (req.method === 'GET' && url.pathname === '/account-token') {
-				if (url.searchParams.get('email') !== env.INTEGRATION_RECIPIENT)
-					throw new Error('Destinatario no autorizado.')
-				result = (
-					await pool.query(
-						'SELECT token_confirmacion,token_recuperacion,confirmado FROM usuario_auth WHERE correo_electronico=$1',
-						[env.INTEGRATION_RECIPIENT],
-					)
-				).rows[0]
-			} else if (req.method === 'GET' && url.pathname === '/baseline') {
-				result = (
-					await pool.query(
-						'SELECT (SELECT count(*)::int FROM usuario_auth) accounts,(SELECT count(*)::int FROM estudiante) students,(SELECT count(*)::int FROM profesor) teachers,(SELECT count(*)::int FROM curso) courses,(SELECT count(*)::int FROM matricula) enrollments,(SELECT count(*)::int FROM progreso) attempts',
-					)
-				).rows[0]
-			} else {
-				res.writeHead(404).end()
-				return
-			}
-			res.setHeader('Content-Type', 'application/json')
-			res.end(JSON.stringify(result))
-		} catch {
-			res
-				.writeHead(500)
-				.end('Falló el control de integración; revisar la consola local.')
+			await client.query(
+				'INSERT INTO coordinacion_integracion(id) VALUES (1) ON CONFLICT (id) DO NOTHING',
+			)
+		} finally {
+			await client.end()
 		}
 	})
-	await new Promise((resolve) => control.listen(0, '127.0.0.1', resolve))
-	env.INTEGRATION_CONTROL_URL = `http://127.0.0.1:${control.address().port}`
-	const vite = spawn(
-		process.execPath,
-		[
-			path.join(frontend, 'node_modules/vite/bin/vite.js'),
-			'--host',
-			'127.0.0.1',
-			'--port',
-			String(frontPort),
-			'--strictPort',
-		],
-		{
-			cwd: frontend,
-			env: { ...env, NODE_ENV: 'development' },
-			stdio: 'inherit',
-		},
+	await phase('backend-integration', async () => {
+		await runCommand(
+			'pnpm',
+			[
+				'--filter',
+				'@cybersim/backend',
+				'exec',
+				'vitest',
+				'--run',
+				'--config',
+				'vitest.integration.config.ts',
+				'--reporter=json',
+				`--outputFile=${backendReport}`,
+			],
+			{ env, deadline, logName: 'backend-integration' },
+		)
+	})
+	await phase('frontend-integration', async () => {
+		await runCommand(
+			'pnpm',
+			[
+				'--filter',
+				'@cybersim/frontend',
+				'exec',
+				'vitest',
+				'--run',
+				'tests/integration',
+				'--reporter=json',
+				`--outputFile=${frontendReport}`,
+			],
+			{ env, deadline, logName: 'frontend-integration' },
+		)
+	})
+	await phase('validate-results', async () => {
+		const backend = await assertReport(backendReport, 'Backend integration')
+		const frontend = await assertReport(frontendReport, 'Frontend integration')
+		summary = { backend, frontend }
+	})
+	await phase('cleanup', async () => {
+		await cleanup()
+	})
+	const reportStarted = Date.now()
+	const provisional = {
+		status: 'passed',
+		budgetMs,
+		targetMs: TARGET_MS,
+		totalMs: 0,
+		provisionMs,
+		provisionExternal: database.external,
+		phases: [...phases, { name: 'report', ms: 0 }],
+		suites: summary,
+		reportDir,
+	}
+	await writeFile(
+		path.join(reportDir, 'summary.json'),
+		JSON.stringify(provisional, null, 2),
+		'utf8',
 	)
-	children.push(vite)
-	await waitFor(env.INTEGRATION_BASE_URL)
-	const playwright = spawn(
-		process.execPath,
-		[
-			path.join(frontend, 'node_modules/@playwright/test/cli.js'),
-			'test',
-			'--config',
-			'playwright.integration.config.ts',
-			...(core ? ['--project=core'] : []),
-			...testArgs,
-		],
-		{ cwd: frontend, env, stdio: 'inherit' },
+	const reportMs = Date.now() - reportStarted
+	phases.push({ name: 'report', ms: reportMs })
+	const totalMs = Date.now() - budgetStart
+	if (totalMs > budgetMs)
+		throw Object.assign(
+			new Error(
+				`INTEGRATION_TIME_BUDGET_EXCEEDED: ${totalMs} ms > ${budgetMs} ms`,
+			),
+			{ code: 'INTEGRATION_TIME_BUDGET_EXCEEDED' },
+		)
+	const report = {
+		status: 'passed',
+		budgetMs,
+		targetMs: TARGET_MS,
+		withinTarget: totalMs <= TARGET_MS,
+		totalMs,
+		provisionMs,
+		provisionExternal: database.external,
+		phases,
+		suites: summary,
+		reportDir,
+	}
+	await writeFile(
+		path.join(reportDir, 'summary.json'),
+		JSON.stringify(report, null, 2),
+		'utf8',
 	)
-	children.push(playwright)
-	process.exitCode = await new Promise((resolve) =>
-		playwright.once('exit', (code) => resolve(code ?? 1)),
-	)
+	console.log(JSON.stringify(report, null, 2))
+	if (totalMs > TARGET_MS)
+		log(
+			`Aviso: la suite terminó en ${totalMs} ms; el objetivo habitual es <${TARGET_MS} ms (límite ${budgetMs} ms).`,
+		)
+	exitCode = 0
 } catch (error) {
-	console.error(error.message)
-	process.exitCode = 1
+	failure = {
+		code: error?.code ?? 'INTEGRATION_FAILED',
+		message: error instanceof Error ? error.message : String(error),
+	}
+	const cleanupMs = await cleanup()
+	const totalMs = Date.now() - runStarted
+	const report = {
+		status: 'failed',
+		budgetMs,
+		targetMs: TARGET_MS,
+		error: failure,
+		totalMs,
+		phases,
+		cleanupMs,
+		reportDir,
+	}
+	try {
+		await mkdir(reportDir, { recursive: true })
+		await writeFile(
+			path.join(reportDir, 'summary.json'),
+			JSON.stringify(report, null, 2),
+			'utf8',
+		)
+	} catch {
+		/* diagnostics best effort */
+	}
+	console.error(JSON.stringify(report, null, 2))
+	console.error(`[integration] FALLÓ: ${failure.message}`)
+	exitCode = 1
 } finally {
-	await diagnostics().catch(() => console.warn('Diagnóstico no disponible.'))
 	await cleanup()
 }
+process.exit(exitCode)

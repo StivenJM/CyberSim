@@ -149,6 +149,8 @@ function VariablesEntornoView() {
 	const environment = work.environment
 	const locked = state.artifactSubmitted || state.reportSubmitted
 	const [drafts, setDrafts] = useState<Record<string, string>>({})
+	const [busy, setBusy] = useState(false)
+	const [error, setError] = useState('')
 	const isEditing = (name: string) => Object.hasOwn(drafts, name)
 	const startEdit = (name: string) => {
 		setDrafts((previous) => ({
@@ -156,23 +158,38 @@ function VariablesEntornoView() {
 			[name]: environment[name] ?? '',
 		}))
 	}
-	const save = (name: string) => {
-		const value = drafts[name] ?? environment[name] ?? ''
-		store.updateWork({
-			environment: { ...environment, [name]: value },
-		})
-		setDrafts((previous) => {
-			const next = { ...previous }
-			delete next[name]
-			return next
-		})
+	const save = async (name: string) => {
+		const next = {
+			...environment,
+			[name]: drafts[name] ?? environment[name] ?? '',
+		}
+		setBusy(true)
+		setError('')
+		try {
+			await store.run({ kind: 'save_environment', environment: next })
+			store.updateWork({ environment: next })
+			setDrafts((previous) => {
+				const copy = { ...previous }
+				delete copy[name]
+				return copy
+			})
+		} catch (cause) {
+			setError(
+				cause instanceof Error
+					? cause.message
+					: 'No se pudo guardar la variable de entorno.',
+			)
+		} finally {
+			setBusy(false)
+		}
 	}
 	return (
 		<div className={styles.panel}>
 			<h3>Variables de entorno</h3>
 			<p className={styles.small}>
 				Pulsa Editar para cambiar una variable y Guardar para conservarla en tu
-				expediente.
+				expediente. El servicio de la aplicación toma la configuración cuando lo
+				reinicias desde Despliegue.
 			</p>
 			<dl className={styles.envList}>
 				{ANDINAPAY_ENV_VARIABLES.map((variable) => {
@@ -203,15 +220,15 @@ function VariablesEntornoView() {
 									<div className={styles.envActions}>
 										<button
 											type="button"
-											disabled={locked || editing}
+											disabled={locked || editing || busy}
 											onClick={() => startEdit(variable.name)}
 										>
 											Editar
 										</button>
 										<button
 											type="button"
-											disabled={locked || !editing}
-											onClick={() => save(variable.name)}
+											disabled={locked || !editing || busy}
+											onClick={() => void save(variable.name)}
 										>
 											Guardar
 										</button>
@@ -225,6 +242,11 @@ function VariablesEntornoView() {
 			{locked ? (
 				<p className={styles.small}>
 					La entrega técnica está congelada; las variables ya no se editan.
+				</p>
+			) : null}
+			{error ? (
+				<p role="alert" className={styles.error}>
+					{error}
 				</p>
 			) : null}
 		</div>

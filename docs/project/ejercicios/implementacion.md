@@ -5,17 +5,17 @@ verificador propio en `packages/exercises`; el banco de pruebas ejecuta la bater
 
 ## Integración con los escenarios
 
-Los cinco escenarios siguen en el selector. AndinaPay y BibliotecaViva incorporan sus ventanas,
-su flujo de trabajo y el registro de evidencias en la oficina 3D. BibliotecaViva usa un perfil
-simplificado de un solo filtro y SQLite en un worker; la ficha completa se conserva como
-especificación separada. La integración de las interacciones en los otros tres escenarios queda
-pendiente.
+Los cinco escenarios siguen en el selector e integran su flujo de investigación, intervención,
+verificación, entrega e informe en la oficina 3D y en el escritorio simulado. BibliotecaViva usa
+un perfil simplificado de un solo filtro y SQLite en un worker; la ficha completa se conserva como
+especificación separada. La estrategia vigente no usa E2E/Playwright: la cobertura se reparte entre
+dominio, componentes React aislados, integración HTTP y PostgreSQL real.
 
 ## Casos
 
 | Caso | Módulo | Estado inicial | Ruta de referencia | Comprobaciones |
 |---|---|---|---|---|
-| AndinaPay (CWE-321) | `src/andinapay` | K1 activa, índice R01/R02 con K1 | stage K2 → fuente restringida → recifrar R01/R02 → publicar → prevención | B1, B2, Q1–Q3, C1–C5 |
+| AndinaPay (CWE-321) | `src/andinapay` | token filtrado en `.env`, copia R01/R02 con K1 | rotar `SETTLEMENT_ARCHIVE_TOKEN` → reiniciar `app-payments` (recuperación y prevención aplicadas por el reinicio) | B1, B2, Q1–Q3, C1–C5 |
 | BibliotecaViva (CWE-89) | `src/bibliotecaviva` | concat, un título, sesión S101, SQLite en worker | separar consulta y valores, identidad de sesión, prueba del reporte | BV-S-B, BV-S-Q, BV-S-C, BV-S-report |
 | TalentoAndino (CWE-434) | `src/talentoandino` | V0/L0/N0/S0/D0/P0 | V2/L1/N1 + S1 o S2 + D1 + P1, cuarentena y migración | TA-B1, TA-B2, TA-Q1–Q6, TA-C1 |
 | AndeanLogix (CWE-306) | `src/andeanlogix` | ui_only, bypass activo, ingreso público | server_roles, sin bypass, ops_only | B306, Q306, C306 |
@@ -58,20 +58,16 @@ pendiente.
 pnpm --filter @cybersim/exercises test
 pnpm --filter @cybersim/attempt-ledger test
 pnpm --filter @cybersim/frontend exec vitest --run tests/exerciseReference.test.ts tests/exerciseCatalog.test.ts
-pnpm test:integration:core tests/integration/intentos.spec.ts
+pnpm test:integration
 ```
 
-- `@cybersim/exercises`: 84 pruebas del dominio y de los verificadores B/Q/C.
+- `@cybersim/exercises`: pruebas del dominio y de los verificadores B/Q/C de los cinco casos investigados.
 - `@cybersim/attempt-ledger`: 30 del ciclo de intento y del informe.
 - `exerciseReference.test.ts` y `exerciseCatalog.test.ts`: modelos de referencia y publicación de los escenarios.
-- `tests/integration/intentos.spec.ts`: persistencia y propiedad de los intentos mediante la API.
-
-La suite de integración requiere Docker Desktop y aplica `migrate reset` antes de cada recorrido; no usa
-proveedores externos con `--core`. La suite E2E con mocks se mantiene separada.
+- `pnpm test:integration`: persistencia, propiedad y evidencia mediante HTTP/PostgreSQL real desechable, con presupuesto global de 180 s; requiere Docker local o un servicio PostgreSQL aislado y no usa servicios externos.
 
 ## Límites declarados
 
-- El registro de evidencias dentro de los escenarios 3D se definirá por separado.
-- Persistencia: adaptador Prisma y `/attempts` implementados; falta aplicar la migración y ejecutar la
-  batería docente en el servidor.
+- El registro de evidencias dentro de los escenarios 3D está implementado en los cinco casos; las pruebas de integración cubren persistencia/evidencia sin navegador real.
+- Persistencia: adaptador Prisma, `/attempts` y evidencia de casos implementados; las pruebas PostgreSQL reales se ejecutan con base desechable en `pnpm test:integration`.
 - Informe, rúbrica y validación con personas corresponden a I10 e I12.

@@ -33,6 +33,8 @@ La oficina contiene una `Estación de Análisis` y una representación de `Servi
 
 La topología lógica distingue `Red Pública` y `Red Operaciones`. `andeanlogix.lab.invalid:8080` representa seguimiento público y `:9090` panel administrativo. Son etiquetas de simulación, sin resolución DNS ni sockets. El login del panel funciona: elegir una identidad válida crea su sesión de laboratorio. Aun así, el inspector permite una petición directa sin pasar por esa pantalla para contrastar la protección del servidor. No hay consola del sistema operativo ni código arbitrario ejecutable.
 
+La implementación integrada amplía la oficina con servidor de datos, servidor de identidad, switch, router con Internet y un PC de soporte. Todos aparecen tanto en la oficina 3D como en la vista Redes.
+
 ### 3.2 Estado de negocio de cada prueba
 
 Cada prueba empieza en una copia limpia de este estado; nunca hereda una cancelación de la prueba anterior:

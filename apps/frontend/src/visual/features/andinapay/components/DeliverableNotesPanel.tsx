@@ -48,7 +48,7 @@ export function DeliverableNotesPanel({
 	readonly maxChars?: number
 	readonly initialText?: string
 }) {
-	if (kind === 'diagnosis') {
+	if (kind === 'diagnosis' || kind === 'decision') {
 		return (
 			<DiagnosisNotesPanel
 				notes={notes}
@@ -58,6 +58,7 @@ export function DeliverableNotesPanel({
 				disabled={disabled}
 				maxChars={maxChars}
 				initialText={initialText}
+				noteType={kind === 'diagnosis' ? 'observation' : 'action'}
 			/>
 		)
 	}

@@ -9,7 +9,7 @@ Procedimientos para ejecutar, usar y mantener CyberSim. Cada guía enlaza a los 
 | [Google Cloud desde cero](google-cloud-desde-cero.md) | Crear el proyecto, el cliente OAuth y compartir la carpeta de Drive |
 | [Uso del sistema](uso-del-sistema.md) | Registrar estudiantes, practicar y gestionar cursos como docente |
 | [Calidad para desarrolladores](pruebas-y-calidad.md) | Preparar el entorno, asegurar lint, tests y build y diagnosticar fallos |
-| [Tests de integración](tests-de-integracion.md) | Recorrer las HUs como docente y estudiante, restaurar datos iniciales y probar servicios reales fuera de CI |
+| [Tests de integración](tests-de-integracion.md) | Ejecutar integración headless con Express y PostgreSQL real desechable, presupuesto de 180 s y sin E2E ni servicios externos |
 | [Escenarios y RAG](escenarios.md) | Crear, validar, publicar y sincronizar una revisión de escenario |
 | [Mantenimiento para humanos e IA](mantenimiento.md) | Encontrar puntos de cambio y preservar reglas y documentación |
 | [Operación y despliegue](operacion-y-despliegue.md) | Preparar build, migraciones, hosting y comprobaciones operativas |
@@ -19,4 +19,4 @@ Los comandos se ejecutan desde la raíz del repositorio salvo indicación expres
 
 ## Ejercicios investigados
 
-- [Implementar ejercicios investigados](implementar-ejercicios-investigados.md): procedimiento y brechas; el dominio, los verificadores y el apartado ya existen, falta la UI por caso y el Worker SQL.
+- [Implementar ejercicios investigados](implementar-ejercicios-investigados.md): procedimiento y brechas; el dominio, los verificadores, los cinco casos y su integración en oficina/escritorio existen.

@@ -1,5 +1,7 @@
 # TalentoAndino — alcance implementado
 
+> **Nota de estrategia vigente:** las menciones a recorridos E2E en este documento son evidencia histórica de la implementación; la estrategia actual no usa E2E ni Playwright. La cobertura se reparte entre dominio, componentes aislados e integración headless/PostgreSQL.
+
 **Estado:** implementado en la oficina 3D con investigación, intervención,
 comprobaciones propias, entrega técnica e informe. Esta página describe la
 versión implementada y la distingue de la especificación completa de

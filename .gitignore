@@ -45,11 +45,8 @@ dist-ssr
 /apps/frontend/dist
 .env.docker
 
-# Playwright (E2E)
+# Artefactos locales de pruebas
 test-results/
-playwright-report/
-blob-report/
-/.playwright/.cache
 # Estado, copias y evidencias locales de desarrollo
 .dev/
 **/__pycache__/

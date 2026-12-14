@@ -55,7 +55,7 @@ export default defineConfig(({ mode }) => {
 		],
 		server: {
 			allowedHosts: ['localhost', 'frontend'],
-			watch: { ignored: ['**/playwright-report/**', '**/test-results/**'] },
+			watch: { ignored: ['**/test-results/**'] },
 			proxy: apiProxy,
 		},
 		// Los paquetes del workspace se consumen como fuente TS; excluirlos del
@@ -68,22 +68,11 @@ export default defineConfig(({ mode }) => {
 			proxy: apiProxy,
 		},
 		test: {
-			// Los specs E2E (tests/e2e) los corre Playwright, no Vitest.
-			exclude: [
-				...configDefaults.exclude,
-				'tests/e2e/**',
-				'tests/integration/**',
-			],
+			exclude: [...configDefaults.exclude],
 			coverage: {
 				provider: 'v8',
-				exclude: [
-					'**/EscenarioController.ts',
-					'**/ProgresoController.ts',
-					'**/RedController.ts',
-					'**/EscenarioBuilder.ts',
-					'**/FirewallBuilder.ts',
-					'**/apiConfig.ts',
-				],
+				include: ['src/**/*.{ts,tsx}'],
+				exclude: ['src/**/*.d.ts'],
 			},
 		},
 	}

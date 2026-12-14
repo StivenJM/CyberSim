@@ -30,7 +30,7 @@ flowchart LR
 | API | Express 5, TypeScript, tsx/nodemon | Adaptadores HTTP y composición |
 | Datos | PostgreSQL 15 en Compose, Prisma 7, `@prisma/adapter-pg` | Persistencia relacional |
 | IA | `fetch` a OpenAI, cliente REST Qdrant, webhooks n8n | Tutor, recuperación y contenido generado |
-| Calidad | Biome, TypeScript, Vitest, Playwright | Lint, formato, análisis estático y pruebas |
+| Calidad | Biome, TypeScript, Vitest, Testing Library con happy-dom, `node:test` | Lint, formato, análisis estático, unitarias, componentes e integración (sin E2E) |
 
 Los manifiestos declaran rangos; `pnpm-lock.yaml` determina las versiones instaladas. La composición actual de frontend, backend e infraestructura se describe en [desarrollo Docker](desarrollo-docker.md).
 
@@ -46,7 +46,7 @@ apps/
       chat/           Dominio, casos de uso y transporte del chat
       visual/         Entrada React, common y features
     scripts/          Exportador de conocimiento RAG
-    tests/            Unitarias y e2e
+    tests/            Unitarias, componentes e integración
   backend/
     src/
       server.ts       Entrada Express

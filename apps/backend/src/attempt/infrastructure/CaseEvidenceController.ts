@@ -23,7 +23,7 @@ import {
 	computeAttemptContentHash,
 	isCaseObject,
 } from '@cybersim/scenario-contract'
-import { Router } from 'express'
+import { type Request, Router } from 'express'
 import { ServiceError } from '../../integrations/config.js'
 import { attemptPseudonym } from '../domain/pseudonym.js'
 import { createBibliotecaVivaPort } from './bibliotecavivaSqlite.js'
@@ -338,15 +338,19 @@ export async function submitCaseEvidence(
 export function createCaseEvidenceRouter(service: AttemptService) {
 	const router = Router({ mergeParams: true })
 	router.post<{ attemptId: string }>('/', async (req, res) => {
-		if (req.user?.role !== 'estudiante')
-			throw new ServiceError('FORBIDDEN', 403)
+		const user = (
+			req as Request & {
+				user?: { id_usuario_auth: number; role?: string }
+			}
+		).user
+		if (user?.role !== 'estudiante') throw new ServiceError('FORBIDDEN', 403)
 		const id = req.params.attemptId
 		if (typeof id !== 'string' || !id || id.length > 64)
 			throw new ServiceError('INVALID_ATTEMPT', 400)
 		const outcome = await submitCaseEvidence(
 			service,
 			id,
-			attemptPseudonym(req.user.id_usuario_auth),
+			attemptPseudonym(user.id_usuario_auth),
 			req.body,
 		)
 		if (outcome.status === 'rejected') {

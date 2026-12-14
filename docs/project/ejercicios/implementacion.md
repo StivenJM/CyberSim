@@ -5,11 +5,11 @@ verificador propio en `packages/exercises`; el banco de pruebas ejecuta la bater
 
 ## Integración con los escenarios
 
-Los cinco escenarios siguen en el selector. AndinaPay y BibliotecaViva incorporan sus ventanas,
-su flujo de trabajo y el registro de evidencias en la oficina 3D. BibliotecaViva usa un perfil
-simplificado de un solo filtro y SQLite en un worker; la ficha completa se conserva como
-especificación separada. La integración de las interacciones en los otros tres escenarios queda
-pendiente.
+Los cinco escenarios siguen en el selector e integran su flujo de investigación, intervención,
+verificación, entrega e informe en la oficina 3D y en el escritorio simulado. BibliotecaViva usa
+un perfil simplificado de un solo filtro y SQLite en un worker; la ficha completa se conserva como
+especificación separada. La estrategia vigente no usa E2E/Playwright: la cobertura se reparte entre
+dominio, componentes React aislados, integración HTTP y PostgreSQL real.
 
 ## Casos
 
@@ -58,20 +58,16 @@ pendiente.
 pnpm --filter @cybersim/exercises test
 pnpm --filter @cybersim/attempt-ledger test
 pnpm --filter @cybersim/frontend exec vitest --run tests/exerciseReference.test.ts tests/exerciseCatalog.test.ts
-pnpm test:integration:core tests/integration/intentos.spec.ts
+pnpm test:integration
 ```
 
-- `@cybersim/exercises`: 84 pruebas del dominio y de los verificadores B/Q/C.
+- `@cybersim/exercises`: pruebas del dominio y de los verificadores B/Q/C de los cinco casos investigados.
 - `@cybersim/attempt-ledger`: 30 del ciclo de intento y del informe.
 - `exerciseReference.test.ts` y `exerciseCatalog.test.ts`: modelos de referencia y publicación de los escenarios.
-- `tests/integration/intentos.spec.ts`: persistencia y propiedad de los intentos mediante la API.
-
-La suite de integración requiere Docker Desktop y aplica `migrate reset` antes de cada recorrido; no usa
-proveedores externos con `--core`. La suite E2E con mocks se mantiene separada.
+- `pnpm test:integration`: persistencia, propiedad y evidencia mediante HTTP/PostgreSQL real desechable, con presupuesto global de 180 s; requiere Docker local o un servicio PostgreSQL aislado y no usa servicios externos.
 
 ## Límites declarados
 
-- El registro de evidencias dentro de los escenarios 3D se definirá por separado.
-- Persistencia: adaptador Prisma y `/attempts` implementados; falta aplicar la migración y ejecutar la
-  batería docente en el servidor.
+- El registro de evidencias dentro de los escenarios 3D está implementado en los cinco casos; las pruebas de integración cubren persistencia/evidencia sin navegador real.
+- Persistencia: adaptador Prisma, `/attempts` y evidencia de casos implementados; las pruebas PostgreSQL reales se ejecutan con base desechable en `pnpm test:integration`.
 - Informe, rúbrica y validación con personas corresponden a I10 e I12.

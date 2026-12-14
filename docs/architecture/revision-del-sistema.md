@@ -1,5 +1,7 @@
 # Revisión del sistema
 
+> **Documento histórico (revisión del 13 de octubre de 2026).** Las referencias a E2E/Playwright describen la estrategia anterior, retirada del proyecto. La estrategia vigente es unitarias, componentes, contratos e integración headless con PostgreSQL; consulta [pruebas y calidad](../guides/pruebas-y-calidad.md) y [pruebas de integración](../guides/tests-de-integracion.md).
+
 - Fecha: **13 de octubre de 2026**.
 - Base de código: `cc0c9cb`; versión declarada `5.0.0`.
 - Entorno de validación: Windows, Node.js `v24.21.0`, npm `12.2.0`, dependencias presentes en el workspace.

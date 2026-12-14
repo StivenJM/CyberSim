@@ -1,28 +1,33 @@
-export function assertLocalIntegration(env = process.env) {
-	if (env.CI || env.GITHUB_ACTIONS || env.GITHUB_RUN_ID)
-		throw new Error(
-			'La integración con reset está bloqueada en CI/GitHub Actions.',
-		)
-}
+const TEST_DATABASE = /^cybersim_test_[a-z0-9_]+$/i
 
-export function assertDisposableDatabase(env = process.env) {
-	assertLocalIntegration(env)
-	const id = env.CYBERSIM_INTEGRATION_RUN
-	if (!id || !/^[a-f0-9]{24}$/.test(id))
+/**
+ * Only an explicitly supplied, loopback, clearly-named disposable test database
+ * is accepted. Production URLs, ambient environment variables and fallbacks are
+ * never accepted.
+ */
+export function assertDisposableTestDatabaseUrl(raw) {
+	if (!raw || typeof raw !== 'string')
 		throw new Error(
-			'Usa pnpm test:integration para crear un entorno desechable.',
+			'Usa CYBERSIM_TEST_DATABASE_URL explícita o pnpm test:integration para crear una base desechable.',
 		)
-	const url = new URL(env.DATABASE_URL)
+	let url
+	try {
+		url = new URL(raw)
+	} catch {
+		throw new Error('CYBERSIM_TEST_DATABASE_URL no es una URL válida.')
+	}
+	const host = url.hostname.toLowerCase()
+	const port = Number(url.port || 5432)
+	const database = url.pathname.replace(/^\/+/, '')
 	if (
 		url.protocol !== 'postgresql:' ||
-		url.hostname !== '127.0.0.1' ||
-		Number(url.port) < 1024 ||
-		url.pathname !== `/cybersim_integration_${id}` ||
-		env.DIRECT_URL !== env.DATABASE_URL ||
-		env.CYBERSIM_INTEGRATION_CONTAINER !== `cybersim-integration-${id}`
+		!['127.0.0.1', 'localhost'].includes(host) ||
+		!Number.isInteger(port) ||
+		port < 1024 ||
+		!TEST_DATABASE.test(database)
 	)
 		throw new Error(
-			'Reset rechazado: el destino no es la base desechable de esta ejecución.',
+			'Base de integración rechazada: debe ser PostgreSQL en loopback con nombre cybersim_test_*.',
 		)
 	return url
 }

@@ -1,5 +1,5 @@
 import type React from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useEscenario, useModal } from '../../../common/contexts'
 import type { ECSEntityRef } from '../../../common/contexts/EscenarioContext'
@@ -78,31 +78,12 @@ const ECSSceneRenderer: React.FC = () => {
 	}
 
 	const processedEntities = processEntities()
-	const focusedExercise = useRef(false)
-	const isFocusedExercise =
-		escenario?.exercise?.caseId === 'cwe-321-andinapay' ||
-		escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva'
-
-	// Los casos investigados tienen una sola zona y una estación principal;
-	// enfocar la estación al entrar evita que la cámara general deje el equipo
-	// detrás del muro del edificio.
-	useEffect(() => {
-		if (focusedExercise.current || !isFocusedExercise) return
-		const workstation = processedEntities.find(
-			(entity) =>
-				String(entity.objetoConTipo?.tipo ?? '').toUpperCase() ===
-				'WORKSTATION',
-		)
-		if (!workstation?.position) return
-		focusedExercise.current = true
-		inspectDevice(workstation.position)
-	}, [isFocusedExercise, processedEntities, inspectDevice])
 
 	const handleBackgroundClick = () => {
 		setClickedEntityId(null)
 		setDispositivoSeleccionado(null)
 		setMenuOpenForEntity(null)
-		if (!isFocusedExercise) clearInspect()
+		clearInspect()
 	}
 
 	// Dispositivo en zona no interactiva: solo abre el aviso de "no accesible",

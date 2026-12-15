@@ -420,61 +420,62 @@ export default function BibliotecaVivaPartida() {
 									) : null}
 								</div>
 							) : (
-								<>
-									<DeliverableNotesPanel
-										kind="diagnosis"
-										allowedTypes={deliverableAllowed.diagnosis}
-										notes={notes}
-										selection={work.deliverableDrafts.diagnosis}
-										initialText={work.diagnosisDraft}
-										onChange={(selection) =>
-											updateDeliverable('diagnosis', selection)
-										}
-										disabled={submitDisabled}
-									/>
-									{!work.deliverableDrafts.diagnosis &&
-									work.diagnosisDraft.trim() ? (
-										<p className={styles.notice}>
-											Hay un borrador anterior conservado en el comentario
-											adicional. Selecciona notas o indica que no usarás
-											ninguna.
-										</p>
-									) : null}
-									<label className={styles.checkbox}>
-										<input
-											type="checkbox"
-											checked={confirmDiagnosis}
-											onChange={(event) =>
-												setConfirmDiagnosis(event.target.checked)
-											}
-										/>
-										Conservar esta versión como diagnóstico inicial. No podré
-										sobrescribirla.
-									</label>
-									<div className={styles.actions}>
-										<button
-											type="button"
-											disabled={
-												submitDisabled ||
-												!caseDiagnosisSelectionReady(
-													work.deliverableDrafts.diagnosis,
-												) ||
-												work.diagnosisDraft.length > 5000 ||
-												!confirmDiagnosis
-											}
-											onClick={() => void submitDiagnosis(false)}
-										>
-											Presentar diagnóstico
-										</button>
-										<button
-											type="button"
-											disabled={submitDisabled}
-											onClick={() => void submitDiagnosis(true)}
-										>
-											No lo sé
-										</button>
-									</div>
-								</>
+								<DeliverableNotesPanel
+									kind="diagnosis"
+									allowedTypes={deliverableAllowed.diagnosis}
+									notes={notes}
+									selection={work.deliverableDrafts.diagnosis}
+									initialText={work.diagnosisDraft}
+									onChange={(selection) =>
+										updateDeliverable('diagnosis', selection)
+									}
+									disabled={submitDisabled}
+									footer={
+										<>
+											{!work.deliverableDrafts.diagnosis &&
+											work.diagnosisDraft.trim() ? (
+												<p className={styles.notice}>
+													Hay un borrador anterior conservado en el comentario
+													adicional. Selecciona notas o deja la selección vacía.
+												</p>
+											) : null}
+											<label className={styles.checkbox}>
+												<input
+													type="checkbox"
+													checked={confirmDiagnosis}
+													onChange={(event) =>
+														setConfirmDiagnosis(event.target.checked)
+													}
+												/>
+												Conservar esta versión como diagnóstico inicial. No
+												podré sobrescribirla.
+											</label>
+											<div className={styles.actions}>
+												<button
+													type="button"
+													disabled={
+														submitDisabled ||
+														!caseDiagnosisSelectionReady(
+															work.deliverableDrafts.diagnosis,
+														) ||
+														work.diagnosisDraft.length > 5000 ||
+														!confirmDiagnosis
+													}
+													onClick={() => void submitDiagnosis(false)}
+												>
+													Presentar diagnóstico
+												</button>
+												<button
+													type="button"
+													disabled={submitDisabled}
+													onClick={() => void submitDiagnosis(true)}
+												>
+													No lo sé
+												</button>
+											</div>
+										</>
+									}
+								/>
 							)}
 						</div>
 					) : null}

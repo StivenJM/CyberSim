@@ -5,6 +5,7 @@ import {
 	caseSelectionText,
 } from '@cybersim/exercises'
 import type { ActivityNoteType } from '@cybersim/scenario-contract'
+import { type ReactNode, useEffect, useId } from 'react'
 import type { ActivityNote } from '../../activity-registry/ActivityRegistryProvider'
 import styles from '../styles/AndinaPayPartida.module.css'
 
@@ -26,6 +27,7 @@ export function DiagnosisNotesPanel({
 	maxChars,
 	initialText,
 	noteType = 'observation',
+	footer,
 }: {
 	readonly notes: readonly ActivityNote[]
 	readonly selection: CaseNoteSelection | null
@@ -34,7 +36,10 @@ export function DiagnosisNotesPanel({
 	readonly maxChars: number
 	readonly initialText: string
 	readonly noteType?: ActivityNoteType
+	readonly footer?: ReactNode
 }) {
+	const headingId = useId()
+	const fieldId = useId()
 	const product = noteType === 'observation' ? 'diagnóstico' : 'intervención'
 	const chip = TYPE_LABEL[noteType]
 	const selected = caseSelectionNotes(selection)
@@ -43,20 +48,32 @@ export function DiagnosisNotesPanel({
 			? selection.additionalText
 			: ''
 		: initialText
-	const omitNotes = Boolean(
-		selection && 'notes' in selection && selection.omitNotes,
-	)
 	const change = (patch: {
 		notes?: readonly CaseNoteRevisionCopy[]
 		additionalText?: string
-		omitNotes?: boolean
-	}) =>
+	}) => {
+		const notes = patch.notes ?? selected
+		const text = patch.additionalText ?? additionalText
 		onChange({
-			notes: selected,
-			additionalText,
-			omitNotes,
-			...patch,
+			notes,
+			additionalText: text,
+			omitNotes: notes.length === 0,
 		})
+	}
+	useEffect(() => {
+		if (disabled) return
+		if (selection === null) {
+			onChange({ notes: [], additionalText: initialText, omitNotes: true })
+			return
+		}
+		if (
+			'notes' in selection &&
+			selection.notes.length === 0 &&
+			!selection.omitNotes
+		) {
+			onChange({ notes: [], additionalText, omitNotes: true })
+		}
+	}, [disabled, selection, initialText, additionalText, onChange])
 	const available = notes
 		.filter((note) => note.state === 'active')
 		.flatMap((note) => {
@@ -79,127 +96,165 @@ export function DiagnosisNotesPanel({
 			available.push({ title: 'Nota seleccionada anteriormente', copy })
 		}
 	}
+	const titleFor = (copy: CaseNoteRevisionCopy) =>
+		available.find((entry) => entry.copy.noteId === copy.noteId)?.title ??
+		'Anotación'
 	const text = caseSelectionText(selection)
 	const overflow = text.length > maxChars
 	return (
 		<section
 			className={styles.deliverablePanel}
+			aria-labelledby={headingId}
 			aria-label={`Preparar ${product} desde mis notas`}
 		>
 			<header className={styles.deliverableHeader}>
 				<div>
-					<h3>Anotaciones</h3>
-					<p className={styles.muted}>
-						Selecciona una o varias notas que forman el diagnóstico.
+					<h3 id={headingId}>
+						{noteType === 'observation'
+							? 'Notas del diagnóstico'
+							: 'Notas de la intervención'}
+					</h3>
+					<p className={styles.deliverableLead}>
+						Selecciona una o varias notas que forman el {product}. El texto
+						completo de cada nota está visible en la lista.
 					</p>
 				</div>
-				<span className={styles.deliverableCount} data-overflow={overflow}>
-					{text.length}/{maxChars}
-				</span>
 			</header>
-			{available.length === 0 ? (
-				<p className={styles.notice}>
-					No tienes notas de {chip}. Crea una desde la bitácora o desde un
-					recurso del caso y vuelve aquí.
-				</p>
-			) : null}
-			<div className={styles.notePickList}>
-				{available.map(({ title, copy }) => {
-					const checked = selected.some((entry) => entry.noteId === copy.noteId)
-					return (
-						<label
-							key={copy.noteId}
-							className={styles.notePick}
-							data-active={checked}
-							data-note-type={noteType}
-						>
-							<input
-								type="checkbox"
-								checked={checked}
-								disabled={
-									disabled || omitNotes || (!checked && selected.length >= 11)
-								}
-								onChange={(event) =>
-									change({
-										notes: event.target.checked
-											? [...selected, copy]
-											: selected.filter(
-													(entry) => entry.noteId !== copy.noteId,
-												),
-									})
-								}
-							/>
-							<span className={styles.noteTypeChip} data-note-type={noteType}>
-								{chip}
-							</span>
-							<span className={styles.notePickTitle}>{title}</span>
-							<span className={styles.notePickExcerpt}>{copy.text}</span>
-						</label>
-					)
-				})}
-			</div>
-			<label className={styles.checkbox}>
-				<input
-					type="checkbox"
-					checked={omitNotes}
-					disabled={disabled}
-					onChange={(event) =>
-						change({ omitNotes: event.target.checked, notes: [] })
-					}
-				/>
-				No usar ninguna nota en {noteType === 'observation' ? 'este' : 'esta'}{' '}
-				{product}
-			</label>
-			<div className={styles.field}>
-				<label htmlFor={`${noteType}-additional-text`}>
-					Comentario adicional (opcional)
-				</label>
-				<textarea
-					id={`${noteType}-additional-text`}
-					value={additionalText}
-					rows={4}
-					maxLength={maxChars}
-					disabled={disabled}
-					onChange={(event) => change({ additionalText: event.target.value })}
-				/>
-			</div>
-			{!omitNotes && selected.length === 0 ? (
-				<p className={styles.muted}>
-					Selecciona al menos una nota o marca que no usarás ninguna. El
-					comentario es opcional.
-				</p>
-			) : null}
-			{selection ? (
-				<div className={styles.deliverablePreview}>
-					<p className={styles.label}>Versión que se presentará</p>
-					{selected.map((copy) => (
-						<div key={copy.noteId}>
-							<p className={styles.meta}>{chip}</p>
-							<p className={styles.previewText}>{copy.text}</p>
-						</div>
-					))}
-					{additionalText.trim() ? (
-						<div>
-							<p className={styles.meta}>Comentario adicional</p>
-							<p className={styles.previewText}>{additionalText}</p>
-						</div>
-					) : null}
-					{omitNotes ? (
-						<p className={styles.meta}>
-							Has elegido no adjuntar notas.
-							{!additionalText.trim()
-								? ' Se registrará esta elección sin comentario adicional.'
-								: ''}
+			<div className={styles.deliverableGrid}>
+				<div className={styles.deliverableMain}>
+					{available.length === 0 ? (
+						<p className={styles.notice}>
+							No tienes notas de {chip}. Crea una desde la bitácora o desde un
+							recurso del caso y vuelve aquí.
 						</p>
 					) : null}
+					<fieldset className={styles.notePickList}>
+						<legend className={styles.srOnly}>Notas de {chip}</legend>
+						{available.map(({ title, copy }) => {
+							const checked = selected.some(
+								(entry) => entry.noteId === copy.noteId,
+							)
+							return (
+								<label
+									key={copy.noteId}
+									className={styles.notePick}
+									data-active={checked}
+									data-note-type={noteType}
+								>
+									<input
+										type="checkbox"
+										checked={checked}
+										disabled={disabled || (!checked && selected.length >= 11)}
+										onChange={(event) =>
+											change({
+												notes: event.target.checked
+													? [...selected, copy]
+													: selected.filter(
+															(entry) => entry.noteId !== copy.noteId,
+														),
+											})
+										}
+									/>
+									<span className={styles.notePickHeader}>
+										<span
+											className={styles.noteTypeChip}
+											data-note-type={noteType}
+										>
+											{chip}
+										</span>
+										<span className={styles.notePickTitle}>{title}</span>
+									</span>
+									<span className={styles.notePickExcerpt}>{copy.text}</span>
+								</label>
+							)
+						})}
+					</fieldset>
 				</div>
-			) : null}
-			{overflow ? (
-				<p role="alert" className={styles.error}>
-					La selección y el comentario superan {maxChars} caracteres. Ajusta el
-					contenido antes de presentar; no se recorta el texto.
-				</p>
-			) : null}
+				<aside
+					className={styles.deliverableSide}
+					aria-label={`Resumen de ${product}`}
+				>
+					<div className={styles.summaryHeader}>
+						<div>
+							<p className={styles.summaryTitle}>
+								{noteType === 'observation'
+									? 'Tu diagnóstico'
+									: 'Tu intervención'}
+							</p>
+							<p className={styles.summaryMeta}>
+								{selected.length === 1
+									? '1 nota seleccionada'
+									: `${selected.length} notas seleccionadas`}
+								{additionalText.trim() ? ' · con comentario' : ''}
+							</p>
+						</div>
+						<span
+							className={styles.deliverableCount}
+							data-overflow={overflow}
+							aria-live="polite"
+						>
+							{text.length} / {maxChars} caracteres
+						</span>
+					</div>
+					<div className={styles.selectedSummary}>
+						{selected.length > 0 ? (
+							<>
+								<ul className={styles.selectedList}>
+									{selected.map((copy) => (
+										<li key={copy.noteId}>
+											<span
+												className={styles.noteTypeChip}
+												data-note-type={copy.noteType}
+											>
+												{TYPE_LABEL[copy.noteType]}
+											</span>
+											<span className={styles.selectedTitle}>
+												{titleFor(copy)}
+											</span>
+										</li>
+									))}
+								</ul>
+								<p className={styles.muted}>
+									La entrega incluirá el texto completo de las notas
+									seleccionadas.
+								</p>
+							</>
+						) : (
+							<p className={styles.summaryEmpty}>
+								Aún no has seleccionado notas.
+							</p>
+						)}
+					</div>
+					<div className={styles.field}>
+						<label htmlFor={fieldId}>Comentario adicional (opcional)</label>
+						<textarea
+							id={fieldId}
+							value={additionalText}
+							rows={4}
+							maxLength={maxChars}
+							disabled={disabled}
+							onChange={(event) =>
+								change({ additionalText: event.target.value })
+							}
+						/>
+					</div>
+					{selected.length === 0 ? (
+						<p className={styles.muted}>
+							Puedes presentar el {product} sin notas o añadir un comentario
+							opcional.
+						</p>
+					) : null}
+					{overflow ? (
+						<p role="alert" className={styles.error}>
+							La selección y el comentario superan {maxChars} caracteres. Ajusta
+							el contenido antes de presentar; no se recorta el texto.
+						</p>
+					) : null}
+					{footer ? (
+						<div className={styles.deliverableFooter}>{footer}</div>
+					) : null}
+				</aside>
+			</div>
 		</section>
 	)
 }

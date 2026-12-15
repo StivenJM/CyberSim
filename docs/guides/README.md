@@ -9,6 +9,7 @@ Procedimientos para ejecutar, usar y mantener CyberSim. Cada guía enlaza a los 
 | [Google Cloud desde cero](google-cloud-desde-cero.md) | Crear el proyecto, el cliente OAuth y compartir la carpeta de Drive |
 | [Uso del sistema](uso-del-sistema.md) | Registrar estudiantes, practicar y gestionar cursos como docente |
 | [Estándar oficial de testing](estandar-de-testing.md) | Fuente normativa principal para diseñar, clasificar, escribir, ejecutar y validar pruebas sin E2E y con presupuesto global de 180 s |
+| [Flujo de actividad y almacenamiento](flujo-de-actividad-y-almacenamiento.md) | Contrato técnico detallado del registro de actividad, anotaciones, borradores, entregas, ledger de evidencia y sincronización server-first para reutilizar en nuevos niveles |
 | [Calidad para desarrolladores](pruebas-y-calidad.md) | Acceso operativo para preparar el entorno, asegurar lint, formato, tipos, tests y build y diagnosticar fallos |
 | [Tests de integración](tests-de-integracion.md) | Acceso operativo a la integración headless con Express y PostgreSQL real desechable, presupuesto de 180 s y sin E2E ni servicios externos |
 | [Escenarios y RAG](escenarios.md) | Crear, validar, publicar y sincronizar una revisión de escenario |

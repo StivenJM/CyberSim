@@ -36,6 +36,7 @@ El [índice documental](docs/README.md) organiza las referencias opcionales por 
 | [Arquitectura](docs/architecture/README.md) | Componentes, ECS, backend, API, datos, integraciones y seguridad |
 | [Guías](docs/guides/README.md) | Uso, pruebas, escenarios, mantenimiento y operación |
 | [Estándar oficial de testing](docs/guides/estandar-de-testing.md) | Fuente normativa principal para diseñar, clasificar, ejecutar y mantener pruebas |
+| [Flujo de actividad y almacenamiento](docs/guides/flujo-de-actividad-y-almacenamiento.md) | Flujo técnico de registro de actividad, anotaciones, entregas, evidencia y sincronización server-first |
 | [Proyecto](docs/project/README.md) | Visión, requisitos, HU001–HU025, reglas y riesgos |
 | [ADRs](docs/project/adrs/README.md) | Decisiones, alternativas y justificaciones |
 

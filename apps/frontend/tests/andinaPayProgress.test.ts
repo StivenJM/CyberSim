@@ -1,5 +1,5 @@
 import { createAndinaPayState, emptyAndinaPayWork } from '@cybersim/exercises'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
 	type CaseSubmissionClient,
 	CaseSubmissionError,
@@ -264,34 +264,6 @@ describe('AndinaPay: productos, sincronización y entregas', () => {
 			},
 		}
 		const key = 'cybersim:andinapay:1:case'
-		const copy = {
-			noteId: 'note-1',
-			revision: 1,
-			noteType: 'observation' as const,
-			text: 'Una observación.',
-			resourceRefs: [],
-		}
-		values.set(
-			key,
-			JSON.stringify({
-				state: { ...createAndinaPayState(), evidence: ['AP-H2'] },
-				work: {
-					...emptyAndinaPayWork(),
-					diagnosisDraft: copy.text,
-					deliverableDrafts: {
-						...emptyAndinaPayWork().deliverableDrafts,
-						diagnosis: {
-							notes: [copy],
-							additionalText: '',
-							omitNotes: false,
-						},
-					},
-				},
-				noticeRead: true,
-				revision: 2,
-			}),
-		)
-		values.set('cybersim:andinapay:1:notice', '1')
 		const client = {
 			attemptId: 'ledger-1',
 			finalReceipt: null,
@@ -304,12 +276,161 @@ describe('AndinaPay: productos, sincronización y entregas', () => {
 			requireServerConfirmation: true,
 		})
 		await store.connect(client, 'activity-1')
+		store.markNotice()
+		store.updateWork({
+			diagnosisDraft: 'Una observación.',
+			deliverableDrafts: {
+				...emptyAndinaPayWork().deliverableDrafts,
+				diagnosis: {
+					notes: [
+						{
+							noteId: 'note-1',
+							revision: 1,
+							noteType: 'observation',
+							text: 'Una observación.',
+							resourceRefs: [],
+						},
+					],
+					additionalText: '',
+					omitNotes: false,
+				},
+			},
+		})
 		await expect(
-			store.run({ kind: 'submit_diagnosis', text: copy.text }),
+			store.run({ kind: 'submit_diagnosis', text: 'Una observación.' }),
 		).rejects.toThrow('Inválido')
 		expect(store.getSnapshot().persistence?.pendingCheckpoint).toBeNull()
 		expect(store.getSnapshot().persistence?.status).toBe('error')
 		store.updateWork({ diagnosisDraft: 'Texto corregido.' })
 		expect(store.getSnapshot().work.diagnosisDraft).toBe('Texto corregido.')
+	})
+
+	it('ignores stale browser state at startup and clears it when the server has no evidence', async () => {
+		const values = new Map<string, string>()
+		const storage = {
+			getItem: (key: string) => values.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				values.set(key, value)
+			},
+		}
+		const key = 'cybersim:andinapay:1:case'
+		const noticeKey = 'cybersim:andinapay:1:notice'
+		const oldSnapshot = {
+			state: {
+				...createAndinaPayState(),
+				sealedDiagnosis: 'Diagnóstico antiguo en el navegador.',
+				evidence: ['AP-H2'],
+			},
+			work: { ...emptyAndinaPayWork(), diagnosisDraft: 'Borrador antiguo.' },
+			noticeRead: true,
+			revision: 7,
+		}
+		values.set(key, JSON.stringify(oldSnapshot))
+		values.set(noticeKey, '1')
+		values.set(
+			`${key}:pending:ledger-1`,
+			JSON.stringify({
+				operationId: 'old-operation',
+				checkpoint: 'draft',
+				expectedCaseRevision: 0,
+				snapshot: oldSnapshot,
+			}),
+		)
+		const submit = vi.fn()
+		const client = {
+			attemptId: 'ledger-1',
+			finalReceipt: null,
+			load: async () => null,
+			submit,
+		} as unknown as CaseSubmissionClient
+		const store = createCaseStore(key, storage, {
+			requireServerConfirmation: true,
+		})
+		expect(store.getSnapshot().noticeRead).toBe(false)
+		expect(store.getSnapshot().state.sealedDiagnosis).toBeNull()
+		expect(store.getSnapshot().work.diagnosisDraft).toBe('')
+		await store.connect(client, 'activity-1')
+		expect(store.getSnapshot().noticeRead).toBe(false)
+		expect(store.getSnapshot().state.sealedDiagnosis).toBeNull()
+		expect(store.getSnapshot().state.evidence).toEqual([])
+		expect(store.getSnapshot().work.diagnosisDraft).toBe('')
+		expect(store.getSnapshot().persistence?.status).toBe('synchronized')
+		expect(submit).not.toHaveBeenCalled()
+		expect(values.get(noticeKey)).toBe('0')
+		expect(values.get(`${key}:pending:ledger-1`)).toBe('null')
+		expect(JSON.parse(values.get(key) ?? '{}')).toMatchObject({
+			noticeRead: false,
+			state: { sealedDiagnosis: null, evidence: [] },
+			work: { diagnosisDraft: '' },
+		})
+	})
+
+	it('overwrites a different browser copy with the server evidence on connect', async () => {
+		const values = new Map<string, string>()
+		const storage = {
+			getItem: (key: string) => values.get(key) ?? null,
+			setItem: (key: string, value: string) => {
+				values.set(key, value)
+			},
+		}
+		const key = 'cybersim:andinapay:1:case'
+		values.set(
+			key,
+			JSON.stringify({
+				state: {
+					...createAndinaPayState(),
+					sealedDiagnosis: 'Diagnóstico antiguo en el navegador.',
+					evidence: ['AP-H2'],
+				},
+				work: { ...emptyAndinaPayWork(), diagnosisDraft: 'Borrador antiguo.' },
+				noticeRead: true,
+				revision: 7,
+			}),
+		)
+		const serverSnapshot = {
+			state: {
+				...createAndinaPayState(),
+				sealedDiagnosis: 'Diagnóstico confirmado en el servidor.',
+			},
+			work: {
+				...emptyAndinaPayWork(),
+				diagnosisDraft: 'Borrador del servidor.',
+			},
+			noticeRead: true,
+			revision: 3,
+			storageError: null,
+		}
+		const client = {
+			attemptId: 'ledger-1',
+			finalReceipt: null,
+			load: async () => ({
+				revision: 2,
+				contentHash: 'sha256:server',
+				receipts: [],
+				checkpoints: [],
+				snapshot: serverSnapshot,
+			}),
+			submit: vi.fn(),
+		} as unknown as CaseSubmissionClient
+		const store = createCaseStore(key, storage, {
+			requireServerConfirmation: true,
+		})
+		await store.connect(client, 'activity-1')
+		expect(store.getSnapshot().noticeRead).toBe(true)
+		expect(store.getSnapshot().state.sealedDiagnosis).toBe(
+			'Diagnóstico confirmado en el servidor.',
+		)
+		expect(store.getSnapshot().state.evidence).toEqual([])
+		expect(store.getSnapshot().work.diagnosisDraft).toBe(
+			'Borrador del servidor.',
+		)
+		expect(store.getSnapshot().persistence?.serverRevision).toBe(2)
+		expect(store.getSnapshot().persistence?.contentHash).toBe('sha256:server')
+		expect(values.get('cybersim:andinapay:1:notice')).toBe('1')
+		expect(JSON.parse(values.get(key) ?? '{}')).toMatchObject({
+			state: { sealedDiagnosis: 'Diagnóstico confirmado en el servidor.' },
+			work: { diagnosisDraft: 'Borrador del servidor.' },
+			persistence: { serverRevision: 2, contentHash: 'sha256:server' },
+		})
 	})
 })

@@ -24,6 +24,7 @@ Para trabajo asociado a una funcionalidad, consultar [el catálogo de HUs](../pr
 | Persistencia | Puerto/repo, `schema.prisma`, migraciones | [Datos](../architecture/modelo-de-datos.md), [operación](operacion-y-despliegue.md) |
 | Nivel educativo | Definición, índice, metadatos en ambas apps, exportador | [Escenarios](escenarios.md), [reglas](../project/reglas-funcionales.md) |
 | Regla simulada | `ecs/systems`, controller, componentes y hooks consumidores | [ECS](../architecture/simulacion-ecs.md), [estándar de testing](estandar-de-testing.md) |
+| Actividad, anotaciones, entregas y evidencia | `activity-registry`, `attempt-ledger`, `caseProgress`, `CaseSubmissionClient`, controladores y servicios de intentos | [Flujo de actividad y almacenamiento](flujo-de-actividad-y-almacenamiento.md) |
 | Chat/RAG/audio | Fachada cliente, repo nativo, servicios y prompt | [Integraciones](../architecture/integraciones.md), [configuración](configuracion.md) |
 | n8n | Adaptador, DTO/caso de uso y consumidor frontend | [API](../architecture/api-http.md), [integraciones](../architecture/integraciones.md) |
 | URL API | Config central, adaptadores chat/generador, hook análisis, Vite | [Configuración](configuracion.md), [frontend](../architecture/frontend.md) |

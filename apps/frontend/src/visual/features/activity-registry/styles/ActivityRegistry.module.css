@@ -476,6 +476,29 @@
 	color: #f0cfcf;
 }
 
+.registryAlert {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+	flex-shrink: 0;
+	width: min(880px, calc(100% - 32px));
+	margin: 12px auto 0;
+	padding: 10px 12px;
+	text-align: left;
+}
+
+.registryAlertBody {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.registryAlertBody strong {
+	font-weight: 600;
+}
+
 .panel {
 	position: fixed;
 	top: 0;

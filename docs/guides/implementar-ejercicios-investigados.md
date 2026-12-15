@@ -7,7 +7,7 @@ evidencias siguen pendientes. Leer [contrato común](../project/ejercicios/READM
 ## 1. Preparación sin alterar datos
 
 1. Confirmar instrucciones, rama, cambios ajenos y versiones actuales; las rutas/capacidades descritas corresponden a la inspección del 26-10-2026, no a futuras revisiones.
-2. Leer [creación de escenarios](escenarios.md), [arquitectura modular](../architecture/escenarios-modulares.md) y contratos/test actuales.
+2. Leer [creación de escenarios](escenarios.md), [arquitectura modular](../architecture/escenarios-modulares.md), [flujo de actividad y almacenamiento](flujo-de-actividad-y-almacenamiento.md) y contratos/test actuales.
 3. Identificar capacidades faltantes: **no** intentar resolverlas solo con un manifiesto, un perfil reservado, objetos libres o `eval`.
 4. Conservar historial de ejercicios anteriores. Preparar sustitución no destructiva con revisión nueva y migración solo cuando esté autorizada; esta entrega no autoriza borrar intentos ni base.
 

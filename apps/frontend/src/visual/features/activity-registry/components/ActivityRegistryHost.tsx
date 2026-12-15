@@ -78,21 +78,23 @@ export function ActivityRegistryHost() {
 			registry.status !== 'other-session' &&
 			registry.status !== 'auth-required' ? (
 				<div
-					className={styles.bannerError}
-					style={{
-						position: 'fixed',
-						right: 16,
-						bottom: 100,
-						zIndex: 61,
-						maxWidth: 360,
-					}}
+					role="alert"
+					aria-live="assertive"
+					aria-atomic="true"
+					className={`${styles.banner} ${styles.bannerError} ${styles.registryAlert}`}
 				>
-					{registry.error}
+					<div className={styles.registryAlertBody}>
+						<strong>
+							{registry.status === 'error'
+								? 'No se pudo iniciar el registro de actividad'
+								: 'No se pudo completar el registro de actividad'}
+						</strong>
+						<span>{registry.error}</span>
+					</div>
 					<button
 						type="button"
 						className={styles.chipButton}
 						onClick={registry.retry}
-						style={{ marginLeft: 8 }}
 					>
 						Reintentar
 					</button>

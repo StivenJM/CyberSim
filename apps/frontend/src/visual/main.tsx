@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import PreparationStatus from './common/components/PreparationStatus.tsx'
+import { RoutePreparationStatus } from './common/components/PreparationStatus.tsx'
 import './common/styles/global.css'
 import { AnimatePresence } from 'framer-motion'
 import { BrowserRouter, Outlet, Route, Routes, useLocation } from 'react-router'
@@ -80,10 +80,10 @@ function GameProvidersLayout() {
 										<Sidebar />
 										<TutorialTour />
 										<div className="content">
+											<ActivityRegistryHost />
 											<Outlet />
 											<TarjetaLogNuevo />
 											<EventLogsPanel />
-											<ActivityRegistryHost />
 										</div>
 									</ScreenTransitionProvider>
 								</ECSSceneProvider>
@@ -164,7 +164,7 @@ function AnimatedRoutes() {
 
 createRoot(document.getElementById('root')!).render(
 	<BrowserRouter>
-		<PreparationStatus />
+		<RoutePreparationStatus />
 		<AgentMalvadoProvider>
 			<SelectedLevelProvider>
 				<AnimatedRoutes />

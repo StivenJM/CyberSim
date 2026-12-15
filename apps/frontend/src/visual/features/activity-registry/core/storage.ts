@@ -112,6 +112,19 @@ export class ActivityStorage {
 		await Promise.all(ids.map((id) => this.remove('events', id)))
 	}
 
+	async clearAttempt(attemptId: string): Promise<void> {
+		const [events, operations, drafts] = await Promise.all([
+			this.listEvents(attemptId),
+			this.listOperations(attemptId),
+			this.listDrafts(attemptId),
+		])
+		await Promise.all([
+			this.deleteEvents(events.map((entry) => entry.id)),
+			...operations.map((entry) => this.deleteOperation(entry.id)),
+			...drafts.map((entry) => this.deleteDraft(entry.key)),
+		])
+	}
+
 	async putDead(entry: StoredEvent & { error: string }): Promise<void> {
 		await this.put('dead', entry)
 	}

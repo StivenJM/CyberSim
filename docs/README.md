@@ -21,6 +21,7 @@ Lee primero el resumen y sigue después la guía si aún no tienes el entorno pr
 | Comprender o crear escenarios | [Arquitectura modular](architecture/escenarios-modulares.md), [guía de creación](guides/escenarios.md) y [motor ECS](architecture/simulacion-ecs.md) |
 | Investigar un módulo, contrato o integración | [Índice técnico](architecture/README.md) y [arquitectura Docker](architecture/desarrollo-docker.md) |
 | Ejecutar checks o mantener el proyecto | [Estándar oficial de testing](guides/estandar-de-testing.md), [pruebas y calidad](guides/pruebas-y-calidad.md) y [mantenimiento](guides/mantenimiento.md) |
+| Entender o extender actividad, anotaciones, entregas y almacenamiento | [Flujo de actividad y almacenamiento](guides/flujo-de-actividad-y-almacenamiento.md), [registro de actividad](architecture/registro-actividad-y-anotaciones.md) y [ciclo de intento y evidencia](architecture/intento-evidencia.md) |
 | Comprender requisitos y comportamiento de usuarios | [Proyecto](project/README.md), [HUs](project/historias-de-usuario.md) y [uso del sistema](guides/uso-del-sistema.md) |
 | Saber por qué se eligió una solución | [Decisiones D01–D26](project/decisiones-desarrollo-docker.md), [ADRs](project/adrs/README.md) y [auditoría](architecture/auditoria-desarrollo-docker.md) |
 | Consultar evidencia, límites y configuración pendiente | [Estado del entorno](project/estado-desarrollo-docker.md), [riesgos](project/riesgos-y-pendientes.md) y [revisión del sistema](architecture/revision-del-sistema.md) |

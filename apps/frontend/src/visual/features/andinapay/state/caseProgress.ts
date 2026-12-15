@@ -235,6 +235,7 @@ export function createCaseStore(
 				? { persistence: initialPersistence() }
 				: {}),
 		}
+		if (options.requireServerConfirmation) return initial
 		try {
 			const raw = storage.getItem(key)
 			const saved = raw ? JSON.parse(raw) : null
@@ -362,7 +363,8 @@ export function createCaseStore(
 			},
 			true,
 		)
-		if (!preserveNewDraft && body.noticeRead) storage.setItem(noticeKey, '1')
+		if (!preserveNewDraft)
+			storage.setItem(noticeKey, body.noticeRead ? '1' : '0')
 	}
 	const sendPending = async (attempt = 0): Promise<void> => {
 		if (!client || !pending)
@@ -519,6 +521,47 @@ export function createCaseStore(
 		})
 		try {
 			const remote = await client.load()
+			if (options.requireServerConfirmation) {
+				pending = null
+				try {
+					storage.setItem(pendingKey(), 'null')
+				} catch {
+					// La cola local no es fuente de verdad al iniciar.
+				}
+				sync({
+					activityAttemptId,
+					attemptId: client.attemptId,
+					finalReceipt: client.finalReceipt,
+				})
+				if (remote) {
+					adopt(remote)
+					return
+				}
+				try {
+					storage.setItem(noticeKey, '0')
+				} catch {
+					// El snapshot limpio sigue siendo la fuente inicial.
+				}
+				save(
+					{
+						state: createAndinaPayState(),
+						work: emptyWork(),
+						noticeRead: false,
+						revision: 0,
+						storageError: null,
+						persistence: {
+							...initialPersistence(),
+							activityAttemptId,
+							attemptId: client.attemptId,
+							finalReceipt: client.finalReceipt,
+							status: 'synchronized',
+							message: 'Expediente inicializado desde el servidor.',
+						},
+					},
+					true,
+				)
+				return
+			}
 			if (
 				snapshot.persistence?.activityAttemptId &&
 				snapshot.persistence.activityAttemptId !== activityAttemptId

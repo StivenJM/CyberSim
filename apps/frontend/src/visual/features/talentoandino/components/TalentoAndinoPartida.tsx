@@ -469,7 +469,6 @@ export default function TalentoAndinoPartida() {
 										onChange={(selection) =>
 											updateDeliverable('diagnosis', selection)
 										}
-										onCreateNote={() => void registry?.openGeneralAnnotation()}
 										disabled={submitDisabled}
 									/>
 									{!work.deliverableDrafts.diagnosis &&
@@ -539,7 +538,6 @@ export default function TalentoAndinoPartida() {
 									onChange={(selection) =>
 										updateDeliverable('decision', selection)
 									}
-									onCreateNote={() => void registry?.openGeneralAnnotation()}
 									disabled={frozen || submitDisabled}
 								/>
 							)}
@@ -640,7 +638,6 @@ export default function TalentoAndinoPartida() {
 									onChange={(selection) =>
 										updateDeliverable('interpretation', selection)
 									}
-									onCreateNote={() => void registry?.openGeneralAnnotation()}
 									disabled={frozen || submitDisabled}
 								/>
 							)}
@@ -847,7 +844,6 @@ export default function TalentoAndinoPartida() {
 									onChange={(selection) =>
 										updateDeliverable('report', selection)
 									}
-									onCreateNote={() => void registry?.openGeneralAnnotation()}
 									disabled={submitDisabled}
 								/>
 							)}

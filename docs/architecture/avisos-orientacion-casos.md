@@ -1,8 +1,10 @@
 # Avisos de orientación de los casos
 
-Este documento describe el sistema compartido de mensajes de AndinaPay
-(`cwe-321-andinapay`) y BibliotecaViva (`cwe-89-bibliotecaviva`). Los demás
-ejercicios conservan su comportamiento actual.
+Este documento describe el sistema compartido de mensajes de los ejercicios
+investigados: AndinaPay (`cwe-321-andinapay`), BibliotecaViva
+(`cwe-89-bibliotecaviva`), TalentoAndino (`cwe-434-talentoandino`),
+AndeanLogix (`cwe-306-andeanlogix`) y NubeAndina (`cwe-502-nubeandina`). Los
+escenarios clásicos conservan sus notificaciones de eventos.
 
 ## Principio
 
@@ -138,9 +140,16 @@ anotación y la Bitácora, usa el indicador de mensajes nuevos cuando está cerr
 y funciona desde cualquier vista del juego. No cierra ventanas ni cambia de
 pantalla.
 
+Cada mensaje nuevo, incluido el aviso inicial, se anuncia además con un aviso
+temporal emergente con su título, texto y tono. Las notificaciones que llegan
+juntas se muestran en orden, una tras otra; el aviso no se repite al recargar,
+remontar o cambiar de vista, y el panel conserva el historial completo. Este
+aviso temporal se aplica en los cinco ejercicios investigados; los escenarios
+clásicos conservan su tarjeta flotante para cada notificación de eventos.
+
 El aviso inicial antiguo (tarjeta flotante y su línea de registro) se sustituye
-por esta sección solo para estos dos casos y solo cuando el intento está
-disponible; si no lo está, se conserva la orientación heredada.
+por esta sección para los casos investigados cuando el intento está disponible;
+si no lo está, se conserva la orientación heredada.
 
 El botón «Siguiente» no se usa para producir, consumir ni avanzar ninguno de
 estos mensajes.

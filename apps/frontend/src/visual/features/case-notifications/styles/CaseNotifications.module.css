@@ -4,6 +4,31 @@
 	padding-top: 4px;
 }
 
+.toast {
+	position: fixed;
+	right: 40px;
+	bottom: 40px;
+	width: 317px;
+	max-width: calc(100vw - 32px);
+	z-index: 1000;
+	animation: toastSlideIn 0.3s ease-out;
+}
+
+.toast .item {
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+@keyframes toastSlideIn {
+	from {
+		transform: translateX(calc(100% + 40px));
+		opacity: 0;
+	}
+	to {
+		transform: translateX(0);
+		opacity: 1;
+	}
+}
+
 .sender {
 	margin: 0 0 8px;
 	font-size: 12px;
@@ -39,6 +64,14 @@
 .item[data-tone="confirmed"] {
 	border-left-color: var(--success);
 	background-color: var(--success-bg);
+}
+
+.toast .item[data-tone="pending"] {
+	background-color: #322b19;
+}
+
+.toast .item[data-tone="confirmed"] {
+	background-color: #1d2f24;
 }
 
 .itemHeader {

@@ -33,7 +33,6 @@ export function DeliverableNotesPanel({
 	notes,
 	selection: inputSelection,
 	onChange,
-	onCreateNote,
 	disabled = false,
 	maxChars = 5000,
 	initialText = '',
@@ -43,7 +42,6 @@ export function DeliverableNotesPanel({
 	readonly notes: readonly ActivityNote[]
 	readonly selection: CaseNoteSelection | null
 	readonly onChange: (selection: CaseNoteSelection | null) => void
-	readonly onCreateNote?: () => void
 	readonly disabled?: boolean
 	readonly maxChars?: number
 	readonly initialText?: string
@@ -54,7 +52,6 @@ export function DeliverableNotesPanel({
 				notes={notes}
 				selection={inputSelection}
 				onChange={onChange}
-				onCreateNote={onCreateNote}
 				disabled={disabled}
 				maxChars={maxChars}
 				initialText={initialText}
@@ -101,7 +98,7 @@ export function DeliverableNotesPanel({
 		>
 			<header className={styles.deliverableHeader}>
 				<div>
-					<h3>Preparar desde mis notas</h3>
+					<h3>Anotaciones</h3>
 					<p className={styles.muted}>
 						Elige una nota principal
 						{kind === 'report' ? ' y notas de apoyo' : '; puedes añadir apoyo'}.
@@ -147,24 +144,13 @@ export function DeliverableNotesPanel({
 								{TYPE_LABEL[copy.noteType]}
 							</span>
 							<span className={styles.notePickTitle}>
-								{note.title ?? 'Anotación'} · v{copy.revision}
+								{note.title ?? 'Anotación'}
 							</span>
-							<span className={styles.notePickExcerpt}>
-								{copy.text.slice(0, 180)}
-								{copy.text.length > 180 ? '…' : ''}
-							</span>
+							<span className={styles.notePickExcerpt}>{copy.text}</span>
 						</label>
 					)
 				})}
 			</div>
-			{onCreateNote ? (
-				<div className={styles.actions}>
-					<button type="button" disabled={disabled} onClick={onCreateNote}>
-						Crear una nota
-					</button>
-				</div>
-			) : null}
-
 			{selection ? (
 				<>
 					<div
@@ -176,7 +162,7 @@ export function DeliverableNotesPanel({
 						{selection.supporting.map((copy) => (
 							<div key={`${copy.noteId}:${copy.revision}`}>
 								<p className={styles.meta}>
-									Apoyo · {TYPE_LABEL[copy.noteType]} · v{copy.revision}
+									Apoyo · {TYPE_LABEL[copy.noteType]}
 								</p>
 								<p className={styles.previewText}>{copy.text}</p>
 							</div>
@@ -216,7 +202,7 @@ export function DeliverableNotesPanel({
 											>
 												{TYPE_LABEL[copy.noteType]}
 											</span>
-											{note.title ?? 'Anotación'} · v{copy.revision}
+											{note.title ?? 'Anotación'}
 										</label>
 									)
 								})}

@@ -42,6 +42,28 @@ function ObservedIcon() {
 	)
 }
 
+export function NotificationCard({
+	record,
+}: {
+	readonly record: NotificationRecord
+}) {
+	return (
+		<article
+			className={styles.item}
+			data-tone={record.tone}
+			aria-label={record.title}
+		>
+			<div className={styles.itemHeader}>
+				<span className={styles.icon} data-tone={record.tone}>
+					{record.tone === 'confirmed' ? <ObservedIcon /> : <GuidanceIcon />}
+				</span>
+				<strong className={styles.itemTitle}>{record.title}</strong>
+			</div>
+			<p className={styles.itemText}>{record.text}</p>
+		</article>
+	)
+}
+
 export function CaseNotificationsList({
 	records,
 	sender,
@@ -56,23 +78,7 @@ export function CaseNotificationsList({
 			<ol className={styles.list}>
 				{records.map((record) => (
 					<li key={record.id} className={styles.listItem}>
-						<article
-							className={styles.item}
-							data-tone={record.tone}
-							aria-label={record.title}
-						>
-							<div className={styles.itemHeader}>
-								<span className={styles.icon} data-tone={record.tone}>
-									{record.tone === 'confirmed' ? (
-										<ObservedIcon />
-									) : (
-										<GuidanceIcon />
-									)}
-								</span>
-								<strong className={styles.itemTitle}>{record.title}</strong>
-							</div>
-							<p className={styles.itemText}>{record.text}</p>
-						</article>
+						<NotificationCard record={record} />
 					</li>
 				))}
 			</ol>

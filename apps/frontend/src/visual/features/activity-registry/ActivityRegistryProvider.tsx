@@ -26,6 +26,7 @@ import {
 	registryRequest,
 	saveBlob,
 } from './core/api'
+import { registryErrorMessage } from './core/errorMessages'
 import { generalRef, scopeKeyOf } from './core/resources'
 import {
 	ActivityStorage,
@@ -825,9 +826,7 @@ export function ActivityRegistryProvider({
 				return
 			}
 			setSyncState('offline')
-			setError(
-				cause instanceof Error ? cause.message : 'Fallo de sincronización',
-			)
+			setError(registryErrorMessage(cause, 'Fallo de sincronización'))
 		} finally {
 			flushingRef.current = false
 		}
@@ -976,33 +975,40 @@ export function ActivityRegistryProvider({
 				'El almacenamiento de este navegador no está disponible. Los cambios no pueden conservarse localmente.',
 			)
 		}
-		const savedAttempt = readStored(
-			storageKey(studentId, `attempt:${scenarioMeta.slug}`),
+		const attemptKey = storageKey(studentId, `attempt:${scenarioMeta.slug}`)
+		const creationKeyStorage = storageKey(
+			studentId,
+			`creation:${scenarioMeta.slug}`,
 		)
-		const creationKey =
-			readStored(storageKey(studentId, `creation:${scenarioMeta.slug}`)) ??
-			`v1:${studentId}:${scenarioMeta.slug}`
-		writeStored(
-			storageKey(studentId, `creation:${scenarioMeta.slug}`),
-			creationKey,
+		const modalityStorage = storageKey(
+			studentId,
+			`modality:${scenarioMeta.slug}`,
 		)
-		const storedCourse = readStored(
-			storageKey(studentId, `course:${scenarioMeta.slug}`),
-		)
-		const storedModality = readStored(
-			storageKey(studentId, `modality:${scenarioMeta.slug}`),
-		)
+		const courseStorage = storageKey(studentId, `course:${scenarioMeta.slug}`)
+		const storedCourse = readStored(courseStorage)
+		const storedModality = readStored(modalityStorage)
 		const modality: 'evaluation' | 'practice' =
 			storedModality === 'practice' ? 'practice' : 'evaluation'
 		const initialCourseId =
 			storedCourse && Number.isInteger(Number(storedCourse))
 				? Number(storedCourse)
 				: undefined
+		const creationKey = `v1:${studentId}:${scenarioMeta.slug}`
 
 		type AttemptView = {
 			id: string
 			modality: 'evaluation' | 'practice'
 			status?: string
+			scenarioSlug?: string
+			courseId?: number | null
+			creationKey?: string
+		}
+		type AttemptSummary = {
+			attemptId: string
+			scenarioSlug: string
+			status?: string
+			modality: 'evaluation' | 'practice'
+			courseId?: number | null
 		}
 		const getAttempt = async (id: string) =>
 			(
@@ -1010,6 +1016,8 @@ export function ActivityRegistryProvider({
 					`/${encodeURIComponent(id)}`,
 				)
 			).attempt
+		const listAttempts = async () =>
+			(await registryRequest<{ attempts: AttemptSummary[] }>('/')).attempts
 		const create = async (courseId?: number) => {
 			const response = (await registryRequest<{
 				attempt: AttemptView
@@ -1033,27 +1041,22 @@ export function ActivityRegistryProvider({
 			}
 			return response.attempt
 		}
-
-		try {
-			let created: AttemptView
+		const createWithRecovery = async (
+			courseId?: number,
+		): Promise<AttemptView | null> => {
 			try {
-				created = savedAttempt
-					? await getAttempt(savedAttempt)
-					: await create(initialCourseId)
+				return await create(courseId)
 			} catch (cause) {
-				if (isApiError(cause) && cause.status === 404 && savedAttempt) {
-					// A confirmed 404 is the only case that allows dropping the reference.
-					try {
-						localStorage.removeItem(
-							storageKey(studentId, `attempt:${scenarioMeta.slug}`),
-						)
-					} catch {
-						// The reference stays in memory if storage is blocked.
-					}
-					created = await create(initialCourseId)
-				} else if (
-					!savedAttempt &&
-					!storedModality &&
+				if (
+					isApiError(cause) &&
+					cause.status === 403 &&
+					cause.code === 'COURSE_FORBIDDEN' &&
+					courseId !== undefined
+				) {
+					writeStored(courseStorage, '')
+					return createWithRecovery(undefined)
+				}
+				if (
 					isApiError(cause) &&
 					cause.status === 409 &&
 					cause.code === 'CREATION_CONFLICT'
@@ -1062,8 +1065,9 @@ export function ActivityRegistryProvider({
 						cause.details as { existingAttemptId?: unknown } | undefined
 					)?.existingAttemptId
 					if (typeof existingId !== 'string' || !existingId) throw cause
-					created = await getAttempt(existingId)
-				} else if (
+					return getAttempt(existingId)
+				}
+				if (
 					isApiError(cause) &&
 					cause.status === 409 &&
 					(cause.code === 'COURSE_SELECTION_REQUIRED' ||
@@ -1074,19 +1078,43 @@ export function ActivityRegistryProvider({
 						| undefined
 					setCourses(details?.courses ?? [])
 					setStatus('course-selection')
-					return
-				} else {
-					throw cause
+					return null
 				}
+				throw cause
 			}
-			attemptRef.current = created.id
-			writeStored(
-				storageKey(studentId, `attempt:${scenarioMeta.slug}`),
-				created.id,
+		}
+
+		try {
+			const serverAttempts = await listAttempts()
+			const matchingAttempt = serverAttempts.find(
+				(entry) => entry.scenarioSlug === scenarioMeta.slug,
 			)
+			let created: AttemptView
+			if (matchingAttempt) {
+				created = await getAttempt(matchingAttempt.attemptId)
+			} else {
+				writeStored(creationKeyStorage, creationKey)
+				const newAttempt = await createWithRecovery(initialCourseId)
+				if (!newAttempt) return
+				created = newAttempt
+			}
+			const previousAttemptId = readStored(attemptKey)
+			const attemptsToClear = new Set(
+				[previousAttemptId, created.id].filter((value): value is string =>
+					Boolean(value),
+				),
+			)
+			for (const attemptId of attemptsToClear)
+				await storage.clearAttempt(attemptId)
+			attemptRef.current = created.id
+			writeStored(attemptKey, created.id)
+			writeStored(modalityStorage, created.modality)
+			writeStored(creationKeyStorage, created.creationKey ?? creationKey)
 			writeStored(
-				storageKey(studentId, `modality:${scenarioMeta.slug}`),
-				created.modality,
+				courseStorage,
+				created.courseId === null || created.courseId === undefined
+					? ''
+					: String(created.courseId),
 			)
 			setAttempt({
 				id: created.id,
@@ -1185,11 +1213,7 @@ export function ActivityRegistryProvider({
 				}
 			}
 			setStatus('error')
-			setError(
-				cause instanceof Error
-					? cause.message
-					: 'No se pudo iniciar el registro.',
-			)
+			setError(registryErrorMessage(cause, 'No se pudo iniciar el registro.'))
 		}
 	}, [
 		fetchNotes,
@@ -1704,7 +1728,7 @@ export function ActivityRegistryProvider({
 			return response.delivery
 		} catch (cause) {
 			if (isApiError(cause)) {
-				setError(cause.message)
+				setError(registryErrorMessage(cause))
 			}
 			return null
 		}
@@ -1719,7 +1743,7 @@ export function ActivityRegistryProvider({
 			})
 		} catch (cause) {
 			if (isApiError(cause) && cause.status !== 409) {
-				setError(cause.message)
+				setError(registryErrorMessage(cause))
 			}
 		}
 	}, [])
@@ -1751,9 +1775,7 @@ export function ActivityRegistryProvider({
 			setStatus('ready')
 			await flush()
 		} catch (cause) {
-			setError(
-				cause instanceof Error ? cause.message : 'No se pudo continuar aquí.',
-			)
+			setError(registryErrorMessage(cause, 'No se pudo continuar aquí.'))
 		}
 	}, [flush])
 

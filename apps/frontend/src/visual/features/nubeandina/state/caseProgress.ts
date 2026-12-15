@@ -174,6 +174,11 @@ export function createNubeAndinaStore(
 	})
 
 	const read = (): NubeAndinaSnapshot => {
+		if (options.requireServerConfirmation)
+			return {
+				...normalizeSnapshot(null),
+				persistence: initialPersistence(),
+			}
 		try {
 			const raw = storage.getItem(key)
 			const saved = raw ? (JSON.parse(raw) as NubeAndinaSnapshot) : null
@@ -434,6 +439,38 @@ export function createNubeAndinaStore(
 		})
 		try {
 			const remote = await client.load()
+			if (options.requireServerConfirmation) {
+				pending = null
+				try {
+					storage.setItem(pendingKey(), 'null')
+				} catch {
+					// La cola local no es fuente de verdad al iniciar.
+				}
+				sync({
+					activityAttemptId,
+					attemptId: client.attemptId,
+					finalReceipt: client.finalReceipt,
+				})
+				if (remote) {
+					adopt(remote)
+					return
+				}
+				save(
+					{
+						...normalizeSnapshot(null),
+						persistence: {
+							...initialPersistence(),
+							activityAttemptId,
+							attemptId: client.attemptId,
+							finalReceipt: client.finalReceipt,
+							status: 'synchronized',
+							message: 'Expediente inicializado desde el servidor.',
+						},
+					},
+					true,
+				)
+				return
+			}
 			if (
 				snapshot.persistence?.activityAttemptId &&
 				snapshot.persistence.activityAttemptId !== activityAttemptId

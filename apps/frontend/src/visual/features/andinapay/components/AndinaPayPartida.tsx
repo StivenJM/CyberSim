@@ -345,7 +345,6 @@ export default function AndinaPayPartida() {
 										onChange={(selection) =>
 											updateDeliverable('diagnosis', selection)
 										}
-										onCreateNote={() => void registry?.openGeneralAnnotation()}
 										disabled={busy}
 									/>
 									{!work.deliverableDrafts.diagnosis &&
@@ -432,7 +431,6 @@ export default function AndinaPayPartida() {
 									onChange={(selection) =>
 										updateDeliverable('decision', selection)
 									}
-									onCreateNote={() => void registry?.openGeneralAnnotation()}
 									disabled={frozen || busy}
 								/>
 							)}
@@ -556,7 +554,6 @@ export default function AndinaPayPartida() {
 									onChange={(selection) =>
 										updateDeliverable('interpretation', selection)
 									}
-									onCreateNote={() => void registry?.openGeneralAnnotation()}
 									disabled={frozen || busy}
 								/>
 							)}
@@ -699,7 +696,6 @@ export default function AndinaPayPartida() {
 									onChange={(selection) =>
 										updateDeliverable('report', selection)
 									}
-									onCreateNote={() => void registry?.openGeneralAnnotation()}
 									disabled={busy}
 								/>
 							)}

@@ -91,6 +91,8 @@ describe('DiagnosisNotesPanel', () => {
 			screen.getByRole('checkbox', { name: /Otra observación/ }),
 		).toBeTruthy()
 		expect(screen.queryByRole('checkbox', { name: /Rotar token/ })).toBeNull()
+		expect(screen.queryByText(/· v1/)).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Crear una nota' })).toBeNull()
 
 		await user.click(
 			screen.getByRole('checkbox', { name: /Observación de PC Analista/ }),
@@ -130,6 +132,23 @@ describe('DiagnosisNotesPanel', () => {
 				'Selecciona al menos una nota o marca que no usarás ninguna. El comentario es opcional.',
 			),
 		).toBeTruthy()
+	})
+
+	it('muestra el contenido completo de una nota larga sin recortarlo', () => {
+		const longText = `Inicio ${'contenido '.repeat(30)}final`
+		const longNote = note('note-long', 'Nota extensa', longText)
+		render(
+			<DiagnosisNotesPanel
+				notes={[longNote]}
+				selection={null}
+				onChange={() => {}}
+				disabled={false}
+				maxChars={5000}
+				initialText=""
+			/>,
+		)
+
+		expect(screen.getByText(longText)).toBeTruthy()
 	})
 
 	it('deshabilita la selección cuando el panel está bloqueado', () => {
@@ -174,9 +193,48 @@ describe('DeliverableNotesPanel', () => {
 		expect(
 			screen.queryByRole('checkbox', { name: /Observación de PC Analista/ }),
 		).toBeNull()
+		expect(screen.queryByText(/· v1/)).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Crear una nota' })).toBeNull()
 		await user.click(screen.getByRole('checkbox', { name: /Rotar token/ }))
 		expect(selections.at(-1)).toMatchObject({
 			notes: [{ noteId: 'note-3', revision: 1, noteType: 'action' }],
 		})
+	})
+
+	it('lists report notes without revision suffixes or note creation', () => {
+		render(
+			<DeliverableNotesPanel
+				kind="report"
+				allowedTypes={['observation']}
+				notes={[observationNote]}
+				selection={null}
+				onChange={() => {}}
+				disabled={false}
+				maxChars={5000}
+				initialText=""
+			/>,
+		)
+		expect(screen.getByText('Observación de PC Analista')).toBeTruthy()
+		expect(screen.queryByText(/· v1/)).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Crear una nota' })).toBeNull()
+	})
+
+	it('muestra el contenido completo de una nota larga en el panel de reporte', () => {
+		const longText = `Inicio ${'contenido '.repeat(30)}final`
+		const longNote = note('note-long-report', 'Nota extensa', longText)
+		render(
+			<DeliverableNotesPanel
+				kind="report"
+				allowedTypes={['observation']}
+				notes={[longNote]}
+				selection={null}
+				onChange={() => {}}
+				disabled={false}
+				maxChars={5000}
+				initialText=""
+			/>,
+		)
+
+		expect(screen.getByText(longText)).toBeTruthy()
 	})
 })

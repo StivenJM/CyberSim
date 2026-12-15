@@ -22,7 +22,6 @@ export function DiagnosisNotesPanel({
 	notes,
 	selection,
 	onChange,
-	onCreateNote,
 	disabled,
 	maxChars,
 	initialText,
@@ -31,7 +30,6 @@ export function DiagnosisNotesPanel({
 	readonly notes: readonly ActivityNote[]
 	readonly selection: CaseNoteSelection | null
 	readonly onChange: (selection: CaseNoteSelection | null) => void
-	readonly onCreateNote?: () => void
 	readonly disabled: boolean
 	readonly maxChars: number
 	readonly initialText: string
@@ -90,10 +88,9 @@ export function DiagnosisNotesPanel({
 		>
 			<header className={styles.deliverableHeader}>
 				<div>
-					<h3>Preparar desde mis notas</h3>
+					<h3>Anotaciones</h3>
 					<p className={styles.muted}>
-						Selecciona una o varias notas de {chip}, o indica que no usarás
-						ninguna. La revisión elegida se conserva al presentar.
+						Selecciona una o varias notas que forman el diagnóstico.
 					</p>
 				</div>
 				<span className={styles.deliverableCount} data-overflow={overflow}>
@@ -102,8 +99,8 @@ export function DiagnosisNotesPanel({
 			</header>
 			{available.length === 0 ? (
 				<p className={styles.notice}>
-					No tienes notas de {chip}. Puedes crear una nota o indicar que no
-					usarás ninguna.
+					No tienes notas de {chip}. Crea una desde la bitácora o desde un
+					recurso del caso y vuelve aquí.
 				</p>
 			) : null}
 			<div className={styles.notePickList}>
@@ -135,12 +132,8 @@ export function DiagnosisNotesPanel({
 							<span className={styles.noteTypeChip} data-note-type={noteType}>
 								{chip}
 							</span>
-							<span className={styles.notePickTitle}>
-								{title} · v{copy.revision}
-							</span>
-							<span className={styles.notePickExcerpt}>
-								{copy.text.slice(0, 180)}
-							</span>
+							<span className={styles.notePickTitle}>{title}</span>
+							<span className={styles.notePickExcerpt}>{copy.text}</span>
 						</label>
 					)
 				})}
@@ -157,13 +150,6 @@ export function DiagnosisNotesPanel({
 				No usar ninguna nota en {noteType === 'observation' ? 'este' : 'esta'}{' '}
 				{product}
 			</label>
-			{onCreateNote ? (
-				<div className={styles.actions}>
-					<button type="button" disabled={disabled} onClick={onCreateNote}>
-						Crear una nota
-					</button>
-				</div>
-			) : null}
 			<div className={styles.field}>
 				<label htmlFor={`${noteType}-additional-text`}>
 					Comentario adicional (opcional)
@@ -188,9 +174,7 @@ export function DiagnosisNotesPanel({
 					<p className={styles.label}>Versión que se presentará</p>
 					{selected.map((copy) => (
 						<div key={copy.noteId}>
-							<p className={styles.meta}>
-								{chip} · v{copy.revision}
-							</p>
+							<p className={styles.meta}>{chip}</p>
 							<p className={styles.previewText}>{copy.text}</p>
 						</div>
 					))}

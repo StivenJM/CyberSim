@@ -578,7 +578,6 @@ export default function AndeanLogixPartida() {
 										onChange={(selection) =>
 											updateDeliverable('diagnosis', selection)
 										}
-										onCreateNote={() => void registry?.openGeneralAnnotation()}
 										disabled={submitDisabled}
 									/>
 									<label className={styles.checkbox}>
@@ -688,7 +687,6 @@ export default function AndeanLogixPartida() {
 										onChange={(selection) =>
 											updateDeliverable('decision', selection)
 										}
-										onCreateNote={() => void registry?.openGeneralAnnotation()}
 										disabled={submitDisabled}
 									/>
 									<label className={styles.checkbox}>
@@ -801,7 +799,6 @@ export default function AndeanLogixPartida() {
 									onChange={(selection) =>
 										updateDeliverable('interpretation', selection)
 									}
-									onCreateNote={() => void registry?.openGeneralAnnotation()}
 									disabled={submitDisabled}
 								/>
 							)}
@@ -1069,7 +1066,6 @@ export default function AndeanLogixPartida() {
 										onChange={(selection) =>
 											updateDeliverable('report', selection)
 										}
-										onCreateNote={() => void registry?.openGeneralAnnotation()}
 										disabled={submitDisabled}
 									/>
 									<p className={styles.muted}>

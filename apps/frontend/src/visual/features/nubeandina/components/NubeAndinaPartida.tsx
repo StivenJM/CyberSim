@@ -531,7 +531,6 @@ export default function NubeAndinaPartida() {
 										onChange={(selection) =>
 											updateDeliverable('diagnosis', selection)
 										}
-										onCreateNote={() => void registry?.openGeneralAnnotation()}
 										disabled={submitDisabled}
 									/>
 									{!work.deliverableDrafts.diagnosis &&
@@ -622,7 +621,6 @@ export default function NubeAndinaPartida() {
 									onChange={(selection) =>
 										updateDeliverable('decision', selection)
 									}
-									onCreateNote={() => void registry?.openGeneralAnnotation()}
 									disabled={frozen || submitDisabled}
 								/>
 							)}
@@ -758,7 +756,6 @@ export default function NubeAndinaPartida() {
 									onChange={(selection) =>
 										updateDeliverable('interpretation', selection)
 									}
-									onCreateNote={() => void registry?.openGeneralAnnotation()}
 									disabled={frozen || submitDisabled}
 								/>
 							)}
@@ -1084,7 +1081,6 @@ export default function NubeAndinaPartida() {
 										notes={notes}
 										selection={work.deliverableDrafts.report}
 										onChange={updateReportNotes}
-										onCreateNote={() => void registry?.openGeneralAnnotation()}
 										disabled={submitDisabled}
 									/>
 									<p className={styles.muted}>

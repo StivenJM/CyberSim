@@ -53,7 +53,9 @@ export interface CaseNotifications {
 	readonly visibleRecords: readonly NotificationRecord[]
 	readonly pendingCount: number
 	readonly unseenCount: number
+	readonly announcements: readonly NotificationRecord[]
 	readonly markSeen: () => void
+	readonly dismissAnnouncement: (id: string) => void
 }
 
 function browserStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
@@ -131,6 +133,19 @@ export function useCaseNotifications(
 		? hasExploredCaseResources(registry?.activity ?? [], scope)
 		: false
 	const [records, setRecords] = useState<readonly NotificationRecord[]>([])
+	const [announcements, setAnnouncements] = useState<
+		readonly NotificationRecord[]
+	>([])
+	const announcedIdsRef = useRef<Set<string>>(new Set())
+	const announcementScopeRef = useRef<string | null>(null)
+	const announcementScope = `${scope ?? ''}:${caseKey ?? ''}:${attemptId ?? ''}`
+
+	useEffect(() => {
+		if (announcementScopeRef.current === announcementScope) return
+		announcementScopeRef.current = announcementScope
+		announcedIdsRef.current = new Set()
+		setAnnouncements([])
+	}, [announcementScope])
 
 	useEffect(() => {
 		const storage = browserStorage()
@@ -221,6 +236,24 @@ export function useCaseNotifications(
 				records: merged.records,
 			})
 		}
+		const previousIds = new Set(
+			(ledger?.records ?? []).map((record) => record.id),
+		)
+		const newlyObserved = merged.records.filter(
+			(record) =>
+				!previousIds.has(record.id) && !announcedIdsRef.current.has(record.id),
+		)
+		if (newlyObserved.length > 0) {
+			for (const record of newlyObserved) {
+				announcedIdsRef.current.add(record.id)
+			}
+			setAnnouncements((current) => [
+				...current,
+				...newlyObserved.filter(
+					(record) => !current.some((entry) => entry.id === record.id),
+				),
+			])
+		}
 		setRecords((current) =>
 			JSON.stringify(current) === JSON.stringify(merged.records)
 				? current
@@ -263,6 +296,10 @@ export function useCaseNotifications(
 		setRecords(next.records)
 	}, [attemptId, caseKey, records])
 
+	const dismissAnnouncement = useCallback((id: string) => {
+		setAnnouncements((current) => current.filter((record) => record.id !== id))
+	}, [])
+
 	const visibleRecords = visibleNotificationRecords(records)
 	return {
 		records,
@@ -270,6 +307,8 @@ export function useCaseNotifications(
 		pendingCount: visibleRecords.filter((record) => record.status === 'pending')
 			.length,
 		unseenCount: records.filter((record) => record.seenAt === null).length,
+		announcements,
 		markSeen,
+		dismissAnnouncement,
 	}
 }

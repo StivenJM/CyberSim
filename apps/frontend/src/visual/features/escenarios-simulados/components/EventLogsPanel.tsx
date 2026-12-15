@@ -4,6 +4,8 @@ import type { LogCategory } from '../../../../shared/types/LogCategory'
 import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { CaseNotificationsList } from '../../case-notifications/components/CaseNotificationsList'
+import { CaseNotificationToast } from '../../case-notifications/components/CaseNotificationToast'
+import { caseNotificationScope } from '../../case-notifications/scope'
 import { useCaseNotifications } from '../../case-notifications/useCaseNotifications'
 import { useECSSceneContext } from '../context/ECSSceneContext'
 import styles from '../styles/EventLogsPanel.module.css'
@@ -41,11 +43,7 @@ const EventLogsPanel: React.FC = () => {
 	const registry = useOptionalActivityRegistry()
 	const caseId = escenario?.exercise?.caseId
 	const notifications = useCaseNotifications(caseId)
-	const isCasePanel =
-		caseId === 'cwe-321-andinapay' ||
-		caseId === 'cwe-89-bibliotecaviva' ||
-		caseId === 'cwe-434-talentoandino' ||
-		caseId === 'cwe-306-andeanlogix'
+	const isCasePanel = caseNotificationScope(caseId) !== null
 	const notificationSender =
 		caseId === 'cwe-434-talentoandino'
 			? 'Diego Salazar · Coordinación técnica'
@@ -162,6 +160,11 @@ const EventLogsPanel: React.FC = () => {
 					)}
 				</section>
 			</aside>
+
+			<CaseNotificationToast
+				record={notifications.announcements[0] ?? null}
+				onDismiss={notifications.dismissAnnouncement}
+			/>
 
 			{!logsPanelOpen && (
 				<button

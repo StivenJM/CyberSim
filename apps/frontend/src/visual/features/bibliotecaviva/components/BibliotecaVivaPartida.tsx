@@ -430,7 +430,6 @@ export default function BibliotecaVivaPartida() {
 										onChange={(selection) =>
 											updateDeliverable('diagnosis', selection)
 										}
-										onCreateNote={() => void registry?.openGeneralAnnotation()}
 										disabled={submitDisabled}
 									/>
 									{!work.deliverableDrafts.diagnosis &&
@@ -503,7 +502,6 @@ export default function BibliotecaVivaPartida() {
 									onChange={(selection) =>
 										updateDeliverable('decision', selection)
 									}
-									onCreateNote={() => void registry?.openGeneralAnnotation()}
 									disabled={frozen || submitDisabled}
 								/>
 							)}
@@ -592,7 +590,6 @@ export default function BibliotecaVivaPartida() {
 									onChange={(selection) =>
 										updateDeliverable('interpretation', selection)
 									}
-									onCreateNote={() => void registry?.openGeneralAnnotation()}
 									disabled={frozen || submitDisabled}
 								/>
 							)}
@@ -795,7 +792,6 @@ export default function BibliotecaVivaPartida() {
 									onChange={(selection) =>
 										updateDeliverable('report', selection)
 									}
-									onCreateNote={() => void registry?.openGeneralAnnotation()}
 									disabled={submitDisabled}
 								/>
 							)}

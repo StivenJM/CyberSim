@@ -33,14 +33,14 @@ export const ANDINAPAY_PHASES = [
 		product: 'Aviso del incidente consultado.',
 	},
 	{
-		name: 'Diagnóstico fundamentado',
+		name: 'Diagnóstico',
 		description:
 			'Explica qué crees que está pasando a partir de tus observaciones. Selecciona las notas que quieras presentar e indica qué has comprobado y qué todavía desconoces.',
 		product:
-			'Diagnóstico inicial presentado desde tus notas, con un comentario adicional opcional. Se conserva antes de intervenir.',
+			'Diagnóstico inicial presentado desde tus notas, con un comentario adicional opcional. Terminar el diagnóstico antes de avanzar a la siguiente fase.',
 	},
 	{
-		name: 'Intervención justificada',
+		name: 'Intervención',
 		description:
 			'Decide cómo responder al problema que has diagnosticado. Justifica la prioridad y las alternativas consideradas; cambia el token del archivo de liquidaciones en Variables de entorno y reinicia el servicio para que la API deje de usar la credencial filtrada.',
 		product: 'Decisión justificada y configuración resultante identificable.',

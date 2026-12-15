@@ -68,14 +68,17 @@ const actionNote = note(
 function DiagnosisHarness() {
 	const [selection, setSelection] = useState<CaseNoteSelection | null>(null)
 	return (
-		<DiagnosisNotesPanel
-			notes={[observationNote, secondObservation, actionNote]}
-			selection={selection}
-			onChange={setSelection}
-			disabled={false}
-			maxChars={5000}
-			initialText=""
-		/>
+		<>
+			<DiagnosisNotesPanel
+				notes={[observationNote, secondObservation, actionNote]}
+				selection={selection}
+				onChange={setSelection}
+				disabled={false}
+				maxChars={5000}
+				initialText=""
+			/>
+			<output data-testid="selection">{JSON.stringify(selection)}</output>
+		</>
 	)
 }
 
@@ -112,26 +115,57 @@ describe('DiagnosisNotesPanel', () => {
 		).toBeGreaterThan(0)
 	})
 
-	it('permite omitir notas y conserva el comentario al alternar la omisión', async () => {
+	it('no ofrece una opción separada para omitir notas y permite comentar sin seleccionar ninguna', async () => {
 		const user = userEvent.setup()
 		render(<DiagnosisHarness />)
 
-		const comment = screen.getByLabelText(
-			'Comentario adicional (opcional)',
-		) as HTMLTextAreaElement
-		await user.type(comment, 'Comentario sin notas.')
-		const omit = screen.getByRole('checkbox', {
-			name: 'No usar ninguna nota en este diagnóstico',
-		})
-		await user.click(omit)
-		expect(screen.getByText('Has elegido no adjuntar notas.')).toBeTruthy()
-		await user.click(omit)
-		expect(comment.value).toBe('Comentario sin notas.')
+		expect(
+			screen.queryByRole('checkbox', { name: /No usar ninguna nota/ }),
+		).toBeNull()
 		expect(
 			screen.getByText(
-				'Selecciona al menos una nota o marca que no usarás ninguna. El comentario es opcional.',
+				'Puedes presentar el diagnóstico sin notas o añadir un comentario opcional.',
 			),
 		).toBeTruthy()
+
+		const initial = JSON.parse(
+			screen.getByTestId('selection').textContent ?? '{}',
+		) as { notes: unknown[]; omitNotes: boolean }
+		expect(initial.notes).toEqual([])
+		expect(initial.omitNotes).toBe(true)
+
+		await user.type(
+			screen.getByLabelText('Comentario adicional (opcional)'),
+			'Comentario sin notas.',
+		)
+		expect(
+			screen.getByText('0 notas seleccionadas · con comentario'),
+		).toBeTruthy()
+		const withComment = JSON.parse(
+			screen.getByTestId('selection').textContent ?? '{}',
+		) as { notes: unknown[]; additionalText: string; omitNotes: boolean }
+		expect(withComment).toMatchObject({
+			notes: [],
+			additionalText: 'Comentario sin notas.',
+			omitNotes: true,
+		})
+	})
+
+	it('resume la selección sin duplicar el texto completo de la nota', async () => {
+		const user = userEvent.setup()
+		render(<DiagnosisHarness />)
+
+		await user.click(
+			screen.getByRole('checkbox', { name: /Observación de PC Analista/ }),
+		)
+
+		expect(screen.getByText('Tu diagnóstico')).toBeTruthy()
+		expect(screen.getByText('1 nota seleccionada')).toBeTruthy()
+		expect(screen.getByText(/\/ 5000 caracteres/)).toBeTruthy()
+		expect(
+			screen.getAllByText('La clave puede provenir de una revisión anterior.')
+				.length,
+		).toBe(1)
 	})
 
 	it('muestra el contenido completo de una nota larga sin recortarlo', () => {
@@ -165,11 +199,7 @@ describe('DiagnosisNotesPanel', () => {
 		const noteInput = screen.getByRole('checkbox', {
 			name: /Observación de PC Analista/,
 		}) as HTMLInputElement
-		const omitInput = screen.getByRole('checkbox', {
-			name: 'No usar ninguna nota en este diagnóstico',
-		}) as HTMLInputElement
 		expect(noteInput.disabled).toBe(true)
-		expect(omitInput.disabled).toBe(true)
 	})
 })
 

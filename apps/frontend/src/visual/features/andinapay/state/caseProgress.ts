@@ -807,7 +807,7 @@ export function createCaseStore(
 					!diagnosisSelectionReady(work.deliverableDrafts.diagnosis)
 				) {
 					throw new Error(
-						'Selecciona al menos una nota o indica que no usarás ninguna.',
+						'Selecciona las notas que quieras incluir o deja la selección vacía.',
 					)
 				}
 				const recoveryCommitted =

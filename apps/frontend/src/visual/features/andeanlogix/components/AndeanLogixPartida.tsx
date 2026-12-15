@@ -568,53 +568,55 @@ export default function AndeanLogixPartida() {
 									) : null}
 								</div>
 							) : (
-								<>
-									<DeliverableNotesPanel
-										kind="diagnosis"
-										allowedTypes={ALLOWED_TYPES.diagnosis}
-										notes={notes}
-										selection={work.deliverableDrafts.diagnosis}
-										initialText={work.diagnosisDraft}
-										onChange={(selection) =>
-											updateDeliverable('diagnosis', selection)
-										}
-										disabled={submitDisabled}
-									/>
-									<label className={styles.checkbox}>
-										<input
-											type="checkbox"
-											checked={confirmDiagnosis}
-											onChange={(event) =>
-												setConfirmDiagnosis(event.target.checked)
-											}
-										/>
-										Conservar esta versión como diagnóstico inicial. No podré
-										sobrescribirla.
-									</label>
-									<div className={styles.actions}>
-										<button
-											type="button"
-											disabled={
-												submitDisabled ||
-												!caseDiagnosisSelectionReady(
-													work.deliverableDrafts.diagnosis,
-												) ||
-												work.diagnosisDraft.length > 5000 ||
-												!confirmDiagnosis
-											}
-											onClick={() => void submitDiagnosis(false)}
-										>
-											Presentar diagnóstico
-										</button>
-										<button
-											type="button"
-											disabled={submitDisabled}
-											onClick={() => void submitDiagnosis(true)}
-										>
-											Presentar «No lo sé»
-										</button>
-									</div>
-								</>
+								<DeliverableNotesPanel
+									kind="diagnosis"
+									allowedTypes={ALLOWED_TYPES.diagnosis}
+									notes={notes}
+									selection={work.deliverableDrafts.diagnosis}
+									initialText={work.diagnosisDraft}
+									onChange={(selection) =>
+										updateDeliverable('diagnosis', selection)
+									}
+									disabled={submitDisabled}
+									footer={
+										<>
+											<label className={styles.checkbox}>
+												<input
+													type="checkbox"
+													checked={confirmDiagnosis}
+													onChange={(event) =>
+														setConfirmDiagnosis(event.target.checked)
+													}
+												/>
+												Conservar esta versión como diagnóstico inicial. No
+												podré sobrescribirla.
+											</label>
+											<div className={styles.actions}>
+												<button
+													type="button"
+													disabled={
+														submitDisabled ||
+														!caseDiagnosisSelectionReady(
+															work.deliverableDrafts.diagnosis,
+														) ||
+														work.diagnosisDraft.length > 5000 ||
+														!confirmDiagnosis
+													}
+													onClick={() => void submitDiagnosis(false)}
+												>
+													Presentar diagnóstico
+												</button>
+												<button
+													type="button"
+													disabled={submitDisabled}
+													onClick={() => void submitDiagnosis(true)}
+												>
+													Presentar «No lo sé»
+												</button>
+											</div>
+										</>
+									}
+								/>
 							)}
 						</div>
 					) : null}

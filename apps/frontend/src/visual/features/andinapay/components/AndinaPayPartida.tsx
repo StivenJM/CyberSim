@@ -335,71 +335,77 @@ export default function AndinaPayPartida() {
 									) : null}
 								</div>
 							) : (
-								<>
-									<DeliverableNotesPanel
-										kind="diagnosis"
-										allowedTypes={deliverableAllowedTypes.diagnosis}
-										notes={notes}
-										selection={work.deliverableDrafts.diagnosis}
-										initialText={work.diagnosisDraft}
-										onChange={(selection) =>
-											updateDeliverable('diagnosis', selection)
-										}
-										disabled={busy}
-									/>
-									{!work.deliverableDrafts.diagnosis &&
-									work.diagnosisDraft.trim() ? (
-										<p className={styles.notice}>
-											Hay un borrador anterior conservado en el comentario
-											adicional. Selecciona notas o indica que no usarás
-											ninguna.
-										</p>
-									) : null}
-									<label className={styles.checkbox}>
-										<input
-											type="checkbox"
-											checked={confirmDiagnosis}
-											onChange={(event) =>
-												setConfirmDiagnosis(event.target.checked)
-											}
-										/>
-										Conservar esta versión como diagnóstico inicial. No podré
-										sobrescribirla.
-									</label>
-									<button
-										type="button"
-										disabled={
-											busy ||
-											!diagnosisSelectionReady(
-												work.deliverableDrafts.diagnosis,
-											) ||
-											work.diagnosisDraft.length > 5000 ||
-											!confirmDiagnosis
-										}
-										onClick={() =>
-											perform(async () => {
-												await store.run({
-													kind: 'submit_diagnosis',
-													text: work.diagnosisDraft,
-												})
-												if (registry) {
-													const selection = work.deliverableDrafts.diagnosis
-													const refs = selectionNotes(selection).flatMap(
-														(copy) => copy.resourceRefs,
-													)
-													await registry.saveDiagnosis(
-														'initial',
-														work.diagnosisDraft,
-														refs,
-														{ omitNotes: diagnosisWithoutNotes(selection) },
-													)
-												}
-											}, 'Diagnóstico presentado. La explicación queda pendiente de valoración docente.')
-										}
-									>
-										Presentar diagnóstico
-									</button>
-								</>
+								<DeliverableNotesPanel
+									kind="diagnosis"
+									allowedTypes={deliverableAllowedTypes.diagnosis}
+									notes={notes}
+									selection={work.deliverableDrafts.diagnosis}
+									initialText={work.diagnosisDraft}
+									onChange={(selection) =>
+										updateDeliverable('diagnosis', selection)
+									}
+									disabled={busy}
+									footer={
+										<>
+											{!work.deliverableDrafts.diagnosis &&
+											work.diagnosisDraft.trim() ? (
+												<p className={styles.notice}>
+													Hay un borrador anterior conservado en el comentario
+													adicional. Selecciona notas o deja la selección vacía.
+												</p>
+											) : null}
+											<label className={styles.checkbox}>
+												<input
+													type="checkbox"
+													checked={confirmDiagnosis}
+													onChange={(event) =>
+														setConfirmDiagnosis(event.target.checked)
+													}
+												/>
+												Conservar esta versión como diagnóstico inicial. No
+												podré sobrescribirla.
+											</label>
+											<div className={styles.actions}>
+												<button
+													type="button"
+													disabled={
+														busy ||
+														!diagnosisSelectionReady(
+															work.deliverableDrafts.diagnosis,
+														) ||
+														work.diagnosisDraft.length > 5000 ||
+														!confirmDiagnosis
+													}
+													onClick={() =>
+														perform(async () => {
+															await store.run({
+																kind: 'submit_diagnosis',
+																text: work.diagnosisDraft,
+															})
+															if (registry) {
+																const selection =
+																	work.deliverableDrafts.diagnosis
+																const refs = selectionNotes(selection).flatMap(
+																	(copy) => copy.resourceRefs,
+																)
+																await registry.saveDiagnosis(
+																	'initial',
+																	work.diagnosisDraft,
+																	refs,
+																	{
+																		omitNotes: diagnosisWithoutNotes(selection),
+																	},
+																)
+															}
+														}, 'Diagnóstico presentado. La explicación queda pendiente de valoración docente.')
+													}
+												>
+													Presentar diagnóstico
+												</button>
+											</div>
+										</>
+									}
+								/>
 							)}
 						</div>
 					)}

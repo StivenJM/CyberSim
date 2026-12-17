@@ -1,5 +1,26 @@
 # AndinaPay: una clave expuesta no se corrige cambiando el algoritmo
 
+## Datos vigentes de las comprobaciones — 16 de diciembre de 2026
+
+Esta actualización prevalece sobre los ejemplos `SYN-001`/`tok_demo_A` de la propuesta histórica conservada más abajo. La fuente de datos actual es `packages/exercises/src/andinapay/card-export.ts`, compartida con el correo inicial y su adjunto. No se inventan documentos de identidad adicionales: la tabla vigente del correo contiene `id`, nombre del cliente, número de tarjeta ficticio y vencimiento.
+
+| Clave interna del modelo | Identificador visible del correo | Cliente | Tarjeta ficticia | Vencimiento |
+| --- | --- | --- | --- | --- |
+| R01 | 10481 | Ana Ejemplo | 0000 0000 0000 0001 | 08/28 |
+| R02 | 10482 | Diego Ejemplo | 0000 0000 0000 0002 | 11/29 |
+| R03 | 10483 | Lucía Ejemplo | 0000 0000 0000 0003 | 03/27 |
+| R04, prueba aislada de escritura/lectura | 10484 | Mateo Ejemplo | 0000 0000 0000 0004 | 06/30 |
+
+R01–R04 son posiciones internas de compatibilidad, no identificadores que se deban presentar como datos del cliente. Los selectores y los resultados actuales muestran el identificador y el nombre del correo. Las comprobaciones de consulta disponibles cubren las tres primeras tarjetas; la prueba aislada de escritura usa la cuarta. El correo y el adjunto conservan sus seis filas originales, incluidas Carla (10485) y Bruno (10486), sin alterar sus datos.
+
+Los plaintexts operativos usan los nombres de columnas de la tabla del correo. Los cifrados completos de las filas se regeneran en `fixtures-current.ts` con `pnpm --filter @cybersim/frontend exec tsx ../../packages/exercises/scripts/generate-andinapay-fixtures.ts`; emplean IV distintos de los fixtures anteriores y AAD con el identificador visible. La comprobación de la copia filtrada descifra directamente `num_tarjeta` del adjunto original. La prueba de escritura sigue siendo un probe aislado sin alta persistida.
+
+Tras regenerar, ejecutar `pnpm exec biome format --write packages/exercises/src/andinapay/fixtures-current.ts` y las pruebas de cifrado y concordancia con el correo. Una modificación futura de los datos requiere regenerar los cifrados y versionar el conjunto; no se reemplazan los bytes de los fixtures heredados.
+
+Versiones actuales: `andinapay-fixtures-3`, `andinapay-verifier-3`, `andinapay-server-bqc-3`, `andinapay-instruments-2` y `andinapay-review-1`. La actividad Comprobación usa la revisión automática de cuatro condiciones (`state.reviews`, `andinapay-review-1`) con vigencia por firma de configuración; el backend valida las revisiones persistidas. Los contratos de instrumentos y plan se conservan solo para leer y reproducir intentos anteriores. Los intentos anteriores no se migran ni se reevalúan como si hubieran usado estos datos. Las observaciones `andinapay-instruments-1` se reproducen con los bytes antiguos, se identifican como pertenecientes a otra versión y no cuentan como comprobaciones actuales. El material `data/partial-v1.json` mantiene su contenido original.
+
+## Propuesta histórica conservada para trazabilidad
+
 **Especificación del conjunto 2.0, propuesta definida, no implementada ni validada con estudiantes.** Slug propuesto: `andinapay-clave-expuesta`; no se reserva un ID numérico del catálogo. Objetivo: obtener evidencia D1–D4 sobre diagnóstico, explicación, intervención y verificación de una clave criptográfica histórica expuesta. No medir competencia profesional integral ni porcentaje de conocimientos de ciberseguridad.
 
 Entradas canónicas: [fuente íntegra del compañero](fuentes/escenarios-companero.md), sección CWE-321, líneas 1–54; [marco común](../marco-evaluacion-ciberseguridad.md); [investigación y comprobaciones de autoría](investigacion/321-andinapay.md). Las precisiones, fixtures, operaciones, ayudas y criterios siguientes son **decisiones de diseño añadidas**, no una aprobación adicional atribuida al compañero.
@@ -129,7 +150,7 @@ Banco criptográfico: seleccionar un envelope y una clave candidata; verificar t
 
 ### F2: intervención controlada
 
-> **Estado implementado:** la partida resuelve la intervención rotando `SETTLEMENT_ARCHIVE_TOKEN` en «Variables de entorno» y reiniciando el servicio en «Despliegue»; la recuperación de la copia operativa y la prevención se aplican como parte de ese reinicio. La fase narrativa se prepara con notas de Acciones y un comentario opcional. Detalle en [andinapay-partida-fases.md](andinapay-partida-fases.md).
+> **Estado implementado (actualizado):** la partida resuelve la intervención visible guardando `SETTLEMENT_ARCHIVE_TOKEN` en «Variables de entorno» y reiniciando el servicio en «Despliegue». El reinicio solo aplica la configuración efectiva al servicio: no recifra registros, no retira claves ni configura prevención o excepciones en nombre del estudiante. Esas operaciones de la ficha permanecen como capacidades internas del modelo y no se acreditan al alumno. Detalle en [andinapay-partida-fases.md](andinapay-partida-fases.md) y [andinapay-entregables-confirmados.md](../andinapay-entregables-confirmados.md).
 
 | Operación semántica | Precondición / efecto concreto | Error y límite |
 |---|---|---|
@@ -221,6 +242,6 @@ Inferencias excluidas: exploit de producción, seguridad de una bóveda comercia
 
 El [registro investigativo](investigacion/321-andinapay.md) conserva tres ciclos, alternativas descartadas, acceso a originales y resultados negativos. Documentación pasiva: no corresponde RED/GREEN de aplicación. Esta ficha y sus fixtures son un contrato de diseño propuesto para una implementación futura, no evidencia de funciones ya incorporadas.
 
-> **Implementación de la integración de notas (4 de diciembre de 2026).** El sistema general de notas admite las etiquetas «Observaciones» y «Acciones» por revisión. En «Partida», el diagnóstico, la justificación, la interpretación y el informe se preparan seleccionando revisiones de notas; la copia presentada se guarda en el expediente con sus referencias y el servidor comprueba que la revisión pertenece al intento vinculado. Guardar notas no completa fases; la presentación confirmada sí. El detalle técnico está en [registro y anotaciones](../../architecture/registro-actividad-y-anotaciones.md).
+> **Implementación de la integración de notas (4 de diciembre de 2026, precisada el 15 de diciembre de 2026).** El sistema general de notas admite las etiquetas «Observaciones» y «Acciones» por revisión. En «Partida», el diagnóstico y la decisión pueden combinar notas con comentario directo; interpretación e informe se escriben directamente y admiten notas opcionales sin necesidad de una nota principal. La copia presentada se guarda en el expediente con sus referencias y el servidor comprueba que la revisión pertenece al intento vinculado. Guardar notas o texto no completa actividades ni acredita corrección. El detalle técnico está en [registro y anotaciones](../../architecture/registro-actividad-y-anotaciones.md).
 
-> **Servicio de aplicación y despliegue.** El escritorio incluye la aplicación «Despliegue» para iniciar, detener y reiniciar el servicio `app-payments`. El estado se muestra con punto verde (en ejecución), amarillo (reiniciando) y rojo (detenido). La clave configurada no se considera activa hasta reiniciar el servicio: tras publicar la recuperación, el servicio conserva `serviceKey = legacy-demo` y la fase 3 exige reiniciarlo para que use `recovery-v2`. Las comprobaciones y la entrega técnica se bloquean hasta que el servicio esté en ejecución con la clave configurada.
+> **Servicio de aplicación y despliegue (actualizado el 15 de diciembre de 2026).** El escritorio incluye «Despliegue» para iniciar, detener y reiniciar `app-payments`. Guardar variables configura el expediente; el servicio usa la configuración efectiva al iniciar o reiniciar. Las actividades no están bloqueadas por fases: el estudiante puede comprobar una línea base antes de diagnosticar, revisar el diagnóstico y preparar la entrega sin congelarla. El cierre definitivo ocurre al presentar la instantánea final; la exposición histórica de la copia filtrada se informa separada de la exposición operativa actual y no se convierte en una tarea verde pendiente.

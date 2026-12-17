@@ -815,8 +815,8 @@ Archivo `packages/attempt-ledger/src/caseEvidence.ts`:
 - Sea `previous = record.caseEvidence`; `revision = previous?.revision ?? 0`.
 - `expectedCaseRevision` debe ser igual a `revision`; si no, `revision-conflict`.
 - Si ya existe checkpoint `report`, el expediente está cerrado (`invalid-state`).
-- El orden permitido de checkpoints no-draft es `diagnosis`, `technical`, `report`; un checkpoint debe ser exactamente el siguiente de la lista (`invalid-state`).
-- Si existe `record.delivery` y no existe checkpoint `technical`, no se puede reemplazar la entrega anterior.
+- El orden permitido de checkpoints no-draft es `diagnosis`, `technical`, `report`; cada checkpoint debe respetar ese orden (`invalid-state`). En AndinaPay con `andinapay-fixtures-2` o `andinapay-fixtures-3`, `technical` es una preparación reversible sin entrega y la presentación final puede hacerse con `report` directamente después de `diagnosis` o tras `technical`.
+- Si existe `record.delivery` y no existe checkpoint `technical`, no se puede reemplazar la entrega anterior (los intentos nuevos de AndinaPay crean la entrega solo al cerrar con `report`).
 - El snapshot debe ser objeto con `state` y `work` objetos; se calcula `contentHash = computeAttemptContentHash(snapshot)`.
 - Se crea un `receipt`:
   ```ts
@@ -839,12 +839,11 @@ Archivo `packages/attempt-ledger/src/caseEvidence.ts`:
   - si no había diagnóstico en el ledger, crea `record.diagnosis` con `frontierId` (`AP-F1` para AndinaPay o `<caseId>-F1`), `claim`, `citedArtifactIds: work.diagnosisEvidence`, `sealedAt`, `sealedBeforeMenu:true` y `withoutNotes:true` si aplica;
   - no incrementa `revision` de evidencia (mantiene la última revisión de `record.revisions`).
 - **`checkpoint === 'technical'`**:
-  - exige diagnóstico previo y `teacherBattery.tests` no vacía y todos con `source:'teacher'`;
-  - incrementa `revisionAfter` en 1 y crea una nueva `record.revisions` con `diffHash = contentHash`; añade `studentTests` y `teacherBattery.tests` a `record.tests` (las de estudiante con `source:'student'`, `expectedRevision: revisionAfter`; las de docente con `source:'teacher'`); fija `record.delivery` con `deliveredAt`, `revision`, `evidenceHash`, `teacherBatteryId`; estado `practice` permanece `practice`, en caso contrario `delivered`.
+  - en los demás casos exige diagnóstico previo y `teacherBattery.tests` no vacía y todos con `source:'teacher'`; incrementa `revisionAfter` en 1 y crea `record.revisions`, `record.tests` y `record.delivery` como entrega técnica.
+  - en AndinaPay con versiones de datos 2 o 3 solo conserva la preparación en el checkpoint sin congelar la configuración, las observaciones ni la explicación.
 - **`checkpoint === 'report'`**:
-  - exige `record.delivery` existente y `work.reportDraft` string no vacío;
-  - añade a `record.explanations` `{ promptId: 'andinapay-report' | '<caseId>-report', recordedAt, text: work.reportDraft }`;
-  - no modifica `revisionAfter`.
+  - para AndinaPay nuevo exige diagnóstico previo, explicación final no vacía y `teacherBattery`; crea `revisionAfter`, `record.delivery`, añade `studentTests` derivados de `state.observations` y `teacherBattery.tests`, y registra la explicación final en `record.explanations`;
+  - para el flujo histórico o de otros casos exige `record.delivery` existente y `work.reportDraft` no vacío y solo añade la explicación sin modificar `revisionAfter`.
 - `checkpoint === 'draft'`: actualiza snapshot y recibo sin checkpoint inmutable ni requisitos de producto; es el usado por el autoguardado de trabajo.
 
 ### 10.5 Respuesta y validación del snapshot de caso
@@ -853,7 +852,7 @@ Archivo `packages/attempt-ledger/src/caseEvidence.ts`:
 
 - `contentHash === computeScenarioContentHash(snapshot)` en `caseEvidence` y en cada checkpoint;
 - recibos con `revision` consecutiva desde 1, `checkpoint` válido, hashes `sha256:` de 64 hex, `storedAt` ISO válido, `operationId` único y `receipts.length === revision`;
-- checkpoints ordenados `diagnosis → technical → report`, con `operationId` presente en recibos, `contentHash` correcto y todos los campos del recibo coincidentes.
+- checkpoints con orden creciente `diagnosis → technical → report`, permitiendo que `report` cierre directamente tras `diagnosis` en el flujo nuevo de AndinaPay, con `operationId` presente en recibos, `contentHash` correcto y todos los campos del recibo coincidentes.
 
 ## 11. Almacenes locales de casos (`caseProgress`)
 
@@ -869,8 +868,8 @@ Los cinco archivos `apps/frontend/src/visual/features/<caso>/state/caseProgress.
 
 Cada snapshot contiene:
 
-- `state`: estado de dominio del caso (progreso, diagnóstico sellado, evidencia, flags, resultados, etc.).
-- `work`: trabajo recuperable/diligenciable (borradores de entregables, decisiones, expectativas, interpretaciones, reportes, historial de pruebas, `deliverables`, `delivery`, `deliveryHash`, etc.).
+- `state`: estado de dominio del caso (progreso, diagnóstico sellado, evidencia, flags, resultados, etc.). En AndinaPay nuevo incluye `observations`, el registro propio de ejecuciones del alumno con instrumento, versión, entrada, resultado, momento y configuración efectiva; `checks` queda solo para intentos heredados.
+- `work`: trabajo recuperable/diligenciable (borradores de entregables, decisiones, expectativas históricas, interpretaciones, reportes, historial de pruebas, `currentConclusion`, `testPlan`, `aids`, `deliverables`, `delivery`, `deliveryHash`, etc.). La versión actual de AndinaPay mantiene `schemaVersion: 2` con datos/verificador `andinapay-fixtures-3`/`andinapay-verifier-3`. La revisión anterior usaba datos/verificador 2. Los snapshots antiguos se conservan sin fabricar plan, ayudas ni conclusión actual; las observaciones de instrumentos 1 se reproducen con su dataset original y no se presentan como comprobaciones actuales.
 - `revision`: revisión local del borrador (incrementa en `save` cuando no es `metadataOnly`).
 - `storageError`: error de cuota/escritura local.
 - Opcionalmente `artifacts` en el snapshot de AndinaPay (payload de evidencia no incluido en `payload` del servidor).

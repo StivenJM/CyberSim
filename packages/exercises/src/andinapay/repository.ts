@@ -675,8 +675,8 @@ function partialCopy(): string {
 		{
 			note: 'copias sintéticas recibidas; no son credenciales utilizables',
 			records: [
-				envelopeFor('R01', 'legacy-demo', 1),
-				envelopeFor('R02', 'legacy-demo', 1),
+				envelopeFor('R01', 'legacy-demo', 1, true),
+				envelopeFor('R02', 'legacy-demo', 1, true),
 			],
 		},
 		null,

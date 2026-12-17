@@ -148,44 +148,40 @@ describe('confirmed phase persistence', () => {
 		expect((await h.read()).caseEvidence?.checkpoints).toHaveLength(1)
 		expect(c.store.getSnapshot().state.sealedDiagnosis).toBeTruthy()
 	})
-	it('recovers the full technical delivery and final report from an empty browser', async () => {
+	it('recovers the full presented snapshot and final receipt from an empty browser', async () => {
 		const h = await setup()
 		const c = h.make()
 		await c.store.connect(c.client, 'activity-1')
 		await seal(c.store)
 		c.store.updateWork({
 			decision:
-				'Prepararé una nueva custodia y comprobaré continuidad y exposición residual.',
+				'Cambiaré la credencial efectiva y comprobaré continuidad y exposición residual.',
+			currentConclusion:
+				'La copia histórica sigue expuesta aunque cambie el acceso futuro.',
 		})
-		await c.store.run({ kind: 'stage_key', keyId: 'recovery-v2' })
 		await c.store.run({
-			kind: 'set_key_source',
-			source: 'restricted-key-service',
+			kind: 'save_environment',
+			environment: {
+				SETTLEMENT_ARCHIVE_TOKEN: 'andinapay-demo-only-k2-8f21c4a2',
+			},
 		})
-		await c.store.run({ kind: 'rekey_records', records: ['R01', 'R02'] })
-		await c.store.run({ kind: 'commit_recovery' })
 		await c.store.run({ kind: 'restart_service' })
-		c.store.updateWork({
-			interventionReady: true,
-			expected: { B1: 'Espero conservar lectura legítima de R01/R02/R03.' },
-		})
-		await c.store.run({ kind: 'run_check', checkId: 'B1' })
+		await c.store.run({ kind: 'run_check', instrumentId: 'service_state' })
 		c.store.updateWork({
 			interpretation:
 				'La lectura continúa; contrastaré por separado el riesgo de las copias históricas.',
-		})
-		await c.store.review()
-		await c.store.run({ kind: 'submit_artifact' })
-		const frozen = c.store.getSnapshot().work.delivery
-		c.store.updateWork({
 			reportDraft:
 				'La configuración operativa cambió. La copia histórica no se vuelve confidencial por rotar la clave.',
 		})
+		await c.store.run({ kind: 'submit_artifact' })
+		expect(c.store.getSnapshot().work.delivery).toBeNull()
+		expect(c.store.getSnapshot().state.artifactSubmitted).toBe(false)
 		await c.store.run({
-			kind: 'submit_report',
+			kind: 'submit_delivery',
 			text: c.store.getSnapshot().work.reportDraft,
 		})
-		expect(c.store.getSnapshot().work.delivery).toEqual(frozen)
+		const frozen = c.store.getSnapshot().work.delivery
+		expect(frozen?.report).toContain('copia histórica')
 		expect(c.store.getSnapshot().persistence?.finalReceipt).toBeNull()
 		const fresh = h.make()
 		await fresh.store.connect(fresh.client, 'activity-1')

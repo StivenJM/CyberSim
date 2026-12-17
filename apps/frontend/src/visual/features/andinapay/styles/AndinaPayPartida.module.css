@@ -180,6 +180,14 @@
 	color: #c4c4c4;
 	line-height: 1.65;
 }
+.warning {
+	border-left: 2px solid #d99a3d;
+	padding: 8px 12px;
+	font-size: 13px;
+	color: #f0d7a8;
+	line-height: 1.65;
+	margin: 0 0 20px;
+}
 .actions {
 	display: flex;
 	gap: 12px;
@@ -212,6 +220,9 @@
 .form > button:hover:not(:disabled) {
 	border-color: #1d4ed8;
 	background: #1d4ed8;
+}
+.form > button.deliverButton {
+	justify-self: end;
 }
 .field {
 	display: grid;
@@ -334,6 +345,37 @@
 	display: grid;
 	grid-template-columns: 85px minmax(0, 1fr);
 	gap: 12px;
+}
+.reviewConditions {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: grid;
+	gap: 14px;
+}
+.reviewConditions li {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+}
+.reviewConditionText {
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+}
+.reviewConditionText strong {
+	font-size: 13px;
+	line-height: 1.45;
+}
+.reviewConditionStatus {
+	font-size: 12px;
+	font-weight: 600;
+}
+.reviewSuccess {
+	margin: 4px 0 0;
+	color: #a8c8b0;
+	font-size: 13.5px;
+	line-height: 1.55;
 }
 .feedback {
 	margin-top: 18px;
@@ -699,6 +741,22 @@
 	line-height: 1.6;
 	color: #d7d7d7;
 	font-size: 13.5px;
+}
+.presentedNotes {
+	list-style: none;
+	margin: 12px 0 0;
+	padding: 0;
+	display: grid;
+	gap: 10px;
+}
+.presentedNotes li {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+}
+.presentedNotes .selectedTitle {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 
 .supportPicker {

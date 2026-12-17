@@ -86,8 +86,19 @@ export function validateCaseEvidence(value: unknown): readonly string[] {
 			['diagnosis', 'technical', 'report'].indexOf(
 				String(checkpoint.checkpoint),
 			) + 1
+		// A case may close directly with a single final report after the
+		// diagnosis (skipping the reversible technical preparation checkpoint),
+		// or keep the legacy diagnosis -> technical -> report sequence.
+		const validOrder =
+			currentOrder > order &&
+			order < 3 &&
+			(currentOrder === 1
+				? order === 0
+				: currentOrder === 2
+					? order === 1
+					: order === 0 || order >= 1)
 		if (
-			currentOrder !== order + 1 ||
+			!validOrder ||
 			!ids.has(String(checkpoint.operationId)) ||
 			!isCaseObject(checkpoint.snapshot) ||
 			checkpoint.contentHash !== computeScenarioContentHash(checkpoint.snapshot)

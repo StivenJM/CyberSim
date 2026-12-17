@@ -37,12 +37,34 @@ export function planCaseEvidence(
 	if (previous?.checkpoints.some((entry) => entry.checkpoint === 'report'))
 		return fail('El expediente final está cerrado.')
 	const kinds = previous?.checkpoints.map((entry) => entry.checkpoint) ?? []
-	if (
-		command.checkpoint !== 'draft' &&
-		command.checkpoint !== ['diagnosis', 'technical', 'report'][kinds.length]
-	)
-		return fail('El producto no corresponde a la siguiente entrega.')
-	if (record.delivery && !kinds.includes('technical'))
+	const newAndinaPay =
+		record.caseId === 'cwe-321-andinapay' &&
+		['andinapay-fixtures-2', 'andinapay-fixtures-3'].includes(
+			record.versions.fixtures,
+		)
+	if (command.checkpoint !== 'draft') {
+		if (newAndinaPay) {
+			const allowed = kinds.includes('report')
+				? []
+				: kinds.length === 0
+					? ['diagnosis', 'technical', 'report']
+					: kinds.length === 1
+						? kinds[0] === 'diagnosis'
+							? ['technical', 'report']
+							: kinds[0] === 'technical'
+								? ['diagnosis', 'report']
+								: []
+						: kinds.length === 2 && !kinds.includes('report')
+							? ['report']
+							: []
+			if (!(allowed as readonly string[]).includes(command.checkpoint))
+				return fail('El producto no corresponde a la siguiente entrega.')
+		} else if (
+			command.checkpoint !== ['diagnosis', 'technical', 'report'][kinds.length]
+		)
+			return fail('El producto no corresponde a la siguiente entrega.')
+	}
+	if (record.delivery && !kinds.includes('technical') && !newAndinaPay)
 		return fail('La entrega anterior debe conservarse; no puede reemplazarse.')
 	const snapshot = command.snapshot
 	if (
@@ -115,62 +137,148 @@ export function planCaseEvidence(
 		})
 	}
 	if (command.checkpoint === 'technical') {
-		if (
-			!record.diagnosis ||
-			!command.teacherBattery?.tests.length ||
-			command.teacherBattery.tests.some((test) => test.source !== 'teacher')
-		)
-			return fail(
-				'Se requiere diagnóstico y batería independiente del servidor.',
+		if (newAndinaPay) {
+			// Preparation checkpoint: persists a preview without freezing the
+			// configuration, observations or explanation.
+		} else {
+			if (
+				!record.diagnosis ||
+				!command.teacherBattery?.tests.length ||
+				command.teacherBattery.tests.some((test) => test.source !== 'teacher')
 			)
-		revisionAfter += 1
-		Object.assign(patch, {
-			status: record.status === 'practice' ? 'practice' : 'delivered',
-			revisions: [
-				...record.revisions,
-				{ revision: revisionAfter, savedAt: now, diffHash: contentHash },
-			],
-			tests: [
-				...record.tests,
-				...(command.studentTests ?? []).map((test) => ({
-					...test,
-					source: 'student',
-					expectedRevision: revisionAfter,
-				})),
-				...command.teacherBattery.tests.map((test) => ({
-					...test,
-					source: 'teacher',
-					expectedRevision: revisionAfter,
-				})),
-			],
-			delivery: {
-				deliveredAt: now,
-				revision: revisionAfter,
-				evidenceHash: contentHash,
-				teacherBatteryId: command.teacherBattery.batteryId,
-			},
-		})
+				return fail(
+					'Se requiere diagnóstico y batería independiente del servidor.',
+				)
+			revisionAfter += 1
+			Object.assign(patch, {
+				status: record.status === 'practice' ? 'practice' : 'delivered',
+				revisions: [
+					...record.revisions,
+					{ revision: revisionAfter, savedAt: now, diffHash: contentHash },
+				],
+				tests: [
+					...record.tests,
+					...(command.studentTests ?? []).map((test) => ({
+						...test,
+						source: 'student',
+						expectedRevision: revisionAfter,
+					})),
+					...command.teacherBattery.tests.map((test) => ({
+						...test,
+						source: 'teacher',
+						expectedRevision: revisionAfter,
+					})),
+				],
+				delivery: {
+					deliveredAt: now,
+					revision: revisionAfter,
+					evidenceHash: contentHash,
+					teacherBatteryId: command.teacherBattery.batteryId,
+				},
+			})
+		}
 	}
 	if (command.checkpoint === 'report') {
-		if (
-			!record.delivery ||
-			typeof work.reportDraft !== 'string' ||
-			!work.reportDraft.trim()
-		)
-			return fail('Se requiere entrega técnica e informe final.')
-		Object.assign(patch, {
-			explanations: [
-				...record.explanations,
-				{
-					promptId:
-						record.caseId === 'cwe-321-andinapay'
-							? 'andinapay-report'
-							: `${record.caseId}-report`,
-					recordedAt: now,
-					text: work.reportDraft,
+		if (newAndinaPay) {
+			const reportText =
+				isCaseObject(work) && typeof work.reportDraft === 'string'
+					? work.reportDraft.trim()
+					: ''
+			if (
+				!command.teacherBattery?.tests.length ||
+				command.teacherBattery.tests.some((test) => test.source !== 'teacher')
+			)
+				return fail('Se requiere la batería independiente del servidor.')
+			if (!reportText)
+				return fail('Se requiere la explicación final del trabajo.')
+			const diagnosisClaim =
+				typeof state.sealedDiagnosis === 'string'
+					? state.sealedDiagnosis.trim()
+					: ''
+			const diagnosisDeliverables =
+				isCaseObject(work.deliverables) &&
+				isCaseObject(work.deliverables.diagnosis)
+					? work.deliverables.diagnosis
+					: null
+			const explicitlyWithoutNotes =
+				diagnosisDeliverables?.omitNotes === true &&
+				Array.isArray(diagnosisDeliverables.notes) &&
+				diagnosisDeliverables.notes.length === 0
+			const diagnosisEvidence = Array.isArray(work.diagnosisEvidence)
+				? work.diagnosisEvidence.filter(
+						(entry): entry is string => typeof entry === 'string',
+					)
+				: Array.isArray(state.evidence)
+					? state.evidence.filter(
+							(entry): entry is string => typeof entry === 'string',
+						)
+					: []
+			revisionAfter += 1
+			Object.assign(patch, {
+				diagnosis: {
+					frontierId: 'AP-F1',
+					claim: diagnosisClaim,
+					citedArtifactIds: diagnosisEvidence,
+					sealedAt: now,
+					sealedBeforeMenu: true,
+					...(diagnosisClaim === '' || explicitlyWithoutNotes
+						? { withoutNotes: true }
+						: {}),
 				},
-			],
-		})
+				status: record.status === 'practice' ? 'practice' : 'delivered',
+				revisions: [
+					...record.revisions,
+					{ revision: revisionAfter, savedAt: now, diffHash: contentHash },
+				],
+				tests: [
+					...record.tests,
+					...(command.studentTests ?? []).map((test) => ({
+						...test,
+						source: 'student',
+						expectedRevision: revisionAfter,
+					})),
+					...command.teacherBattery.tests.map((test) => ({
+						...test,
+						source: 'teacher',
+						expectedRevision: revisionAfter,
+					})),
+				],
+				delivery: {
+					deliveredAt: now,
+					revision: revisionAfter,
+					evidenceHash: contentHash,
+					teacherBatteryId: command.teacherBattery.batteryId,
+				},
+				explanations: [
+					...record.explanations,
+					{
+						promptId: 'andinapay-report',
+						recordedAt: now,
+						text: reportText,
+					},
+				],
+			})
+		} else {
+			if (
+				!record.delivery ||
+				typeof work.reportDraft !== 'string' ||
+				!work.reportDraft.trim()
+			)
+				return fail('Se requiere entrega técnica e informe final.')
+			Object.assign(patch, {
+				explanations: [
+					...record.explanations,
+					{
+						promptId:
+							record.caseId === 'cwe-321-andinapay'
+								? 'andinapay-report'
+								: `${record.caseId}-report`,
+						recordedAt: now,
+						text: work.reportDraft,
+					},
+				],
+			})
+		}
 	}
 	return { ok: true, patch, revisionAfter }
 }

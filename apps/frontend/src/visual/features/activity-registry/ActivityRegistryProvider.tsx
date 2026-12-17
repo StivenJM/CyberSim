@@ -28,6 +28,7 @@ import {
 } from './core/api'
 import { registryErrorMessage } from './core/errorMessages'
 import { generalRef, scopeKeyOf } from './core/resources'
+import { isTerminalAttemptError } from './core/sessionConflict'
 import {
 	ActivityStorage,
 	type StoredDraft,
@@ -1233,7 +1234,7 @@ export function ActivityRegistryProvider({
 	}, [bootstrap, retryToken])
 
 	useEffect(() => {
-		if (!attemptId || status !== 'ready') return
+		if (!attemptId || status !== 'ready' || readOnly) return
 		const heartbeat = setInterval(() => {
 			const session = sessionRef.current
 			if (!session || signInRequiredRef.current) return
@@ -1242,6 +1243,10 @@ export function ActivityRegistryProvider({
 			}).catch((cause) => {
 				if (isApiError(cause) && cause.status === 401) {
 					requireSignIn()
+				} else if (isTerminalAttemptError(cause)) {
+					setReadOnly(true)
+					setRequiresWriterRecovery(false)
+					setStatus('ready')
 				} else if (isApiError(cause) && cause.status === 409) {
 					setRequiresWriterRecovery(true)
 					setStatus('other-session')
@@ -1261,7 +1266,7 @@ export function ActivityRegistryProvider({
 			window.removeEventListener('online', online)
 			window.removeEventListener('offline', offline)
 		}
-	}, [attemptId, flush, requireSignIn, status])
+	}, [attemptId, flush, readOnly, requireSignIn, status])
 
 	useEffect(() => {
 		const onVisibility = () => {
@@ -1722,6 +1727,8 @@ export function ActivityRegistryProvider({
 				},
 			)) as { delivery: ActivityDelivery }
 			setDelivery(response.delivery)
+			setReadOnly(true)
+			setRequiresWriterRecovery(false)
 			setAttempt((previous) =>
 				previous ? { ...previous, manual: true } : previous,
 			)

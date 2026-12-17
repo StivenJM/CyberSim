@@ -8,7 +8,9 @@ const registryState = vi.hoisted(() => ({
 	status: 'error',
 	attemptId: null,
 	error:
-		'No se pudo iniciar la actividad porque el escenario no está actualizado en el servidor.',
+		'No se pudo iniciar la actividad porque el escenario no está actualizado en el servidor.' as
+			| string
+			| null,
 	pendingCount: 0,
 	readOnly: false,
 	courses: [],
@@ -40,6 +42,10 @@ import { ActivityRegistryHost } from '../../src/visual/features/activity-registr
 
 afterEach(() => cleanup())
 beforeEach(() => {
+	registryState.status = 'error'
+	registryState.error =
+		'No se pudo iniciar la actividad porque el escenario no está actualizado en el servidor.'
+	registryState.readOnly = false
 	registryState.retry.mockClear()
 	registryState.setBitacoraOpen.mockClear()
 })
@@ -62,5 +68,22 @@ describe('ActivityRegistryHost feedback', () => {
 
 		await user.click(screen.getByRole('button', { name: 'Reintentar' }))
 		expect(registryState.retry).toHaveBeenCalledTimes(1)
+	})
+
+	it('shows the read-only state as an inline status notice instead of a floating toast', () => {
+		registryState.status = 'ready'
+		registryState.error = null
+		registryState.readOnly = true
+		render(
+			<MemoryRouter>
+				<ActivityRegistryHost />
+			</MemoryRouter>,
+		)
+
+		const status = screen.getByRole('status')
+		expect(status.textContent).toContain(
+			'Este intento ya está cerrado. La bitácora es de solo lectura.',
+		)
+		expect(status.getAttribute('style')).toBeNull()
 	})
 })

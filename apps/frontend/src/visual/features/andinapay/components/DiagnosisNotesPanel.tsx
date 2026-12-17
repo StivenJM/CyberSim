@@ -111,12 +111,13 @@ export function DiagnosisNotesPanel({
 				<div>
 					<h3 id={headingId}>
 						{noteType === 'observation'
-							? 'Notas del diagnóstico'
+							? 'Diagnóstico'
 							: 'Notas de la intervención'}
 					</h3>
 					<p className={styles.deliverableLead}>
-						Selecciona una o varias notas que forman el {product}. El texto
-						completo de cada nota está visible en la lista.
+						{noteType === 'observation'
+							? 'Escribe tu diagnóstico directamente o apóyalo con notas de Observaciones. Puedes cambiarlo mientras trabajas.'
+							: 'Selecciona una o varias notas que forman la intervención.'}
 					</p>
 				</div>
 			</header>
@@ -226,7 +227,11 @@ export function DiagnosisNotesPanel({
 						)}
 					</div>
 					<div className={styles.field}>
-						<label htmlFor={fieldId}>Comentario adicional (opcional)</label>
+						<label htmlFor={fieldId}>
+							{noteType === 'observation'
+								? 'Diagnóstico'
+								: 'Comentario adicional (opcional)'}
+						</label>
 						<textarea
 							id={fieldId}
 							value={additionalText}

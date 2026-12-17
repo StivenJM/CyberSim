@@ -1,15 +1,25 @@
 import {
-	ANDINAPAY_LEAKED_TOKEN,
+	ANDINAPAY_CASE_VERSIONS,
+	ANDINAPAY_INSTRUMENTS,
+	type AndinaPayAidRecord,
 	type AndinaPayCaseSnapshot,
 	type AndinaPayCaseWork,
 	type AndinaPayCommand,
+	type AndinaPayObservation,
+	type AndinaPayReview,
 	type AndinaPayTechnicalDelivery,
 	type AndinaPayTestObservation,
+	type AndinaPayTestPlan,
+	andinaPayConfigSignature,
 	applyAndinaPay,
 	createAndinaPayState,
 	diagnosisSelectionReady,
 	diagnosisWithoutNotes,
 	emptyAndinaPayWork,
+	isAndinaPayObservationCurrent,
+	isAndinaPayReviewCurrent,
+	restoreAndinaPayState,
+	selectionText,
 	sha256Hex,
 	verifyAndinaPay,
 } from '@cybersim/exercises'
@@ -27,36 +37,33 @@ import {
 
 export const ANDINAPAY_PHASES = [
 	{
-		name: 'Familiarización',
+		name: 'Encargo',
 		description:
-			'Lee el aviso del incidente y explora los archivos y herramientas del caso en el orden que prefieras. Puedes anotar tus observaciones seleccionando el elemento sobre el que quieras escribir.',
-		product: 'Aviso del incidente consultado.',
+			'Consulta el aviso inicial y los recursos disponibles. Puedes volver a esta sección en cualquier momento; tus notas son opcionales.',
+		product: 'Si consultaste el aviso inicial.',
 	},
 	{
-		name: 'Diagnóstico',
+		name: 'Investigación',
 		description:
-			'Explica qué crees que está pasando a partir de tus observaciones. Selecciona las notas que quieras presentar e indica qué has comprobado y qué todavía desconoces.',
-		product:
-			'Diagnóstico inicial presentado desde tus notas, con un comentario adicional opcional. Terminar el diagnóstico antes de avanzar a la siguiente fase.',
+			'Explora los materiales y escribe tu diagnóstico. Puedes revisarlo y cambiarlo mientras trabajas.',
+		product: 'Tu diagnóstico de lo que ocurre en AndinaPay.',
 	},
 	{
 		name: 'Intervención',
-		description:
-			'Decide cómo responder al problema que has diagnosticado. Justifica la prioridad y las alternativas consideradas; cambia el token del archivo de liquidaciones en Variables de entorno y reinicia el servicio para que la API deje de usar la credencial filtrada.',
-		product: 'Decisión justificada y configuración resultante identificable.',
+		description: 'Registra qué decides hacer y por qué.',
+		product: 'Las notas que seleccionaste para explicar tu decisión.',
 	},
 	{
-		name: 'Verificación y entrega técnica',
+		name: 'Comprobación',
 		description:
-			'Elige comprobaciones que puedan poner a prueba tu intervención. Registra qué esperas observar, contrasta el resultado e interpreta sus límites. Puedes volver a intervenir antes de congelar la entrega.',
-		product: 'Pruebas propias interpretadas y una entrega técnica congelada.',
-	},
-	{
-		name: 'Informe y cierre',
-		description:
-			'Comunica qué has demostrado, qué cambió y qué queda pendiente. Apóyate en tus notas y en los resultados de tus pruebas, explica qué continúa expuesto y evita atribuciones que no puedas sostener.',
+			'Comprueba la intervención y consulta qué condiciones técnicas del ejercicio se cumplen.',
 		product:
-			'Informe final vinculado a la entrega técnica. La valoración de tu razonamiento requiere revisión docente.',
+			'El resultado de la revisión automática de tu intervención y su vigencia.',
+	},
+	{
+		name: 'Entrega',
+		description: 'Entrega tu informe final del ejercicio realizado.',
+		product: 'Una copia de tu trabajo y la confirmación de que se recibió.',
 	},
 ] as const
 
@@ -92,14 +99,19 @@ const emptyWork = emptyAndinaPayWork
 const normalizeState = (
 	state: Partial<AndinaPayCaseSnapshot['state']> | null | undefined,
 ): AndinaPayCaseSnapshot['state'] => ({
-	...createAndinaPayState(),
-	...state,
+	...restoreAndinaPayState(state),
+	observations: Array.isArray(state?.observations) ? state.observations : [],
+	reviews: Array.isArray(state?.reviews) ? state.reviews : [],
 })
 const normalizeWork = (
 	work: Partial<CaseWork> | null | undefined,
 ): CaseWork => ({
 	...emptyWork(),
 	...work,
+	aids: Array.isArray(work?.aids) ? work.aids : [],
+	testPlan: work?.testPlan ?? null,
+	currentConclusion:
+		typeof work?.currentConclusion === 'string' ? work.currentConclusion : '',
 	environment: {
 		...emptyWork().environment,
 		...(work?.environment ?? {}),
@@ -121,12 +133,63 @@ export function andinaPayNoticeKey(): string {
 	return andinaPayStorageKey().replace(/:case$/, ':notice')
 }
 
+export function currentObservations(
+	snapshot: CaseSnapshot,
+): readonly AndinaPayObservation[] {
+	return snapshot.state.observations.filter((observation) =>
+		isAndinaPayObservationCurrent(observation, snapshot.state),
+	)
+}
+
+export function historicalObservations(
+	snapshot: CaseSnapshot,
+): readonly AndinaPayObservation[] {
+	return snapshot.state.observations.filter(
+		(observation) =>
+			!isAndinaPayObservationCurrent(observation, snapshot.state),
+	)
+}
+
+export function currentReviews(
+	snapshot: CaseSnapshot,
+): readonly AndinaPayReview[] {
+	return snapshot.state.reviews.filter((review) =>
+		isAndinaPayReviewCurrent(review, snapshot.state),
+	)
+}
+
+export function historicalReviews(
+	snapshot: CaseSnapshot,
+): readonly AndinaPayReview[] {
+	return snapshot.state.reviews.filter(
+		(review) => !isAndinaPayReviewCurrent(review, snapshot.state),
+	)
+}
+
+export function latestCurrentReview(
+	snapshot: CaseSnapshot,
+): AndinaPayReview | null {
+	return currentReviews(snapshot).at(-1) ?? null
+}
+
+function diagnosisTextOf(work: CaseWork, state: CaseSnapshot['state']): string {
+	return (
+		work.diagnosisDraft.trim() ||
+		(work.deliverables.diagnosis
+			? selectionText(work.deliverables.diagnosis).trim()
+			: '') ||
+		(work.deliverableDrafts.diagnosis
+			? selectionText(work.deliverableDrafts.diagnosis).trim()
+			: '') ||
+		(state.sealedDiagnosis ?? '').trim()
+	)
+}
+
 export function phaseIndex(snapshot: CaseSnapshot): number {
 	if (!snapshot.noticeRead) return 0
-	if (snapshot.state.sealedDiagnosis === null) return 1
-	if (!snapshot.work.interventionReady && !snapshot.state.artifactSubmitted)
-		return 2
-	if (!snapshot.state.artifactSubmitted) return 3
+	if (snapshot.state.reportSubmitted) return 4
+	if (!diagnosisTextOf(snapshot.work, snapshot.state)) return 1
+	if (!latestCurrentReview(snapshot)) return 3
 	return 4
 }
 
@@ -136,44 +199,21 @@ export function phaseRequirements({
 	noticeRead,
 	persistence,
 }: CaseSnapshot): readonly (readonly [string, boolean])[][] {
-	const recoveryCommitted =
-		state.writerKey === 'recovery-v2' &&
-		state.retiredKeys.includes('legacy-demo')
-	const appliedToken = (state.environment.SETTLEMENT_ARCHIVE_TOKEN ?? '').trim()
+	const currentReviewCount = state.reviews.filter((review) =>
+		isAndinaPayReviewCurrent(review, state),
+	).length
+	const historicalReviewCount = state.reviews.length - currentReviewCount
 	return [
-		[['Aviso del incidente consultado', noticeRead]],
-		[['Diagnóstico inicial presentado', state.sealedDiagnosis !== null]],
+		[['Aviso consultado', noticeRead]],
+		[['Diagnóstico registrado', Boolean(diagnosisTextOf(work, state))]],
+		[['Decisión registrada', Boolean(work.decision.trim())]],
 		[
-			['Decisión y alternativas registradas', Boolean(work.decision.trim())],
-			[
-				'Token filtrado reemplazado',
-				appliedToken !== '' && appliedToken !== ANDINAPAY_LEAKED_TOKEN,
-			],
-			[
-				'Intervención preparada para contrastar',
-				work.interventionReady || state.artifactSubmitted,
-			],
-			[
-				'Servicio de aplicación en ejecución',
-				state.serviceStatus === 'running',
-			],
-			...(recoveryCommitted
-				? [
-						[
-							'Servicio reiniciado con el token nuevo',
-							state.serviceKey === 'recovery-v2',
-						] as [string, boolean],
-					]
-				: []),
+			['Revisión con la configuración actual', currentReviewCount > 0],
+			['Revisiones anteriores', historicalReviewCount > 0],
 		],
 		[
-			['Pruebas propias ejecutadas', state.checks.length > 0],
-			['Interpretación registrada', Boolean(work.interpretation.trim())],
-			['Versión actual revisada automáticamente', Boolean(work.review)],
-			['Entrega técnica congelada', state.artifactSubmitted],
-		],
-		[
-			['Informe final recibido', state.reportSubmitted],
+			['Explicación final guardada', Boolean(work.reportDraft.trim())],
+			['Presentación confirmada permanentemente', state.reportSubmitted],
 			...(persistence
 				? [
 						[
@@ -212,6 +252,8 @@ export function createCaseStore(
 		finalReceipt: null,
 	})
 	const payload = (source: CaseSnapshot): AndinaPayCaseSnapshot => ({
+		schemaVersion: 2,
+		versions: { ...ANDINAPAY_CASE_VERSIONS },
 		state: source.state,
 		work: { ...source.work, delivery: null, deliveryHash: null },
 		noticeRead: source.noticeRead,
@@ -247,7 +289,7 @@ export function createCaseStore(
 			) {
 				return {
 					...initial,
-					state: { ...initial.state, ...saved.state },
+					state: normalizeState(saved.state),
 					work: normalizeWork(saved.work),
 					revision: saved.revision ?? 0,
 					artifacts: saved.artifacts ?? [],
@@ -671,6 +713,37 @@ export function createCaseStore(
 			fail(cause)
 		}
 	}
+	const aidRecord = (
+		definition: {
+			readonly aidId: string
+			readonly version: string
+			readonly level: AndinaPayAidRecord['level']
+			readonly title: string
+			readonly criterion: string
+			readonly context: string
+			readonly text: string
+		},
+		state: AndinaPayCaseSnapshot['state'],
+		patch: Partial<AndinaPayAidRecord>,
+		base?: AndinaPayAidRecord,
+	): AndinaPayAidRecord => {
+		const now = new Date().toISOString()
+		return {
+			aidId: definition.aidId,
+			version: definition.version,
+			level: definition.level,
+			title: definition.title,
+			criterion: definition.criterion,
+			context: definition.context,
+			text: base?.text ?? '',
+			offeredAt: base?.offeredAt ?? now,
+			requestedAt: base?.requestedAt ?? null,
+			shownAt: base?.shownAt ?? null,
+			effectiveVersion:
+				base?.effectiveVersion ?? andinaPayConfigSignature(state),
+			...patch,
+		}
+	}
 	return {
 		getSnapshot: () => snapshot,
 		setWritable: (value: boolean) => {
@@ -721,7 +794,7 @@ export function createCaseStore(
 					(entry) => entry.checkpoint === 'report',
 				)
 			)
-				throw new Error('El informe aún no tiene confirmación del servidor.')
+				throw new Error('La entrega aún no tiene confirmación del servidor.')
 			sync({ finalReceipt: receipt })
 		},
 		subscribe: (listener: () => void) => {
@@ -773,6 +846,80 @@ export function createCaseStore(
 			}
 			save({ ...snapshot, work: { ...snapshot.work, ...work } })
 		},
+		offerAid: (definition: {
+			readonly aidId: string
+			readonly version: string
+			readonly level: AndinaPayAidRecord['level']
+			readonly title: string
+			readonly criterion: string
+			readonly context: string
+			readonly text: string
+		}) =>
+			serialize(async () => {
+				if (snapshot.state.reportSubmitted) return null
+				const existing = snapshot.work.aids.find(
+					(aid) =>
+						aid.aidId === definition.aidId &&
+						aid.version === definition.version,
+				)
+				if (existing) return existing
+				const record = aidRecord(definition, snapshot.state, {})
+				save({
+					...snapshot,
+					work: { ...snapshot.work, aids: [...snapshot.work.aids, record] },
+				})
+				return record
+			}),
+		showAid: (definition: {
+			readonly aidId: string
+			readonly version: string
+			readonly level: AndinaPayAidRecord['level']
+			readonly title: string
+			readonly criterion: string
+			readonly context: string
+			readonly text: string
+		}) =>
+			serialize(async () => {
+				if (snapshot.state.reportSubmitted) return null
+				const now = new Date().toISOString()
+				const existing = [...snapshot.work.aids]
+					.reverse()
+					.find(
+						(aid) =>
+							aid.aidId === definition.aidId &&
+							aid.version === definition.version &&
+							aid.shownAt === null,
+					)
+				let record: AndinaPayAidRecord
+				let nextAids: readonly AndinaPayAidRecord[]
+				if (existing) {
+					record = {
+						...existing,
+						text: definition.text,
+						title: definition.title,
+						criterion: definition.criterion,
+						context: definition.context,
+						level: definition.level,
+						requestedAt: existing.requestedAt ?? now,
+						shownAt: now,
+					}
+					nextAids = snapshot.work.aids.map((aid) =>
+						aid === existing ? record : aid,
+					)
+				} else {
+					record = aidRecord(definition, snapshot.state, {
+						text: definition.text,
+						requestedAt: now,
+						shownAt: now,
+					})
+					nextAids = [...snapshot.work.aids, record]
+				}
+				save({
+					...snapshot,
+					work: { ...snapshot.work, aids: nextAids },
+				})
+				return record
+			}),
 		run: (command: AndinaPayCommand) =>
 			serialize(async () => {
 				const retriedCheckpoint = options.requireServerConfirmation
@@ -780,25 +927,22 @@ export function createCaseStore(
 					: null
 				if (options.requireServerConfirmation && pending) await sendPending()
 				const { state, work } = snapshot
-				if (
+				const retried =
 					(retriedCheckpoint === 'diagnosis' &&
 						command.kind === 'submit_diagnosis' &&
 						state.sealedDiagnosis !== null) ||
-					(retriedCheckpoint === 'technical' &&
-						command.kind === 'submit_artifact' &&
-						state.artifactSubmitted) ||
 					(retriedCheckpoint === 'report' &&
-						command.kind === 'submit_report' &&
+						(command.kind === 'submit_report' ||
+							command.kind === 'submit_delivery') &&
 						state.reportSubmitted)
-				)
-					return state
+				if (retried) return state
 				if (state.reportSubmitted)
 					throw new Error(
-						'El expediente final está cerrado y no puede sobrescribirse.',
+						'El expediente final está cerrado y ya no puede modificarse.',
 					)
 				if (command.kind === 'submit_diagnosis' && !snapshot.noticeRead) {
 					throw new Error(
-						'Consulta el aviso del incidente antes de presentar el diagnóstico.',
+						'Consulta el aviso del incidente antes de guardar el diagnóstico.',
 					)
 				}
 				if (
@@ -810,139 +954,253 @@ export function createCaseStore(
 						'Selecciona las notas que quieras incluir o deja la selección vacía.',
 					)
 				}
-				const recoveryCommitted =
-					state.writerKey === 'recovery-v2' &&
-					state.retiredKeys.includes('legacy-demo')
-				const serviceReady =
-					state.serviceStatus === 'running' &&
-					(!recoveryCommitted || state.serviceKey === 'recovery-v2')
-				if (
-					(command.kind === 'run_check' ||
-						command.kind === 'submit_artifact') &&
-					!serviceReady
-				) {
-					throw new Error(
-						'Reinicia el servicio de aplicación para que tome la clave nueva antes de verificar o entregar.',
+				if (command.kind === 'save_test_plan') {
+					const question = command.question.trim()
+					const expectation = command.expectation.trim()
+					if (
+						typeof command.question !== 'string' ||
+						typeof command.expectation !== 'string' ||
+						typeof command.uncertainty !== 'boolean' ||
+						question.length > 5000 ||
+						expectation.length > 5000
 					)
+						throw new Error('El plan de comprobación no es válido.')
+					const previousPlan = work.testPlan
+					let nextPlan: AndinaPayTestPlan | null = previousPlan
+					if (!question && !expectation && !command.uncertainty) {
+						nextPlan = null
+					} else if (
+						!previousPlan ||
+						previousPlan.question !== question ||
+						previousPlan.expectation !== expectation ||
+						previousPlan.uncertainty !== command.uncertainty
+					) {
+						nextPlan = {
+							planId: previousPlan?.planId ?? 'plan-1',
+							version: previousPlan ? previousPlan.version + 1 : 1,
+							question,
+							expectation,
+							uncertainty: command.uncertainty,
+							updatedAt: new Date().toISOString(),
+						}
+					}
+					save({
+						...snapshot,
+						work: { ...work, testPlan: nextPlan },
+					})
+					return state
 				}
-				const intervention = ![
-					'record_evidence',
-					'submit_diagnosis',
-					'run_check',
-					'start_service',
-					'stop_service',
-					'restart_service',
-					'submit_artifact',
-					'submit_report',
-				].includes(command.kind)
-				if (
-					(intervention ||
-						command.kind === 'run_check' ||
-						command.kind === 'submit_artifact') &&
-					state.sealedDiagnosis === null
-				) {
-					throw new Error(
-						'Sella tu diagnóstico inicial antes de intervenir o verificar.',
-					)
+				let domainCommand = command
+				if (command.kind === 'submit_delivery') {
+					const text = command.text.trim()
+					if (!text)
+						throw new Error(
+							'La entrega necesita una explicación final o una declaración de lo pendiente.',
+						)
+					domainCommand = { kind: 'submit_delivery', text }
 				}
-				if (intervention && !work.decision.trim())
-					throw new Error(
-						'Registra primero la decisión que justifica tu intervención.',
-					)
-				if (
-					command.kind === 'run_check' &&
-					!work.expected[command.checkId]?.trim()
-				)
-					throw new Error(
-						'Escribe el resultado esperado antes de ejecutar esta prueba.',
-					)
-				if (
-					command.kind === 'submit_artifact' &&
-					(!work.review ||
-						state.checks.length === 0 ||
-						!work.interpretation.trim() ||
-						!work.interventionReady)
-				) {
-					throw new Error(
-						'Revisa la versión actual y conserva tus pruebas e interpretación antes de entregarla.',
-					)
+				if (command.kind === 'submit_report' && !state.artifactSubmitted) {
+					const text = command.text.trim()
+					if (!text)
+						throw new Error(
+							'La entrega necesita una explicación final o una declaración de lo pendiente.',
+						)
+					domainCommand = { kind: 'submit_delivery', text }
 				}
-				const outcome = await applyAndinaPay(
-					state,
-					command.kind === 'submit_diagnosis'
+				const finalDelivery =
+					domainCommand.kind === 'submit_delivery' ||
+					command.kind === 'submit_report'
+				const planSnapshot = work.testPlan
+					? {
+							planId: work.testPlan.planId,
+							version: work.testPlan.version,
+							question: work.testPlan.question,
+							expectation: work.testPlan.expectation,
+							uncertainty: work.testPlan.uncertainty,
+						}
+					: null
+				const effectiveCommand =
+					domainCommand.kind === 'run_check'
 						? {
-								...command,
-								withoutNotes: diagnosisWithoutNotes(
-									work.deliverableDrafts.diagnosis,
-								),
+								...domainCommand,
+								instrumentId:
+									domainCommand.instrumentId ??
+									ANDINAPAY_INSTRUMENTS.find(
+										(entry) => entry.id === domainCommand.checkId,
+									)?.id,
+								plan: domainCommand.plan ?? planSnapshot,
+								at: domainCommand.at ?? new Date().toISOString(),
+								observationId:
+									domainCommand.observationId ??
+									`obs-${state.observations.length + 1}`,
 							}
-						: command,
-				)
+						: domainCommand.kind === 'submit_diagnosis'
+							? {
+									...domainCommand,
+									withoutNotes: diagnosisWithoutNotes(
+										work.deliverableDrafts.diagnosis,
+									),
+								}
+							: domainCommand
+				const beforeSignature = andinaPayConfigSignature(state)
+				const outcome = await applyAndinaPay(state, effectiveCommand)
 				if (!outcome.ok) throw new Error(outcome.detail)
-				const nextState = intervention
-					? { ...outcome.state, checks: [] }
-					: outcome.state
-				const nextWork = intervention
-					? { ...work, review: null, interventionReady: false }
-					: { ...work }
-				if (command.kind === 'submit_diagnosis') {
-					nextWork.diagnosisEvidence = [...state.evidence]
-					nextWork.deliverables = {
-						...work.deliverables,
-						diagnosis: work.deliverableDrafts.diagnosis,
+				const afterSignature = andinaPayConfigSignature(outcome.state)
+				const configChanged = beforeSignature !== afterSignature
+				let nextState = outcome.state
+				const latestSnapshot = snapshot
+				const changedDuringExecution =
+					domainCommand.kind === 'run_intervention_review' &&
+					latestSnapshot.state !== state
+				if (changedDuringExecution) {
+					const executedReview = outcome.state.reviews.at(-1)
+					if (executedReview) {
+						const existingIds = new Set(
+							latestSnapshot.state.reviews.map((review) => review.reviewId),
+						)
+						const reviewId = existingIds.has(executedReview.reviewId)
+							? `${executedReview.reviewId}-${latestSnapshot.state.reviews.length + 1}`
+							: executedReview.reviewId
+						nextState = {
+							...latestSnapshot.state,
+							reviews: [
+								...latestSnapshot.state.reviews,
+								{
+									...executedReview,
+									reviewId,
+									revision: latestSnapshot.state.reviews.length + 1,
+								},
+							],
+						}
 					}
 				}
-				if (command.kind === 'run_check') {
-					nextWork.testHistory = [
-						...work.testHistory,
-						{
-							checkId: command.checkId,
-							expected: work.expected[command.checkId],
-							passed:
-								nextState.checks.find(
-									(entry) => entry.checkId === command.checkId,
-								)?.passed ?? false,
-							revision: snapshot.revision + 1,
-							at: new Date().toISOString(),
-							state: {
-								...state,
-								sealedDiagnosis: null,
-								evidence: [],
-								audit: [],
-								checks: [],
-								artifactSubmitted: false,
-								reportSubmitted: false,
-							},
-						},
-					]
+				if (
+					configChanged &&
+					nextState.checks.length > 0 &&
+					!nextState.observations.length
+				) {
+					nextState = { ...nextState, checks: [] }
 				}
-				if (command.kind === 'submit_artifact') {
-					nextWork.submittedAt = new Date().toISOString()
-					nextWork.delivery = {
+				let nextWork: CaseWork = {
+					...(changedDuringExecution ? latestSnapshot.work : work),
+				}
+				if (configChanged) {
+					nextWork = {
+						...nextWork,
+						review: null,
+						interventionReady: false,
+					}
+				}
+				if (domainCommand.kind === 'save_environment') {
+					nextWork = { ...nextWork, environment: outcome.state.environment }
+				}
+				if (domainCommand.kind === 'submit_diagnosis') {
+					nextWork = {
+						...nextWork,
+						diagnosisEvidence: [...state.evidence],
+						deliverables: {
+							...work.deliverables,
+							diagnosis: work.deliverableDrafts.diagnosis,
+						},
+					}
+				}
+				if (domainCommand.kind === 'run_check') {
+					nextWork = {
+						...nextWork,
+						testHistory: nextState.observations,
+					}
+				}
+				if (finalDelivery) {
+					const submittedText =
+						'text' in command && typeof command.text === 'string'
+							? command.text.trim()
+							: work.reportDraft.trim()
+					const finalDiagnosis = diagnosisTextOf(work, state)
+					const finalText =
+						submittedText ||
+						work.reportDraft.trim() ||
+						work.interpretation.trim() ||
+						finalDiagnosis
+					const currentConclusion = finalDiagnosis || finalText
+					nextState = {
+						...nextState,
+						sealedDiagnosis: finalDiagnosis,
+					}
+					const now = new Date().toISOString()
+					const report = await verifyAndinaPay(nextState)
+					const delivery: AndinaPayTechnicalDelivery = {
 						revision: snapshot.revision + 1,
 						state: nextState,
 						decision: work.decision,
-						expected: work.expected,
+						currentConclusion,
+						plan: work.testPlan,
 						interpretation: work.interpretation,
-						review: work.review,
-						tests: work.testHistory,
+						report: finalText,
+						review: report,
+						tests: nextState.observations,
+						observationReplays: [],
+						aids: work.aids,
+						versions: { ...ANDINAPAY_CASE_VERSIONS },
+						presentedAt: now,
+						expected: work.expected,
 					}
-					nextWork.deliveryHash = `sha256:${await sha256Hex(JSON.stringify(nextWork.delivery))}`
-				}
-				if (command.kind === 'submit_report') {
-					nextWork.reportDraft = command.text.trim()
-					nextWork.reportAt = new Date().toISOString()
+					nextWork = {
+						...nextWork,
+						diagnosisDraft: finalDiagnosis,
+						diagnosisEvidence: [...state.evidence],
+						reportDraft: finalText,
+						currentConclusion,
+						testHistory: nextState.observations,
+						submittedAt: now,
+						reportAt: now,
+						review: report,
+						delivery,
+						deliveryHash: `sha256:${await sha256Hex(JSON.stringify(delivery))}`,
+						deliverables: {
+							...work.deliverables,
+							diagnosis:
+								work.deliverableDrafts.diagnosis ??
+								work.deliverables.diagnosis ??
+								null,
+							decision:
+								work.deliverables.decision ??
+								work.deliverableDrafts.decision ??
+								null,
+							interpretation:
+								work.deliverables.interpretation ??
+								work.deliverableDrafts.interpretation ??
+								null,
+							report:
+								work.deliverables.report ??
+								work.deliverableDrafts.report ??
+								null,
+						},
+					}
 				}
 				const candidate = { ...snapshot, state: nextState, work: nextWork }
 				const checkpoint: CaseCheckpoint | null =
-					command.kind === 'submit_diagnosis'
+					domainCommand.kind === 'submit_diagnosis'
 						? 'diagnosis'
-						: command.kind === 'submit_artifact'
-							? 'technical'
-							: command.kind === 'submit_report'
-								? 'report'
-								: null
+						: finalDelivery
+							? 'report'
+							: null
 				if (options.requireServerConfirmation && checkpoint) {
+					// Preserve narrative edits locally before confirmation; never show
+					// frozen flags or a receipt until the server persists the snapshot.
+					save({
+						...snapshot,
+						work: {
+							...nextWork,
+							delivery: finalDelivery ? work.delivery : nextWork.delivery,
+							deliveryHash: finalDelivery
+								? work.deliveryHash
+								: nextWork.deliveryHash,
+						},
+						state:
+							finalDelivery || domainCommand.kind === 'submit_diagnosis'
+								? snapshot.state
+								: nextState,
+					})
 					await submit(checkpoint, candidate)
 					return snapshot.state
 				}
@@ -951,12 +1209,10 @@ export function createCaseStore(
 			}),
 		review: () =>
 			serialize(async () => {
-				if (snapshot.state.artifactSubmitted)
+				if (snapshot.state.reportSubmitted)
 					throw new Error(
 						'La comprobación de la entrega congelada ya está conservada.',
 					)
-				if (snapshot.state.sealedDiagnosis === null)
-					throw new Error('Primero debes sellar el diagnóstico.')
 				const report = await verifyAndinaPay(snapshot.state)
 				save({ ...snapshot, work: { ...snapshot.work, review: report } })
 				return report

@@ -1,5 +1,7 @@
 # Implementar después los cinco ejercicios investigados
 
+Para crear o rediseñar el flujo del estudiante, consultar primero el [estándar de fases, revisión y entrega](estandar-de-fases-de-ejercicios.md) y la [guía de orientación, ayudas y evidencias](diseno-de-orientacion-ayudas-y-evidencias.md). Son las referencias de autoría para actividades revisables, ayudas y escritura. Su adopción documental no implica que los ejercicios existentes ya las implementen; registrar brechas y preservar intentos históricos al adaptarlos.
+
 **Estado actual:** los cinco manifiestos, el dominio y los verificadores se conservan. AndinaPay
 funciona dentro de la oficina 3D; la integración equivalente de los demás casos y su registro de
 evidencias siguen pendientes. Leer [contrato común](../project/ejercicios/README.md), ficha del caso, memo científico, [arquitectura propuesta](../architecture/escenarios-investigativos.md), [estado de implementación](../project/ejercicios/implementacion.md) y [tareas canónicas](../project/ejercicios/plan-implementacion.md), en ese orden.

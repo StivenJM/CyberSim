@@ -1,4 +1,7 @@
-import type { ActivityResourceRef } from '@cybersim/scenario-contract'
+import type {
+	ActivityNoteType,
+	ActivityResourceRef,
+} from '@cybersim/scenario-contract'
 import { isCaseObject } from '@cybersim/scenario-contract'
 
 /**
@@ -34,15 +37,16 @@ export interface CaseDiagnosisSelection {
 	readonly omitNotes: boolean
 }
 
-export type CaseNoteSelection =
-	| CaseDeliverableSelection
-	| CaseDiagnosisSelection
+/** Direct text with optional attached notes, valid for any narrative deliverable. */
+export type CaseTextSelection = CaseDiagnosisSelection
+
+export type CaseNoteSelection = CaseDeliverableSelection | CaseTextSelection
 
 export type CaseDeliverables = Readonly<{
 	diagnosis: CaseNoteSelection | null
 	decision: CaseNoteSelection | null
-	interpretation: CaseDeliverableSelection | null
-	report: CaseDeliverableSelection | null
+	interpretation: CaseNoteSelection | null
+	report: CaseNoteSelection | null
 }>
 
 export function emptyCaseDeliverables(): CaseDeliverables {
@@ -136,10 +140,10 @@ export function assertCaseDeliverableCopy(
 export function assertCaseDeliverableSelection(
 	value: unknown,
 	label: string,
-	notesType?: 'observation' | 'action',
+	allowedTypes?: readonly ActivityNoteType[],
 ): void {
 	assert(isCaseObject(value), `${label}: preparación inválida.`)
-	if (notesType && 'notes' in value) {
+	if ('notes' in value) {
 		assert(
 			Array.isArray(value.notes) &&
 				value.notes.length <= 11 &&
@@ -151,10 +155,12 @@ export function assertCaseDeliverableSelection(
 		)
 		for (const [index, copy] of value.notes.entries()) {
 			assertCaseDeliverableCopy(copy, `${label}.notes[${index}]`)
-			assert(
-				copy.noteType === notesType,
-				`${label}: selecciona notas de ${notesType === 'action' ? 'Acciones' : 'Observaciones'}.`,
-			)
+			if (allowedTypes) {
+				assert(
+					allowedTypes.includes(copy.noteType),
+					`${label}: selecciona notas de ${allowedTypes.includes('action') && !allowedTypes.includes('observation') ? 'Acciones' : allowedTypes.includes('observation') && !allowedTypes.includes('action') ? 'Observaciones' : 'Observaciones o Acciones'}.`,
+				)
+			}
 		}
 		assert(
 			new Set(value.notes.map((copy) => copy.noteId)).size ===
@@ -187,10 +193,10 @@ export function assertCaseDeliverables(value: unknown, label: string): void {
 				selection,
 				`${label}.${kind}`,
 				kind === 'diagnosis'
-					? 'observation'
+					? ['observation']
 					: kind === 'decision'
-						? 'action'
-						: undefined,
+						? ['action']
+						: ['observation', 'action'],
 			)
 	}
 }

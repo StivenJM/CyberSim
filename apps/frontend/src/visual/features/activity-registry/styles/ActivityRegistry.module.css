@@ -2,7 +2,7 @@
 	position: fixed;
 	right: 16px;
 	bottom: 48px;
-	z-index: 160;
+	z-index: 140;
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
@@ -497,6 +497,13 @@
 
 .registryAlertBody strong {
 	font-weight: 600;
+}
+
+.registryNotice {
+	flex-shrink: 0;
+	width: min(880px, calc(100% - 32px));
+	margin: 12px auto 0;
+	text-align: left;
 }
 
 .panel {

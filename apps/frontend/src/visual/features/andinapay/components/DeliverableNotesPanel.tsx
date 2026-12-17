@@ -1,12 +1,13 @@
 import {
 	type CaseDeliverableKind,
-	type CaseDeliverableSelection,
 	type CaseNoteRevisionCopy,
 	type CaseNoteSelection,
+	type CaseTextSelection,
+	caseSelectionNotes,
 	caseSelectionText,
 } from '@cybersim/exercises'
 import type { ActivityNoteType } from '@cybersim/scenario-contract'
-import { type ReactNode, useId } from 'react'
+import { type ReactNode, useEffect, useId } from 'react'
 import type { ActivityNote } from '../../activity-registry/ActivityRegistryProvider'
 import styles from '../styles/AndinaPayPartida.module.css'
 import { DiagnosisNotesPanel } from './DiagnosisNotesPanel'
@@ -28,6 +29,21 @@ function revisionCopy(note: ActivityNote): CaseNoteRevisionCopy | null {
 	}
 }
 
+function asTextSelection(
+	selection: CaseNoteSelection | null,
+	initialText: string,
+): CaseTextSelection {
+	if (selection && 'notes' in selection) return selection
+	if (selection && 'principal' in selection) {
+		return {
+			notes: [selection.principal, ...selection.supporting],
+			additionalText: initialText,
+			omitNotes: false,
+		}
+	}
+	return { notes: [], additionalText: initialText, omitNotes: true }
+}
+
 export function DeliverableNotesPanel({
 	kind,
 	allowedTypes,
@@ -38,6 +54,7 @@ export function DeliverableNotesPanel({
 	maxChars = 5000,
 	initialText = '',
 	footer,
+	showLead = true,
 }: {
 	readonly kind: CaseDeliverableKind
 	readonly allowedTypes: readonly ActivityNoteType[]
@@ -48,8 +65,24 @@ export function DeliverableNotesPanel({
 	readonly maxChars?: number
 	readonly initialText?: string
 	readonly footer?: ReactNode
+	readonly showLead?: boolean
 }) {
 	const headingId = useId()
+	const fieldId = useId()
+	const selection = asTextSelection(inputSelection, initialText)
+	const selectedNotes = caseSelectionNotes(selection)
+	const text = selection.additionalText
+	useEffect(() => {
+		if (kind === 'diagnosis' || kind === 'decision') return
+		if (disabled) return
+		if (inputSelection === null) {
+			onChange({
+				notes: [],
+				additionalText: initialText,
+				omitNotes: true,
+			})
+		}
+	}, [disabled, inputSelection, initialText, kind, onChange])
 	if (kind === 'diagnosis' || kind === 'decision') {
 		return (
 			<DiagnosisNotesPanel
@@ -64,8 +97,8 @@ export function DeliverableNotesPanel({
 			/>
 		)
 	}
-	const selection: CaseDeliverableSelection | null =
-		inputSelection && 'principal' in inputSelection ? inputSelection : null
+	const combined = caseSelectionText(selection)
+	const overflow = combined.length > maxChars
 	const available = notes
 		.filter((note) => note.state === 'active')
 		.flatMap((note) => {
@@ -76,152 +109,117 @@ export function DeliverableNotesPanel({
 	const titleFor = (copy: CaseNoteRevisionCopy) =>
 		available.find((entry) => entry.copy.noteId === copy.noteId)?.note.title ??
 		'Nota seleccionada anteriormente'
-	const text = caseSelectionText(selection)
-	const overflow = text.length > maxChars
-	const principalId = selection?.principal.noteId
 	const kindLabel = kind === 'report' ? 'informe' : 'interpretación'
-	const sectionTitle =
-		kind === 'report' ? 'Notas del informe' : 'Notas de la interpretación'
-
-	const choosePrincipal = (copy: CaseNoteRevisionCopy) => {
-		const supporting = (selection?.supporting ?? []).filter(
-			(entry) => entry.noteId !== copy.noteId,
-		)
-		onChange({ principal: copy, supporting })
+	const sectionTitle = kind === 'report' ? 'Tu informe' : 'Tu interpretación'
+	const change = (patch: {
+		readonly notes?: readonly CaseNoteRevisionCopy[]
+		readonly additionalText?: string
+	}) => {
+		const nextNotes = patch.notes ?? selectedNotes
+		onChange({
+			notes: nextNotes,
+			additionalText: patch.additionalText ?? text,
+			omitNotes: nextNotes.length === 0,
+		})
 	}
-	const toggleSupport = (copy: CaseNoteRevisionCopy, checked: boolean) => {
-		if (!selection) return
-		const supporting = checked
-			? [
-					...selection.supporting.filter(
-						(entry) => entry.noteId !== copy.noteId,
-					),
-					copy,
-				]
-			: selection.supporting.filter((entry) => entry.noteId !== copy.noteId)
-		onChange({ ...selection, supporting })
-	}
-
 	return (
 		<section
 			className={styles.deliverablePanel}
 			aria-labelledby={headingId}
-			aria-label={`Preparar ${kind} desde mis notas`}
+			aria-label={`${sectionTitle} con notas opcionales`}
 		>
 			<header className={styles.deliverableHeader}>
 				<div>
 					<h3 id={headingId}>{sectionTitle}</h3>
-					<p className={styles.deliverableLead}>
-						Elige una nota principal
-						{kind === 'report' ? ' y notas de apoyo' : '; puedes añadir apoyo'}.
-						La revisión elegida se conserva al presentar.
-					</p>
-				</div>
-			</header>
-
-			<div className={styles.deliverableGrid}>
-				<div className={styles.deliverableMain}>
-					{available.length === 0 ? (
-						<p className={styles.notice}>
-							No tienes notas de{' '}
-							{allowedTypes.map((type) => TYPE_LABEL[type]).join(' o ')}. Crea
-							una desde la bitácora o desde un recurso del caso y vuelve aquí.
+					{showLead ? (
+						<p className={styles.deliverableLead}>
+							Escribe directamente tu {kindLabel}. Puedes adjuntar notas
+							opcionales; no necesitas crear una nota principal.
 						</p>
 					) : null}
-
-					<div
-						className={styles.notePickList}
-						role="radiogroup"
-						aria-label={`Notas para el ${kindLabel}`}
-					>
-						{available.map(({ note, copy }) => {
-							const isPrincipal =
-								selection?.principal.noteId === copy.noteId &&
-								selection.principal.revision === copy.revision
-							return (
-								<label
-									key={note.id}
-									className={styles.notePick}
-									data-active={isPrincipal}
-									data-note-type={copy.noteType}
-								>
-									<input
-										type="radio"
-										name={`principal-${kind}`}
-										checked={isPrincipal}
-										disabled={disabled}
-										onChange={() => choosePrincipal(copy)}
-									/>
-									<span className={styles.notePickHeader}>
-										<span
-											className={styles.noteTypeChip}
-											data-note-type={copy.noteType}
-										>
-											{TYPE_LABEL[copy.noteType]}
-										</span>
-										<span className={styles.notePickTitle}>
-											{note.title ?? 'Anotación'}
-										</span>
-									</span>
-									<span className={styles.notePickExcerpt}>{copy.text}</span>
-								</label>
-							)
-						})}
+				</div>
+			</header>
+			<div className={styles.deliverableGrid}>
+				<div className={styles.deliverableMain}>
+					<div className={styles.field}>
+						<label htmlFor={fieldId}>
+							{kind === 'report'
+								? 'Explicación final: qué concluyes, qué hiciste y qué queda pendiente'
+								: 'Explicación: qué comprobaste y qué puedes concluir'}
+						</label>
+						<textarea
+							id={fieldId}
+							value={text}
+							rows={7}
+							maxLength={maxChars}
+							disabled={disabled}
+							onChange={(event) =>
+								change({ additionalText: event.target.value })
+							}
+						/>
 					</div>
-
-					{selection && available.length > 1 ? (
-						<div className={styles.supportPicker}>
-							<p className={styles.label}>Añadir notas de apoyo</p>
-							{available
-								.filter(({ copy }) => copy.noteId !== principalId)
-								.map(({ note, copy }) => {
-									const checked = selection.supporting.some(
-										(entry) =>
-											entry.noteId === copy.noteId &&
-											entry.revision === copy.revision,
-									)
-									return (
-										<label
-											key={note.id}
-											className={`${styles.checkbox} ${styles.supportOption}`}
-										>
-											<input
-												type="checkbox"
-												checked={checked}
-												disabled={disabled}
-												onChange={(event) =>
-													toggleSupport(copy, event.target.checked)
-												}
-											/>
+					{available.length > 0 ? (
+						<div className={styles.notePickList}>
+							<p className={styles.label}>Adjuntar notas (opcional)</p>
+							{available.map(({ note, copy }) => {
+								const checked = selectedNotes.some(
+									(entry) =>
+										entry.noteId === copy.noteId &&
+										entry.revision === copy.revision,
+								)
+								return (
+									<label key={note.id} className={styles.notePick}>
+										<input
+											type="checkbox"
+											checked={checked}
+											disabled={disabled}
+											onChange={(event) =>
+												change({
+													notes: event.target.checked
+														? [
+																...selectedNotes.filter(
+																	(entry) => entry.noteId !== copy.noteId,
+																),
+																copy,
+															]
+														: selectedNotes.filter(
+																(entry) => entry.noteId !== copy.noteId,
+															),
+												})
+											}
+										/>
+										<span className={styles.notePickHeader}>
 											<span
 												className={styles.noteTypeChip}
 												data-note-type={copy.noteType}
 											>
 												{TYPE_LABEL[copy.noteType]}
 											</span>
-											<span>{note.title ?? 'Anotación'}</span>
-										</label>
-									)
-								})}
+											<span className={styles.notePickTitle}>
+												{note.title ?? 'Anotación'}
+											</span>
+										</span>
+										<span className={styles.notePickExcerpt}>{copy.text}</span>
+									</label>
+								)
+							})}
 						</div>
 					) : null}
 				</div>
-
 				<aside
 					className={styles.deliverableSide}
 					aria-label={`Resumen del ${kindLabel}`}
 				>
 					<div className={styles.summaryHeader}>
 						<div>
-							<p className={styles.summaryTitle}>
-								{kind === 'report' ? 'Tu informe' : 'Tu interpretación'}
-							</p>
+							<p className={styles.summaryTitle}>{sectionTitle}</p>
 							<p className={styles.summaryMeta}>
-								{selection
-									? selection.supporting.length > 0
-										? `${1 + selection.supporting.length} notas seleccionadas`
-										: '1 nota seleccionada'
-									: 'Sin notas seleccionadas'}
+								{selectedNotes.length === 0
+									? 'Sin notas adjuntas'
+									: selectedNotes.length === 1
+										? '1 nota adjunta'
+										: `${selectedNotes.length} notas adjuntas`}
+								{text.trim() ? ' · texto directo' : ''}
 							</p>
 						</div>
 						<span
@@ -229,74 +227,48 @@ export function DeliverableNotesPanel({
 							data-overflow={overflow}
 							aria-live="polite"
 						>
-							{text.length} / {maxChars} caracteres
+							{combined.length} / {maxChars} caracteres
 						</span>
 					</div>
-
 					<div className={styles.selectedSummary}>
-						{selection ? (
-							<>
-								<ul className={styles.selectedList}>
-									<li>
+						{selectedNotes.length > 0 ? (
+							<ul className={styles.selectedList}>
+								{selectedNotes.map((copy) => (
+									<li key={`${copy.noteId}:${copy.revision}`}>
 										<span
 											className={styles.noteTypeChip}
-											data-note-type={selection.principal.noteType}
+											data-note-type={copy.noteType}
 										>
-											{TYPE_LABEL[selection.principal.noteType]}
+											{TYPE_LABEL[copy.noteType]}
 										</span>
 										<span className={styles.selectedTitle}>
-											{titleFor(selection.principal)}
+											{titleFor(copy)}
 										</span>
-										<span className={styles.selectedRole}>Principal</span>
 									</li>
-									{selection.supporting.map((copy) => (
-										<li key={`${copy.noteId}:${copy.revision}`}>
-											<span
-												className={styles.noteTypeChip}
-												data-note-type={copy.noteType}
-											>
-												{TYPE_LABEL[copy.noteType]}
-											</span>
-											<span className={styles.selectedTitle}>
-												{titleFor(copy)}
-											</span>
-											<span className={styles.selectedRole}>Apoyo</span>
-										</li>
-									))}
-								</ul>
-								<p className={styles.muted}>
-									{[selection.principal, ...selection.supporting]
-										.flatMap((copy) =>
-											copy.resourceRefs.map((ref) => ref.label),
-										)
-										.filter(Boolean)
-										.join(' · ') || 'Sin elemento asociado'}
-								</p>
-							</>
+								))}
+							</ul>
 						) : (
 							<p className={styles.summaryEmpty}>
-								Elige una nota principal para preparar el {kindLabel}.
+								Puedes presentar tu explicación sin adjuntar notas.
 							</p>
 						)}
 					</div>
-
-					{selection ? (
+					{selectedNotes.length > 0 ? (
 						<div className={styles.actions}>
 							<button
 								type="button"
 								className={styles.secondaryButton}
 								disabled={disabled}
-								onClick={() => onChange(null)}
+								onClick={() => change({ notes: [] })}
 							>
-								Quitar preparación
+								Quitar notas adjuntas
 							</button>
 						</div>
 					) : null}
-
 					{overflow ? (
 						<p role="alert" className={styles.error}>
-							La selección supera {maxChars} caracteres. Ajusta las notas antes
-							de presentar; no se recorta el texto.
+							La explicación y las notas superan {maxChars} caracteres. Ajusta
+							el contenido antes de presentar; no se recorta el texto.
 						</p>
 					) : null}
 					{footer ? (

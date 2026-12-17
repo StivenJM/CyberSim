@@ -4,6 +4,8 @@ Esta guía permite añadir un ejercicio de ciberseguridad usando capacidades exi
 
 Antes de cambiar el contrato o el motor, lee [Arquitectura modular de escenarios](../architecture/escenarios-modulares.md). Para conocer cada campo consulta [Contrato de escenarios](../architecture/contrato-de-escenarios.md).
 
+Antes de crear o rediseñar el flujo de un ejercicio, consulta el [estándar de fases, revisión y entrega](estandar-de-fases-de-ejercicios.md) y la [guía de orientación, ayudas y evidencias](diseno-de-orientacion-ayudas-y-evidencias.md). Definen la autoría de actividades revisables, mensajes y productos; copiar un escenario no demuestra que su flujo cumpla esos criterios.
+
 ## Ruta rápida
 
 1. Copia el escenario publicado más parecido dentro de `apps/frontend/src/data/escenarios/`.
@@ -66,7 +68,8 @@ El perfil visual predeterminado reutiliza la oficina 3D. Los tipos de dispositiv
 
 - Usa IDs de fase únicos y referencia esos mismos IDs desde eventos y ataques.
 - Marca únicamente la primera fase como actual.
-- Incluye un cierre por fase y un cierre de escenario al final.
+- El campo de fase actual identifica la navegación inicial; no acredita que un diagnóstico o intervención sean correctos.
+- En ejercicios investigativos, permite volver a investigar, intervenir y comprobar hasta presentar la entrega. Guardar un producto no cierra definitivamente esa actividad. Define el cierre de intento conforme al estándar de fases.
 - Alinea objetivos, acciones esperadas y condiciones con los eventos que realmente registra el ECS.
 - Usa tiempos enteros y alcanzables; define `tiempoEnOcurrir` cuando la verificación dependa del reloj.
 

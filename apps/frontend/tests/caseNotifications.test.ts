@@ -325,11 +325,12 @@ describe('AndinaPay natural messages', () => {
 			'Materiales del caso',
 			'Explicación registrada',
 			'Intervención',
-			'Intervención preparada',
+			'Decisión guardada',
+			'Configuración guardada',
 			'Comprobaciones',
 		])
-		expect(byTitle(records, 'Intervención preparada')?.text).toContain(
-			'Todavía falta comprobar sus efectos',
+		expect(byTitle(records, 'Decisión guardada')?.text).toContain(
+			'La configuración guardada y la aplicación efectiva en el servicio se informan por separado',
 		)
 
 		const technicalPersistence = apPersistence({
@@ -355,7 +356,8 @@ describe('AndinaPay natural messages', () => {
 			'Materiales del caso',
 			'Explicación registrada',
 			'Intervención',
-			'Intervención preparada',
+			'Decisión guardada',
+			'Configuración guardada',
 			'Comprobaciones',
 			'Versión técnica recibida',
 			'Informe final',
@@ -391,15 +393,16 @@ describe('AndinaPay natural messages', () => {
 			'Materiales del caso',
 			'Explicación registrada',
 			'Intervención',
-			'Intervención preparada',
+			'Decisión guardada',
+			'Configuración guardada',
 			'Comprobaciones',
 			'Versión técnica recibida',
 			'Informe final',
 			'Cierre pendiente',
-			'Entrega completa',
+			'Entrega confirmada',
 		])
-		expect(byTitle(records, 'Entrega completa')?.text).toBe(
-			'Tu versión técnica y tu informe quedaron registrados. La valoración de tu trabajo queda pendiente de revisión docente.',
+		expect(byTitle(records, 'Entrega confirmada')?.text).toBe(
+			'Tu trabajo quedó registrado con su explicación, configuración, resultados y ayudas. La valoración académica queda pendiente de revisión docente.',
 		)
 	})
 
@@ -583,7 +586,7 @@ describe('AndinaPay natural messages', () => {
 			reportOnly.find((fact) => fact.title === 'Cierre pendiente'),
 		).toMatchObject({
 			pending: true,
-			text: 'Tu informe quedó registrado. Todavía falta confirmar el cierre de la entrega.',
+			text: 'Tu entrega quedó registrada. Todavía falta confirmar el cierre global de la actividad.',
 		})
 		expect(reportOnly.map((fact) => fact.title)).not.toContain(
 			'Entrega completa',

@@ -23,6 +23,7 @@ Para trabajo asociado a una funcionalidad, consultar [el catálogo de HUs](../pr
 | Autorización | Middleware, router, caso de uso y ownership del recurso | [Seguridad](../architecture/seguridad.md), [ADR 0005](../project/adrs/0005-autorizacion-en-servidor.md) |
 | Persistencia | Puerto/repo, `schema.prisma`, migraciones | [Datos](../architecture/modelo-de-datos.md), [operación](operacion-y-despliegue.md) |
 | Nivel educativo | Definición, índice, metadatos en ambas apps, exportador | [Escenarios](escenarios.md), [reglas](../project/reglas-funcionales.md) |
+| Fases, orientación y productos del estudiante | Vista Partida, herramientas, estados de trabajo, resultados y entregas del ejercicio afectado | [Estándar de fases](estandar-de-fases-de-ejercicios.md) y [diseño de orientación, ayudas y evidencias](diseno-de-orientacion-ayudas-y-evidencias.md) |
 | Regla simulada | `ecs/systems`, controller, componentes y hooks consumidores | [ECS](../architecture/simulacion-ecs.md), [estándar de testing](estandar-de-testing.md) |
 | Actividad, anotaciones, entregas y evidencia | `activity-registry`, `attempt-ledger`, `caseProgress`, `CaseSubmissionClient`, controladores y servicios de intentos | [Flujo de actividad y almacenamiento](flujo-de-actividad-y-almacenamiento.md) |
 | Chat/RAG/audio | Fachada cliente, repo nativo, servicios y prompt | [Integraciones](../architecture/integraciones.md), [configuración](configuracion.md) |

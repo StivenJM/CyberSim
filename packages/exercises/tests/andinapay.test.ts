@@ -1,17 +1,31 @@
 import { describe, expect, it } from 'vitest'
+import { ANDINAPAY_REPORTED_CARD_ROWS } from '../src/andinapay/card-export.js'
 import { decryptEnvelope } from '../src/andinapay/crypto.js'
 import {
 	ANDINAPAY_ENVELOPES,
 	ANDINAPAY_KEYS,
+	ANDINAPAY_LEGACY_ENVELOPES,
+	ANDINAPAY_LEGACY_PLAINTEXT,
 	ANDINAPAY_PLAINTEXT,
 	envelopeFor,
 } from '../src/andinapay/fixtures.js'
 import {
+	ANDINAPAY_CASE_VERSIONS,
 	ANDINAPAY_EVIDENCE,
+	ANDINAPAY_REVIEW_CONDITIONS,
+	type AndinaPayReview,
+	type AndinaPayReviewConditionResult,
 	type AndinaPayState,
+	andinaPayConfigSignature,
 	applyAndinaPay,
 	createAndinaPayState,
+	evaluateAndinaPayReview,
+	isAndinaPayObservationCurrent,
+	isAndinaPayReviewCurrent,
 	readRecord,
+	replayAndinaPayObservation,
+	replayAndinaPayReview,
+	runAndinaPayInstrument,
 	verifyAndinaPay,
 } from '../src/andinapay/model.js'
 import {
@@ -98,6 +112,67 @@ async function rotated(): Promise<AndinaPayState> {
 }
 
 describe('andinaPay fixtures', () => {
+	it('preserves old fixture bytes for replay and uses new nonces for the corrected dataset', async () => {
+		for (const envelope of ANDINAPAY_LEGACY_ENVELOPES) {
+			expect(
+				await decryptEnvelope(envelope, ANDINAPAY_KEYS[envelope.keyId]),
+			).toEqual({
+				ok: true,
+				plaintext: ANDINAPAY_LEGACY_PLAINTEXT[envelope.recordId],
+			})
+		}
+		const pairs = [...ANDINAPAY_LEGACY_ENVELOPES, ...ANDINAPAY_ENVELOPES].map(
+			(entry) => `${entry.keyId}:${entry.ivHex}`,
+		)
+		expect(new Set(pairs).size).toBe(pairs.length)
+	})
+
+	it('replays a prior instrument with its original dataset without marking it current', async () => {
+		const state = unwrap(
+			await applyAndinaPay(createAndinaPayState(), {
+				kind: 'run_check',
+				instrumentId: 'read_record',
+				input: { target: 'R01' },
+			}),
+		)
+		const prior = {
+			...state.observations[0],
+			instrumentVersion: 'andinapay-instruments-1',
+			summary: 'La aplicación devolvió el registro R01.',
+		}
+		expect(await replayAndinaPayObservation(prior)).toEqual({
+			outcome: 'completed',
+			result: 'read_ok',
+			summary: prior.summary,
+		})
+		expect(isAndinaPayObservationCurrent(prior, state)).toBe(false)
+		expect(
+			await runAndinaPayInstrument(state, {
+				instrumentId: 'read_record',
+				input: { target: 'R01' },
+			}),
+		).toMatchObject({
+			result: 'read_ok',
+			summary: expect.stringContaining(
+				ANDINAPAY_REPORTED_CARD_ROWS[0].cardNumber,
+			),
+		})
+	})
+
+	it('uses the same customer ids and card numbers as the incident mail', () => {
+		for (const [index, record] of ['R01', 'R02', 'R03'].entries()) {
+			const row = ANDINAPAY_REPORTED_CARD_ROWS[index]
+			expect(
+				JSON.parse(ANDINAPAY_PLAINTEXT[record as 'R01' | 'R02' | 'R03']),
+			).toEqual({
+				id: row.id,
+				nombre_cliente: row.customerName,
+				num_tarjeta: row.cardNumber,
+				fecha_vencimiento: row.expiry,
+			})
+		}
+	})
+
 	it('decrypts the seven published envelopes with ciphertext||tag', async () => {
 		expect(ANDINAPAY_ENVELOPES).toHaveLength(7)
 		for (const envelope of ANDINAPAY_ENVELOPES) {
@@ -264,13 +339,28 @@ describe('andinaPay exercise', () => {
 		expect(report.C.C4).toBe(false)
 	})
 
-	it('reaches B and Q by rotating the token and restarting the service', async () => {
-		const report = await verifyAndinaPay(await rotated())
+	it('reaches B and Q by rotating the token and restarting the service without claiming historical recovery', async () => {
+		const state = await rotated()
+		const report = await verifyAndinaPay(state)
 
 		expect(report.B).toBe(true)
 		expect(report.Q).toBe(true)
-		expect(report.C.C4).toBe(true)
-		expect(report.residualExposure).toBe(false)
+		// Changing the token is the student's visible intervention; it must not
+		// credit prevention policy, key retirement or record rekeying.
+		expect(report.C.C4).toBe(false)
+		expect(state.index.R01).toEqual({ keyId: 'legacy-demo', version: 1 })
+		expect(state.index.R02).toEqual({ keyId: 'legacy-demo', version: 1 })
+		expect(state.writerKey).toBe('legacy-demo')
+		expect(state.keySource).toBeNull()
+		expect(state.retiredKeys).toEqual([])
+		expect(state.prevention).toEqual({
+			scope: 'head-only',
+			exceptionPolicy: 'silent-bypass',
+		})
+		expect(report.C.C1).toBe(true)
+		expect(report.operationalExposure).toBe(false)
+		expect(report.historicalExposure).toBe(true)
+		expect(report.residualExposure).toBe(true)
 	})
 
 	it('keeps the leaked credential in operation until the restart applies it', async () => {
@@ -290,13 +380,15 @@ describe('andinaPay exercise', () => {
 		expect(state.environment.SETTLEMENT_ARCHIVE_TOKEN).toBe(ROTATED_TOKEN)
 		expect(state.serviceToken).toBe(ANDINAPAY_LEAKED_TOKEN)
 		expect((await verifyAndinaPay(state)).Q).toBe(false)
+		expect((await verifyAndinaPay(state)).operationalExposure).toBe(true)
 
 		state = unwrap(await applyAndinaPay(state, { kind: 'restart_service' }))
 		expect(state.serviceToken).toBe(ROTATED_TOKEN)
-		expect(state.index.R01).toEqual({ keyId: 'recovery-v2', version: 2 })
-		expect(state.index.R02).toEqual({ keyId: 'recovery-v2', version: 2 })
-		expect(state.retiredKeys).toContain('legacy-demo')
+		expect(state.index.R01).toEqual({ keyId: 'legacy-demo', version: 1 })
+		expect(state.index.R02).toEqual({ keyId: 'legacy-demo', version: 1 })
+		expect(state.retiredKeys).not.toContain('legacy-demo')
 		expect((await verifyAndinaPay(state)).Q).toBe(true)
+		expect((await verifyAndinaPay(state)).operationalExposure).toBe(false)
 	})
 
 	it('does not rotate while the leaked token stays configured', async () => {
@@ -327,7 +419,14 @@ describe('andinaPay exercise', () => {
 		const outcome = await applyAndinaPay(stopped, { kind: 'start_service' })
 
 		expect(outcome).toMatchObject({ ok: false, code: 'TOKEN_REQUIRED' })
-		expect((await verifyAndinaPay(stopped)).B).toBe(true)
+		const stoppedReport = await verifyAndinaPay(stopped)
+		expect(stoppedReport.B).toBe(false)
+		expect(
+			stoppedReport.checks.find((check) => check.id === 'B1')?.passed,
+		).toBe(false)
+		expect(
+			stoppedReport.checks.find((check) => check.id === 'B2')?.passed,
+		).toBe(false)
 	})
 
 	it('rejects environment values that the case does not declare', async () => {
@@ -385,20 +484,23 @@ describe('andinaPay exercise', () => {
 		expect(JSON.stringify(before)).toBe(JSON.stringify(createAndinaPayState()))
 	})
 
-	it('rejects an unknown key, an unknown check and an empty diagnosis', async () => {
+	it('rejects an unknown key, an internal battery id as instrument and an empty diagnosis', async () => {
 		const state = createAndinaPayState()
 		expect(
 			await applyAndinaPay(state, { kind: 'stage_key', keyId: 'invented' }),
 		).toMatchObject({ ok: false, code: 'UNKNOWN_KEY' })
 		expect(
 			await applyAndinaPay(state, { kind: 'run_check', checkId: 'Z9' }),
-		).toMatchObject({ ok: false, code: 'UNKNOWN_CHECK' })
+		).toMatchObject({ ok: false, code: 'UNKNOWN_INSTRUMENT' })
+		expect(
+			await applyAndinaPay(state, { kind: 'run_check', checkId: 'B1' }),
+		).toMatchObject({ ok: false, code: 'UNKNOWN_INSTRUMENT' })
 		expect(
 			await applyAndinaPay(state, { kind: 'submit_diagnosis', text: '   ' }),
 		).toMatchObject({ ok: false, code: 'DIAGNOSIS_REQUIRED' })
 	})
 
-	it('requires a prior artifact before the report and freezes the delivery', async () => {
+	it('prepares without freezing and freezes only the final combined delivery', async () => {
 		const state = createAndinaPayState()
 		expect(
 			await applyAndinaPay(state, { kind: 'submit_report', text: 'Informe.' }),
@@ -410,9 +512,25 @@ describe('andinaPay exercise', () => {
 				text: 'Diagnóstico provisional.',
 			}),
 		)
-		const delivered = unwrap(
+		const prepared = unwrap(
 			await applyAndinaPay(diagnosed, { kind: 'submit_artifact' }),
 		)
+		expect(prepared.artifactSubmitted).toBe(false)
+		expect(
+			await applyAndinaPay(prepared, {
+				kind: 'configure_prevention',
+				scope: 'history-and-new-diff',
+				exceptionPolicy: 'review-required',
+			}),
+		).toMatchObject({ ok: true })
+		const delivered = unwrap(
+			await applyAndinaPay(diagnosed, {
+				kind: 'submit_delivery',
+				text: 'Informe final con lo conseguido y lo pendiente.',
+			}),
+		)
+		expect(delivered.artifactSubmitted).toBe(true)
+		expect(delivered.reportSubmitted).toBe(true)
 		expect(
 			await applyAndinaPay(delivered, {
 				kind: 'configure_prevention',
@@ -420,21 +538,131 @@ describe('andinaPay exercise', () => {
 				exceptionPolicy: 'review-required',
 			}),
 		).toMatchObject({ ok: false, code: 'ARTIFACT_FROZEN' })
-		const report = await applyAndinaPay(delivered, {
-			kind: 'submit_report',
-			text: 'Informe final.',
-		})
-		expect(report.ok).toBe(true)
 	})
 
-	it('runs a single declared check and records its result', async () => {
+	it('runs a neutral student instrument and records its own identity, input, result and effective version', async () => {
 		const state = unwrap(
 			await applyAndinaPay(createAndinaPayState(), {
 				kind: 'run_check',
-				checkId: 'Q1',
+				instrumentId: 'read_record',
+				input: { target: 'R01' },
+				plan: {
+					planId: 'plan-1',
+					version: 1,
+					question: '¿La aplicación lee el registro?',
+					expectation: '',
+					uncertainty: true,
+				},
+				observationId: 'obs-1',
+				at: '2026-12-15T10:00:00.000Z',
 			}),
 		)
-		expect(state.checks).toEqual([{ checkId: 'Q1', passed: false }])
+		expect(state.checks).toEqual([])
+		expect(state.observations).toHaveLength(1)
+		expect(state.observations[0]).toMatchObject({
+			observationId: 'obs-1',
+			instrumentId: 'read_record',
+			input: { target: 'R01' },
+			outcome: 'completed',
+			result: 'read_ok',
+			at: '2026-12-15T10:00:00.000Z',
+			plan: {
+				planId: 'plan-1',
+				version: 1,
+				uncertainty: true,
+			},
+		})
+		expect(state.observations[0]?.effectiveVersion).toBeTruthy()
+	})
+
+	it('distinguishes an unavailable service from an instrument failure', async () => {
+		let state = unwrap(
+			await applyAndinaPay(createAndinaPayState(), {
+				kind: 'stop_service',
+			}),
+		)
+		state = unwrap(
+			await applyAndinaPay(state, {
+				kind: 'run_check',
+				instrumentId: 'read_record',
+				input: { target: 'R01' },
+			}),
+		)
+		expect(state.observations[0]).toMatchObject({
+			outcome: 'completed',
+			result: 'service_unavailable',
+		})
+		const broken = {
+			...createAndinaPayState(),
+			index: {
+				...createAndinaPayState().index,
+				R01: { keyId: 'recovery-v2' as const, version: 1 },
+			},
+		}
+		const failure = unwrap(
+			await applyAndinaPay(broken, {
+				kind: 'run_check',
+				instrumentId: 'check_current_copy',
+				input: { target: 'R01' },
+			}),
+		)
+		expect(failure.observations[0]).toMatchObject({
+			outcome: 'instrument_failure',
+			result: 'fixture_unavailable',
+		})
+	})
+
+	it('retains the plan snapshot used before a result even if the plan changes later', async () => {
+		let state = unwrap(
+			await applyAndinaPay(createAndinaPayState(), {
+				kind: 'run_check',
+				instrumentId: 'service_state',
+				plan: {
+					planId: 'plan-1',
+					version: 1,
+					question: '¿Qué estado tiene el servicio?',
+					expectation: 'En ejecución.',
+					uncertainty: false,
+				},
+			}),
+		)
+		state = unwrap(
+			await applyAndinaPay(state, {
+				kind: 'run_check',
+				instrumentId: 'service_state',
+				plan: {
+					planId: 'plan-1',
+					version: 2,
+					question: '¿Cambió la credencial efectiva?',
+					expectation: '',
+					uncertainty: true,
+				},
+			}),
+		)
+		expect(state.observations[0]?.plan).toMatchObject({
+			version: 1,
+			question: '¿Qué estado tiene el servicio?',
+		})
+		expect(state.observations[1]?.plan).toMatchObject({
+			version: 2,
+			uncertainty: true,
+		})
+	})
+
+	it('keeps observations historical when service state changes and edits no text into results', async () => {
+		let state = unwrap(
+			await applyAndinaPay(createAndinaPayState(), {
+				kind: 'run_check',
+				instrumentId: 'service_state',
+			}),
+		)
+		const before = state.observations[0]?.effectiveVersion
+		state = unwrap(await applyAndinaPay(state, { kind: 'stop_service' }))
+		expect(state.observations).toHaveLength(1)
+		expect(state.observations[0]?.effectiveVersion).toBe(before)
+		expect(state.observations[0]?.effectiveVersion).not.toBe(
+			andinaPayConfigSignature(state),
+		)
 	})
 
 	it('keeps the running key until the service restarts', async () => {
@@ -594,6 +822,221 @@ describe('andinaPay exercise', () => {
 	})
 })
 
+function conditionStatuses(
+	conditions: readonly AndinaPayReviewConditionResult[],
+): Record<string, string> {
+	return Object.fromEntries(
+		conditions.map((condition) => [condition.conditionId, condition.status]),
+	)
+}
+
+async function reviewState(
+	state: AndinaPayState,
+	at = '2026-12-16T10:00:00.000Z',
+): Promise<AndinaPayState> {
+	return unwrap(
+		await applyAndinaPay(state, {
+			kind: 'run_intervention_review',
+			at,
+			reviewId: 'review-1',
+		}),
+	)
+}
+
+describe('andinaPay revisión automática de la intervención', () => {
+	it('starts without reviews and evaluates the three conditions independently', async () => {
+		const state = createAndinaPayState()
+		expect(state.reviews).toEqual([])
+		const evaluation = await evaluateAndinaPayReview(state)
+		expect(
+			evaluation.conditions.map((condition) => condition.conditionId),
+		).toEqual(ANDINAPAY_REVIEW_CONDITIONS.map((condition) => condition.id))
+		expect(conditionStatuses(evaluation.conditions)).toEqual({
+			api_running: 'met',
+			service_credential: 'not_met',
+			saved_configuration: 'met',
+		})
+		expect(evaluation.incidents).toEqual([])
+	})
+
+	it('reports all conditions met after rotating the credential and restarting', async () => {
+		const state = await rotated()
+		const reviewed = await reviewState(state)
+		expect(reviewed.reviews).toHaveLength(1)
+		const review = reviewed.reviews[0]
+		expect(review).toMatchObject({
+			reviewId: 'review-1',
+			kind: 'automatic',
+			requestedBy: 'student',
+			at: '2026-12-16T10:00:00.000Z',
+			verifierVersion: ANDINAPAY_CASE_VERSIONS.review,
+			dataVersion: ANDINAPAY_CASE_VERSIONS.fixtures,
+			revision: 1,
+			incidents: [],
+		})
+		expect(review?.effectiveVersion).toBe(andinaPayConfigSignature(state))
+		expect(conditionStatuses(review?.conditions ?? [])).toEqual({
+			api_running: 'met',
+			service_credential: 'met',
+			saved_configuration: 'met',
+		})
+		expect(isAndinaPayReviewCurrent(review as AndinaPayReview, reviewed)).toBe(
+			true,
+		)
+		const replayed = await replayAndinaPayReview(review as AndinaPayReview)
+		expect(replayed.conditions).toEqual(review?.conditions)
+	})
+
+	it('marks the stopped service and a still-exposed credential as unmet conditions', async () => {
+		const stopped = unwrap(
+			await applyAndinaPay(createAndinaPayState(), { kind: 'stop_service' }),
+		)
+		const stoppedEvaluation = await evaluateAndinaPayReview(stopped)
+		expect(conditionStatuses(stoppedEvaluation.conditions)).toEqual({
+			api_running: 'not_met',
+			service_credential: 'not_met',
+			saved_configuration: 'not_met',
+		})
+		const exposed = await evaluateAndinaPayReview(await rotated())
+		expect(conditionStatuses(exposed.conditions).service_credential).toBe('met')
+		const initial = await evaluateAndinaPayReview(createAndinaPayState())
+		expect(conditionStatuses(initial.conditions).service_credential).toBe(
+			'not_met',
+		)
+	})
+
+	it.each([
+		['APP_NAME', 'andinapay2'],
+		['APP_ENV', 'staging'],
+		['APP_PORT', '8080'],
+		['LOG_LEVEL', 'INFO'],
+		['SETTLEMENT_ARCHIVE_TOKEN', ROTATED_TOKEN],
+	])(
+		'applies a saved change to %s only after restarting',
+		async (name, value) => {
+			let state = createAndinaPayState()
+			state = unwrap(
+				await applyAndinaPay(state, {
+					kind: 'save_environment',
+					environment: { [name]: value },
+				}),
+			)
+			const evaluation = await evaluateAndinaPayReview(state)
+			expect(conditionStatuses(evaluation.conditions)).toEqual({
+				api_running: 'met',
+				service_credential: 'not_met',
+				saved_configuration: 'not_met',
+			})
+			state = unwrap(await applyAndinaPay(state, { kind: 'restart_service' }))
+			expect(
+				conditionStatuses((await evaluateAndinaPayReview(state)).conditions)
+					.saved_configuration,
+			).toBe('met')
+		},
+	)
+
+	it('keeps the old query failure reproducible outside the current requirements', async () => {
+		const state = unwrap(
+			await applyAndinaPay(await rotated(), {
+				kind: 'retire_key_early',
+				keyId: 'legacy-demo',
+			}),
+		)
+		const evaluation = await evaluateAndinaPayReview(state, {
+			verifierVersion: 'andinapay-review-1',
+		})
+		expect(conditionStatuses(evaluation.conditions)).toEqual({
+			api_running: 'met',
+			service_credential: 'met',
+			saved_configuration: 'met',
+			usual_queries: 'not_met',
+		})
+		expect(evaluation.incidents).toEqual([])
+		const current = await evaluateAndinaPayReview(state)
+		expect(conditionStatuses(current.conditions)).toEqual({
+			api_running: 'met',
+			service_credential: 'met',
+			saved_configuration: 'met',
+		})
+	})
+
+	it('separates verifier incidents from unmet requirements', async () => {
+		const evaluation = await evaluateAndinaPayReview(await rotated(), {
+			verifierVersion: 'andinapay-review-1',
+			readRecord: async () => {
+				throw new Error('verifier unavailable')
+			},
+		})
+		expect(conditionStatuses(evaluation.conditions)).toEqual({
+			api_running: 'met',
+			service_credential: 'met',
+			saved_configuration: 'met',
+			usual_queries: 'incident',
+		})
+		expect(evaluation.incidents).toHaveLength(1)
+		expect(evaluation.incidents[0]).toContain('incidencia del verificador')
+	})
+
+	it('persists reviews with their capture and rejects tampered persisted results on the server', async () => {
+		const reviewed = await reviewState(createAndinaPayState())
+		const snapshot = {
+			state: reviewed,
+			work: emptyAndinaPayWork(),
+			noticeRead: true,
+			revision: 0,
+			storageError: null,
+		}
+		const parsed = parseAndinaPaySnapshot(snapshot)
+		expect(parsed.state.reviews).toHaveLength(1)
+		const prepared = await prepareAndinaPaySnapshot({
+			snapshot: parsed,
+			checkpoint: 'draft',
+			serverRevision: 1,
+			storedAt: '2026-12-16T10:01:00.000Z',
+		})
+		expect(prepared.snapshot.state.reviews).toHaveLength(1)
+		const review = parsed.state.reviews[0] as AndinaPayReview
+		const tamperedReview: AndinaPayReview = {
+			...review,
+			conditions: review.conditions.map((condition, index) =>
+				index === 1 ? { ...condition, status: 'met' as const } : condition,
+			),
+		}
+		await expect(
+			prepareAndinaPaySnapshot({
+				snapshot: {
+					...parsed,
+					state: { ...parsed.state, reviews: [tamperedReview] },
+				},
+				checkpoint: 'draft',
+				serverRevision: 1,
+				storedAt: '2026-12-16T10:01:00.000Z',
+			}),
+		).rejects.toThrow('no coinciden')
+	})
+
+	it('keeps historical attempts without reviews readable without fabricating results', () => {
+		const state = { ...createAndinaPayState() } as Partial<AndinaPayState>
+		delete state.reviews
+		const legacyObservation = {
+			...createAndinaPayState(),
+			observations: [],
+		}
+		const parsed = parseAndinaPaySnapshot({
+			state: {
+				...state,
+				observations: legacyObservation.observations,
+			},
+			work: emptyAndinaPayWork(),
+			noticeRead: true,
+			revision: 2,
+			storageError: null,
+		})
+		expect(parsed.state.reviews).toEqual([])
+		expect(parsed.state.observations).toEqual([])
+	})
+})
+
 describe('andinaPay formato persistido anterior', () => {
 	const legacyState = () => {
 		const state: Partial<AndinaPayState> = {
@@ -603,12 +1046,13 @@ describe('andinaPay formato persistido anterior', () => {
 		}
 		delete state.environment
 		delete state.serviceToken
+		delete state.serviceEnvironment
 		return state as AndinaPayState
 	}
 
-	it('rellena environment y serviceToken al cargar un expediente antiguo', () => {
+	it('conserva la configuración en uso como desconocida hasta reiniciar un expediente antiguo', async () => {
 		const parsed = parseAndinaPaySnapshot({
-			state: legacyState(),
+			state: { ...legacyState(), artifactSubmitted: false },
 			work: emptyAndinaPayWork(),
 			noticeRead: true,
 			revision: 3,
@@ -619,6 +1063,18 @@ describe('andinaPay formato persistido anterior', () => {
 			ANDINAPAY_LEAKED_TOKEN,
 		)
 		expect(parsed.state.serviceToken).toBe(ANDINAPAY_LEAKED_TOKEN)
+		expect(parsed.state.serviceEnvironment).toBeUndefined()
+		const review = await evaluateAndinaPayReview(parsed.state)
+		expect(conditionStatuses(review.conditions).saved_configuration).toBe(
+			'incident',
+		)
+		const restarted = unwrap(
+			await applyAndinaPay(parsed.state, { kind: 'restart_service' }),
+		)
+		const afterRestart = await evaluateAndinaPayReview(restarted)
+		expect(conditionStatuses(afterRestart.conditions).saved_configuration).toBe(
+			'met',
+		)
 	})
 
 	it('permite presentar el informe de una entrega congelada antes del cambio', async () => {
@@ -636,11 +1092,6 @@ describe('andinaPay formato persistido anterior', () => {
 		}
 		const candidate = {
 			...previous,
-			state: {
-				...createAndinaPayState(),
-				sealedDiagnosis: 'Diagnóstico previo.',
-				artifactSubmitted: true,
-			},
 			work: { ...previous.work, reportDraft: 'Informe final.' },
 		}
 

@@ -1308,25 +1308,6 @@
 	}
 }
 
-.incidentMaterials {
-	padding: 10px 8px;
-	border-top: 1px solid #333;
-	color: #c6c6c6;
-	font-size: 12px;
-	flex-shrink: 0;
-	max-height: 200px;
-	overflow-y: auto;
-}
-.incidentMaterials summary {
-	cursor: pointer;
-	margin-bottom: 8px;
-}
-.incidentMaterials button {
-	width: 100%;
-	text-align: left;
-	justify-content: flex-start;
-}
-
 .envList {
 	display: flex;
 	flex-direction: column;

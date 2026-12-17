@@ -4,6 +4,9 @@ Procedimientos para ejecutar, usar y mantener CyberSim. Cada guía enlaza a los 
 
 | Guía | Destinatario y resultado |
 |---|---|
+| [Estándar de fases, revisión y entrega](estandar-de-fases-de-ejercicios.md) | Organizar actividades revisables, separar guardado, actuación y comprobación, conservar historia y definir el cierre de ejercicios nuevos o rediseñados |
+| [Diseño de orientación, ayudas y evidencias](diseno-de-orientacion-ayudas-y-evidencias.md) | Equilibrar autonomía y orientación, graduar pistas, separar pruebas del alumno y del corrector y evitar escritura repetitiva |
+| [Implementar ejercicios con el patrón de AndinaPay](implementar-ejercicios-con-el-patron-andinapay.md) | Aplicar las lecciones de AndinaPay a las pantallas, textos, comprobaciones y cierre de otros ejercicios |
 | [Desarrollo local](desarrollo-local.md) | Inicializar configuración privada, arrancar todo con Compose Watch y mantener el entorno |
 | [Configuración](configuracion.md) | Completar variables con sus requisitos reales de arranque |
 | [Google Cloud desde cero](google-cloud-desde-cero.md) | Crear el proyecto, el cliente OAuth y compartir la carpeta de Drive |

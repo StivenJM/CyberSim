@@ -1,4 +1,7 @@
-import type { AndinaPayCaseSnapshot } from '@cybersim/exercises'
+import {
+	ANDINAPAY_CASE_VERSIONS,
+	type AndinaPayCaseSnapshot,
+} from '@cybersim/exercises'
 import type {
 	AttemptRecord,
 	CaseCheckpoint,
@@ -24,13 +27,13 @@ export class CaseSubmissionError extends Error {
 }
 
 const versions = {
-	task: 'cybersim-2.0-andinapay',
-	form: 'A',
-	fixtures: 'andinapay-fixtures-1',
-	engine: 'ecs-1',
-	verifier: 'andinapay-verifier-1',
-	rubric: 'andinapay-rubric-1',
-	aids: 'A0-A3',
+	task: ANDINAPAY_CASE_VERSIONS.task,
+	form: ANDINAPAY_CASE_VERSIONS.form,
+	fixtures: ANDINAPAY_CASE_VERSIONS.fixtures,
+	engine: ANDINAPAY_CASE_VERSIONS.engine,
+	verifier: ANDINAPAY_CASE_VERSIONS.verifier,
+	rubric: ANDINAPAY_CASE_VERSIONS.rubric,
+	aids: ANDINAPAY_CASE_VERSIONS.aids,
 } as const
 
 /** A client per activity attempt; recovery always resolves ownership on the server. */

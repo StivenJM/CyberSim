@@ -4,7 +4,14 @@ import {
 	type StoreSaveResult,
 } from '@cybersim/attempt-ledger'
 import {
+	ANDINAPAY_CASE_VERSIONS,
 	type AndinaPayCaseSnapshot,
+	type AndinaPayObservation,
+	type AndinaPayReview,
+	type AndinaPayState,
+	andinaPayConfigSignature,
+	andinaPayEffectiveState,
+	applyAndinaPay,
 	createAndinaPayState,
 	emptyAndinaPayWork,
 } from '@cybersim/exercises'
@@ -12,13 +19,13 @@ import type { AttemptRecord, CaseCheckpoint } from '@cybersim/scenario-contract'
 import { submitCaseEvidence } from '../../src/attempt/infrastructure/CaseEvidenceController.js'
 
 export const versions = {
-	task: 'cybersim-2.0-andinapay',
-	form: 'A',
-	fixtures: 'andinapay-fixtures-1',
-	engine: 'ecs-1',
-	verifier: 'andinapay-verifier-1',
-	rubric: 'andinapay-rubric-1',
-	aids: 'A0-A3',
+	task: ANDINAPAY_CASE_VERSIONS.task,
+	form: ANDINAPAY_CASE_VERSIONS.form,
+	fixtures: ANDINAPAY_CASE_VERSIONS.fixtures,
+	engine: ANDINAPAY_CASE_VERSIONS.engine,
+	verifier: ANDINAPAY_CASE_VERSIONS.verifier,
+	rubric: ANDINAPAY_CASE_VERSIONS.rubric,
+	aids: ANDINAPAY_CASE_VERSIONS.aids,
 } as const
 export const serverTime = '2026-11-27T12:00:00.000Z'
 
@@ -40,6 +47,8 @@ class FailingStore extends InMemoryAttemptStore {
 
 export function draft(): AndinaPayCaseSnapshot {
 	return {
+		schemaVersion: 2,
+		versions: { ...ANDINAPAY_CASE_VERSIONS },
 		state: createAndinaPayState(),
 		work: emptyAndinaPayWork(),
 		noticeRead: false,
@@ -107,27 +116,103 @@ export async function diagnosed(h: Awaited<ReturnType<typeof caseHarness>>) {
 		?.snapshot as unknown as AndinaPayCaseSnapshot
 }
 
+export function observation(
+	state: AndinaPayState,
+	options: {
+		readonly observationId?: string
+		readonly instrumentId?:
+			| 'service_state'
+			| 'read_record'
+			| 'create_operation'
+			| 'read_historical_copy'
+			| 'check_current_copy'
+		readonly target?: string
+		readonly result?: string
+		readonly summary?: string
+	} = {},
+): AndinaPayObservation {
+	const instrumentId = options.instrumentId ?? 'service_state'
+	return {
+		observationId: options.observationId ?? 'obs-1',
+		instrumentId,
+		instrumentVersion: ANDINAPAY_CASE_VERSIONS.instruments,
+		input: options.target ? { target: options.target } : {},
+		outcome: 'completed',
+		result: options.result ?? 'running_with_exposed_token',
+		summary:
+			options.summary ??
+			'El servicio está en ejecución y usa la credencial publicada en el aviso.',
+		at: serverTime,
+		revision: 1,
+		effectiveVersion: andinaPayConfigSignature(state),
+		effective: andinaPayEffectiveState(state),
+		plan: {
+			planId: 'plan-1',
+			version: 1,
+			question: '¿Qué estado tiene el servicio?',
+			expectation: '',
+			uncertainty: true,
+		},
+	}
+}
+
+export async function interventionReview(
+	state: AndinaPayState,
+	options: { readonly reviewId?: string } = {},
+): Promise<AndinaPayReview> {
+	const outcome = await applyAndinaPay(state, {
+		kind: 'run_intervention_review',
+		at: serverTime,
+		reviewId: options.reviewId ?? 'review-1',
+	})
+	if (!outcome.ok) throw new Error(`${outcome.code}: ${outcome.detail}`)
+	const review = outcome.state.reviews.at(-1)
+	if (!review) throw new Error('missing review')
+	return review
+}
+
 export function technical(copy: AndinaPayCaseSnapshot): AndinaPayCaseSnapshot {
+	const observationEntry = observation(copy.state)
 	return {
 		...copy,
-		state: { ...copy.state, checks: [{ checkId: 'B1', passed: true }] },
+		state: {
+			...copy.state,
+			observations: [observationEntry],
+		},
 		work: {
 			...copy.work,
 			decision: 'Conservo esta configuración para contrastar sus límites.',
-			interventionReady: true,
+			currentConclusion:
+				'La credencial efectiva sigue siendo la publicada; queda pendiente cambiarla.',
 			interpretation:
 				'La lectura legítima funciona; no he corregido todavía la exposición.',
-			expected: { B1: 'La aplicación debería leer sus registros.' },
-			testHistory: [
-				{
-					checkId: 'B1',
-					expected: 'La aplicación debería leer sus registros.',
-					passed: true,
-					revision: 1,
-					at: serverTime,
-					state: copy.state,
-				},
-			],
+			reportDraft:
+				'Conseguí observar el estado inicial; queda pendiente aplicar la nueva credencial.',
+			testPlan: {
+				planId: 'plan-1',
+				version: 1,
+				question: '¿Qué estado tiene el servicio?',
+				expectation: '',
+				uncertainty: true,
+				updatedAt: serverTime,
+			},
+			testHistory: [observationEntry],
+		},
+	}
+}
+
+export function finalCandidate(
+	copy: AndinaPayCaseSnapshot,
+	report = 'Informe final: persiste la exposición de la copia histórica.',
+): AndinaPayCaseSnapshot {
+	return {
+		...copy,
+		work: {
+			...copy.work,
+			reportDraft: report,
+			currentConclusion:
+				copy.work.currentConclusion ||
+				'La copia histórica sigue expuesta; lo demás queda declarado.',
 		},
 	}
 }

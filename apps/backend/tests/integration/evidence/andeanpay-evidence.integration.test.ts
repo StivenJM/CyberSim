@@ -1,5 +1,9 @@
 import { AttemptService } from '@cybersim/attempt-ledger'
-import type { AndinaPayCaseSnapshot } from '@cybersim/exercises'
+import {
+	type AndinaPayCaseSnapshot,
+	andinaPayConfigSignature,
+	evaluateAndinaPayReview,
+} from '@cybersim/exercises'
 import {
 	computeAttemptContentHash,
 	validateAttemptRecord,
@@ -12,12 +16,49 @@ import {
 	caseHarness,
 	diagnosed,
 	draft,
+	finalCandidate,
+	interventionReview,
+	observation,
 	serverTime,
 	technical,
+	versions,
 } from '../../helpers/CaseEvidenceHarness.js'
 import { InMemoryRegistryRepository } from '../../helpers/InMemoryRegistryRepository.js'
 
 describe('full AndinaPay submissions', () => {
+	it('preserves the dataset provenance and original bytes of a prior observation', async () => {
+		const h = await caseHarness()
+		const initial = await diagnosed(h)
+		const old = {
+			...observation(initial.state, {
+				instrumentId: 'read_record',
+				target: 'R01',
+				result: 'read_ok',
+				summary: 'La aplicación devolvió el registro R01.',
+			}),
+			instrumentVersion: 'andinapay-instruments-1',
+		}
+		const candidate = finalCandidate(initial)
+		expect(
+			(
+				await h.submit('report', {
+					...candidate,
+					state: { ...candidate.state, observations: [old] },
+				})
+			).status,
+		).toBe('applied')
+		const record = await h.read()
+		const saved = record.caseEvidence
+			?.snapshot as unknown as AndinaPayCaseSnapshot
+		expect(saved.work.delivery?.tests[0]).toEqual(old)
+		expect(saved.work.delivery?.observationReplays[0]).toMatchObject({
+			matchesOriginal: true,
+		})
+		expect(
+			record.tests.find((entry) => entry.source === 'student')?.fixtureId,
+		).toMatch(/^andinapay-fixtures-2:/)
+	})
+
 	it('persists an explicit diagnosis without notes or additional comment, then accepts the technical checkpoint', async () => {
 		const h = await caseHarness()
 		const copy = draft()
@@ -47,6 +88,86 @@ describe('full AndinaPay submissions', () => {
 			'rejected',
 		)
 	})
+	it('validates each review version and records it as an automatic student request', async () => {
+		const h = await caseHarness()
+		const base = draft()
+		const review = { ...(await interventionReview(base.state)), revision: 3 }
+		const legacyEffective = { ...review.effective }
+		delete legacyEffective.serviceEnvironment
+		const previousReviews = await Promise.all(
+			(['andinapay-review-1', 'andinapay-review-2'] as const).map(
+				async (verifierVersion, index) => ({
+					...review,
+					...(await evaluateAndinaPayReview(legacyEffective, {
+						verifierVersion,
+					})),
+					effective: legacyEffective,
+					effectiveVersion: andinaPayConfigSignature(legacyEffective),
+					reviewId: `previous-review-${index + 1}`,
+					revision: index + 1,
+					verifierVersion,
+				}),
+			),
+		)
+		const withReview: AndinaPayCaseSnapshot = {
+			...base,
+			state: { ...base.state, reviews: [...previousReviews, review] },
+		}
+		const saved = await h.submit('draft', withReview)
+		expect(saved.status).toBe('applied')
+		const persisted = (await h.read()).caseEvidence
+			?.snapshot as unknown as AndinaPayCaseSnapshot
+		expect(previousReviews.map(({ conditions }) => conditions.length)).toEqual([
+			4, 3,
+		])
+		expect(review.conditions).toHaveLength(3)
+		expect(persisted.state.reviews).toEqual([...previousReviews, review])
+		const tamperedReview = {
+			...review,
+			conditions: review.conditions.map((condition, index) =>
+				index === 1 ? { ...condition, status: 'met' as const } : condition,
+			),
+		}
+		await expect(
+			h.submit('draft', {
+				...persisted,
+				state: {
+					...persisted.state,
+					reviews: [...previousReviews, tamperedReview],
+				},
+			}),
+		).rejects.toMatchObject({ status: 422 })
+		const final = await h.submit('report', {
+			...finalCandidate(persisted),
+			work: {
+				...persisted.work,
+				diagnosisDraft: 'Diagnóstico conservado.',
+				decision: 'Decisión conservada.',
+				reportDraft: 'Informe final con revisión automática.',
+				currentConclusion: 'Diagnóstico conservado.',
+			},
+		})
+		expect(final.status).toBe('applied')
+		const record = await h.read()
+		const studentTests = record.tests.filter(
+			(entry) => entry.source === 'student',
+		)
+		expect(studentTests).toHaveLength(3)
+		expect(
+			studentTests.find(
+				(entry) => entry.testId === 'review-1:automatic_intervention_review',
+			),
+		).toMatchObject({
+			instrumentId: 'automatic_intervention_review',
+			input: 'automatic',
+			outcome: 'fail',
+		})
+		expect(
+			record.tests.filter((entry) => entry.source === 'teacher'),
+		).toHaveLength(8)
+		expect(validateAttemptRecord(record)).toEqual({ ok: true, errors: [] })
+	})
+
 	it('persists recoverable products, source bytes, independent checks and final explanation', async () => {
 		const h = await caseHarness()
 		const initial = await diagnosed(h)
@@ -54,29 +175,40 @@ describe('full AndinaPay submissions', () => {
 			initial.artifacts?.find((artifact) => artifact.reference === 'AP-H2')
 				?.content,
 		).toHaveProperty('files')
-		const delivered = await h.submit('technical', technical(initial))
-		expect(delivered.status).toBe('applied')
+		const prepared = await h.submit('technical', technical(initial))
+		expect(prepared.status).toBe('applied')
 		let record = await h.read()
 		expect(
-			record.tests
-				.filter((test) => test.source === 'student')
-				.map((test) => test.testId),
-		).toEqual(['B1'])
+			record.tests.filter((test) => test.source === 'student'),
+		).toHaveLength(0)
+		expect(record.delivery).toBeUndefined()
+		const preview = record.caseEvidence
+			?.snapshot as unknown as AndinaPayCaseSnapshot
+		const final = await h.submit('report', {
+			...finalCandidate(
+				preview,
+				'La copia histórica sigue expuesta y no puedo atribuir quién la obtuvo.',
+			),
+		})
+		expect(final.status).toBe('applied')
+		record = await h.read()
+		const studentTests = record.tests.filter(
+			(test) => test.source === 'student',
+		)
+		expect(studentTests).toHaveLength(1)
+		expect(studentTests[0]).toMatchObject({
+			instrumentId: 'service_state',
+			input: 'none',
+			observedResult: 'running_with_exposed_token',
+			outcome: 'fail',
+		})
+		expect(studentTests[0]?.testId).toContain('obs-1:service_state')
 		expect(
 			record.tests.filter((test) => test.source === 'teacher'),
-		).toHaveLength(10)
+		).toHaveLength(8)
 		const copy = record.caseEvidence
 			?.snapshot as unknown as AndinaPayCaseSnapshot
 		expect(copy.work.review?.Q).toBe(false) // Delivery must also accept an incomplete solution.
-		const final = await h.submit('report', {
-			...copy,
-			work: {
-				...copy.work,
-				reportDraft:
-					'La copia histórica sigue expuesta y no puedo atribuir quién la obtuvo.',
-			},
-		})
-		expect(final.status).toBe('applied')
 		const restarted = new AttemptService(h.store, () => serverTime)
 		const recovered = await restarted.read('ledger-1', h.actor)
 		expect(recovered.status).toBe('ok')
@@ -164,24 +296,29 @@ describe('full AndinaPay submissions', () => {
 		).toHaveLength(1)
 		expect((await h.read()).caseEvidence?.receipts).toHaveLength(1)
 	})
-	it('preserves diagnosis and technical snapshot when later products are submitted', async () => {
+	it('allows editing during preparation and freezes the confirmed set only at final presentation', async () => {
 		const h = await caseHarness()
 		const initial = await diagnosed(h)
 		await h.submit('technical', technical(initial))
 		const before = await h.read()
-		const frozen = before.caseEvidence
+		const preview = before.caseEvidence
 			?.snapshot as unknown as AndinaPayCaseSnapshot
-		await expect(
-			h.submit('report', {
-				...frozen,
-				work: {
-					...frozen.work,
-					decision: 'Changed after delivery',
-					reportDraft: 'Final report',
-				},
-			}),
-		).rejects.toMatchObject({ status: 422 })
-		expect((await h.read()).caseEvidence).toEqual(before.caseEvidence)
+		const final = await h.submit('report', {
+			...preview,
+			work: {
+				...preview.work,
+				decision: 'Changed while preparing before final presentation',
+				reportDraft: 'Final report with pending work declared.',
+			},
+		})
+		expect(final.status).toBe('applied')
+		const after = await h.read()
+		const frozen = after.caseEvidence
+			?.snapshot as unknown as AndinaPayCaseSnapshot
+		expect(frozen.work.decision).toContain('Changed while preparing')
+		expect(after.caseEvidence?.checkpoints[0].snapshot).toEqual(initial)
+		const closed = await h.submit('draft', frozen)
+		expect(closed).toMatchObject({ status: 'rejected', code: 'invalid-state' })
 		const result = await h.service.execute('ledger-1', h.actor, {
 			kind: 'record-explanation',
 			operationId: 'bypass',
@@ -214,6 +351,107 @@ describe('full AndinaPay submissions', () => {
 		).rejects.toMatchObject({ status: 422 })
 		expect((await h.read()).caseEvidence).toBeUndefined()
 	})
+	it('accepts a single final report directly after diagnosis and keeps historical versions out of new rules', async () => {
+		const h = await caseHarness()
+		const initial = await diagnosed(h)
+		const final = await h.submit('report', finalCandidate(initial))
+		expect(final.status).toBe('applied')
+		const record = await h.read()
+		expect(
+			record.caseEvidence?.checkpoints.map((entry) => entry.checkpoint),
+		).toEqual(['diagnosis', 'report'])
+		expect(record.delivery).toBeDefined()
+		expect(validateAttemptRecord(record)).toEqual({ ok: true, errors: [] })
+
+		for (const revision of [1, 2]) {
+			const legacyId = `legacy-${revision}`
+			const legacy = await h.service.create({
+				attemptId: legacyId,
+				caseId: 'cwe-321-andinapay',
+				actorPseudonym: h.actor,
+				versions: {
+					...versions,
+					fixtures: `andinapay-fixtures-${revision}`,
+					verifier: `andinapay-verifier-${revision}`,
+				},
+			})
+			expect(legacy.status).toBe('applied')
+			await expect(
+				submitCaseEvidence(h.service, legacyId, h.actor, {
+					operationId: 'legacy-op',
+					expectedCaseRevision: 0,
+					checkpoint: 'draft',
+					snapshot: draft(),
+				}),
+			).rejects.toMatchObject({ status: 409, code: 'CASE_VERSION_MISMATCH' })
+			const legacyRead = await h.service.read(legacyId, h.actor)
+			expect(legacyRead.status).toBe('ok')
+		}
+	})
+
+	it('presents a single current diagnosis at final closure without requiring an earlier seal', async () => {
+		const h = await caseHarness()
+		const base = draft()
+		const final = await h.submit(
+			'report',
+			finalCandidate(
+				{
+					...base,
+					noticeRead: true,
+					work: {
+						...base.work,
+						diagnosisDraft:
+							'Diagnóstico actualizado justo antes de presentar el trabajo.',
+					},
+				},
+				'Informe final con diagnóstico revisado.',
+			),
+		)
+		expect(final.status).toBe('applied')
+		const record = await h.read()
+		expect(record.diagnosis?.claim).toBe(
+			'Diagnóstico actualizado justo antes de presentar el trabajo.',
+		)
+		expect(
+			record.caseEvidence?.checkpoints.map((entry) => entry.checkpoint),
+		).toEqual(['report'])
+		const copy = record.caseEvidence
+			?.snapshot as unknown as AndinaPayCaseSnapshot
+		expect(copy.state.sealedDiagnosis).toBe(
+			'Diagnóstico actualizado justo antes de presentar el trabajo.',
+		)
+		expect(copy.work.delivery?.currentConclusion).toBe(
+			'Diagnóstico actualizado justo antes de presentar el trabajo.',
+		)
+		expect(validateAttemptRecord(record)).toEqual({ ok: true, errors: [] })
+	})
+
+	it('replays a final presentation idempotently without duplicating checkpoints or delivery', async () => {
+		const h = await caseHarness()
+		const initial = await diagnosed(h)
+		const first = await h.submit('report', finalCandidate(initial), {
+			operationId: 'final-stable',
+			expectedCaseRevision: 1,
+		})
+		expect(first.status).toBe('applied')
+		const replay = await h.submit('report', finalCandidate(initial), {
+			operationId: 'final-stable',
+			expectedCaseRevision: 1,
+		})
+		expect(replay.status).toBe('replayed')
+		const record = await h.read()
+		expect(record.caseEvidence?.checkpoints).toHaveLength(2)
+		expect(record.caseEvidence?.receipts).toHaveLength(2)
+		const copy = record.caseEvidence
+			?.snapshot as unknown as AndinaPayCaseSnapshot
+		expect(copy.work.delivery?.versions.fixtures).toBe('andinapay-fixtures-3')
+		expect(copy.work.delivery?.versions.batteryId).toBe(
+			'andinapay-server-bqc-3',
+		)
+		expect(copy.work.delivery?.aids).toEqual([])
+		expect(validateAttemptRecord(record)).toEqual({ ok: true, errors: [] })
+	})
+
 	it('detects corrupted full content even if the outer attempt hash is recomputed', async () => {
 		const h = await caseHarness()
 		await diagnosed(h)
@@ -282,17 +520,16 @@ describe('full AndinaPay submissions', () => {
 				operationId: 'premature',
 				session,
 			}),
-		).rejects.toMatchObject({ code: 'CASE_REPORT_NOT_SUBMITTED', status: 409 })
+		).rejects.toMatchObject({ status: 409 })
 		const copy = (await h.read()).caseEvidence
 			?.snapshot as unknown as AndinaPayCaseSnapshot
-		await h.submit('report', {
-			...copy,
-			work: {
-				...copy.work,
-				reportDraft:
-					'Informe final: persiste la exposición de la copia histórica.',
-			},
-		})
+		await h.submit(
+			'report',
+			finalCandidate(
+				copy,
+				'Informe final: persiste la exposición de la copia histórica.',
+			),
+		)
 		await updateLedger()
 		await registry.confirmDelivery(1, created.attempt.id, {
 			operationId: 'close',
@@ -303,8 +540,9 @@ describe('full AndinaPay submissions', () => {
 		expect(json).toContain('Informe final: persiste la exposición')
 		expect(json).toContain('Una clave del historial')
 		expect(json).toContain('Conservo esta configuración')
-		expect(json).toContain('La aplicación debería leer')
-		expect(json).toContain('andinapay-server-bqc-1')
+		expect(json).toContain('La credencial efectiva sigue')
+		expect(json).toContain('service_state')
+		expect(json).toContain('andinapay-server-bqc-3')
 		expect(json).toContain('contentHash')
 		await expect(
 			registry.exportForTeacher(8, created.attempt.id),

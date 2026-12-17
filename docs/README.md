@@ -17,6 +17,7 @@ Lee primero el resumen y sigue después la guía si aún no tienes el entorno pr
 |---|---|
 | Consultar cómo serán los cinco ejercicios del compañero | [Especificaciones completas2.0](project/ejercicios/README.md): entorno, materiales, acciones, soluciones, ayudas, rúbricas y verificación |
 | Diseñar ejercicios para investigar qué saben los estudiantes y cómo evaluarlos | [Marco de evaluación](project/marco-evaluacion-ciberseguridad.md) y [evidencia, doce iteraciones y bibliografía](project/evidencia-marco-evaluacion.md) |
+| Estructurar fases revisables y equilibrar orientación, pistas y escritura | [Estándar de fases](guides/estandar-de-fases-de-ejercicios.md) y [guía de orientación, ayudas y evidencias](guides/diseno-de-orientacion-ayudas-y-evidencias.md), referencias de autoría para ejercicios nuevos o rediseñados |
 | Implementar después los ejercicios investigados | [Guía específica](guides/implementar-ejercicios-investigados.md), [arquitectura propuesta](architecture/escenarios-investigativos.md) y [plan canónico](project/ejercicios/plan-implementacion.md) |
 | Comprender o crear escenarios | [Arquitectura modular](architecture/escenarios-modulares.md), [guía de creación](guides/escenarios.md) y [motor ECS](architecture/simulacion-ecs.md) |
 | Investigar un módulo, contrato o integración | [Índice técnico](architecture/README.md) y [arquitectura Docker](architecture/desarrollo-docker.md) |

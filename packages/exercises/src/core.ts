@@ -25,8 +25,16 @@ export interface ExerciseReport {
 	/** Additional discrimination checks, by identifier. */
 	readonly C: Record<string, boolean>
 	readonly checks: readonly CheckResult[]
-	/** The delivered revision leaves a demonstrable unresolved exposure. */
+	/**
+	 * The delivered revision leaves a demonstrable unresolved exposure.
+	 * For cases that distinguish current operation from historical copies,
+	 * this is the union of operationalExposure and historicalExposure.
+	 */
 	readonly residualExposure: boolean
+	/** Current effective operation still exposes protected data or access. */
+	readonly operationalExposure?: boolean
+	/** A copy that already left the organization remains readable. */
+	readonly historicalExposure?: boolean
 }
 
 export interface OperationRejected {
@@ -60,6 +68,10 @@ export function buildReport(
 	caseId: string,
 	checks: readonly CheckResult[],
 	contrast: readonly string[] = [],
+	exposure?: {
+		readonly operational: boolean
+		readonly historical: boolean
+	},
 ): ExerciseReport {
 	const bChecks = checks.filter((check) => check.kind === 'B')
 	const qChecks = checks.filter((check) => check.kind === 'Q')
@@ -68,7 +80,9 @@ export function buildReport(
 			.filter((check) => check.kind === 'C')
 			.map((check) => [check.id, check.passed]),
 	)
-	const residualExposure = contrast.some((id) => C[id] === false)
+	const residualExposure = exposure
+		? exposure.operational || exposure.historical
+		: contrast.some((id) => C[id] === false)
 	return {
 		caseId,
 		B: bChecks.length > 0 && bChecks.every((check) => check.passed),
@@ -76,6 +90,12 @@ export function buildReport(
 		C,
 		checks,
 		residualExposure,
+		...(exposure
+			? {
+					operationalExposure: exposure.operational,
+					historicalExposure: exposure.historical,
+				}
+			: {}),
 	}
 }
 

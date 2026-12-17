@@ -1,5 +1,4 @@
 import {
-	ANDINAPAY_ARTIFACTS,
 	ANDINAPAY_CARD_EXPORT_PATH,
 	ANDINAPAY_CHECKOUT_FILES,
 	ANDINAPAY_ENV_VARIABLES,
@@ -8,6 +7,7 @@ import {
 	type AndinaPayRevisionId,
 	type AndinaPayState,
 	andinaPayArtifactByPath,
+	andinaPayServiceEnvironmentMatches,
 	diffRevisionsRows,
 	revisionById,
 } from '@cybersim/exercises'
@@ -81,11 +81,11 @@ export function AndinaPayProvider({
 
 	const run = useCallback(
 		async (command: AndinaPayCommand) => {
-			if (state.artifactSubmitted) return null
+			if (state.reportSubmitted) return null
 			const next = await store.run(command)
 			return next
 		},
-		[store, state.artifactSubmitted],
+		[store, state.reportSubmitted],
 	)
 
 	const stepDone = useCallback(() => {
@@ -147,7 +147,7 @@ export function AndinaPayBancoWindow() {
 function VariablesEntornoView() {
 	const { state, work, store } = useAndinaPayCase()
 	const environment = work.environment
-	const locked = state.artifactSubmitted || state.reportSubmitted
+	const locked = state.reportSubmitted
 	const [drafts, setDrafts] = useState<Record<string, string>>({})
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
@@ -188,8 +188,8 @@ function VariablesEntornoView() {
 			<h3>Variables de entorno</h3>
 			<p className={styles.small}>
 				Pulsa Editar para cambiar una variable y Guardar para conservarla en tu
-				expediente. El servicio de la aplicación toma la configuración cuando lo
-				reinicias desde Despliegue.
+				expediente. Esta pantalla guarda configuración; el estado de lo que el
+				servicio usa en ejecución se consulta en Despliegue y en Comprobación.
 			</p>
 			<dl className={styles.envList}>
 				{ANDINAPAY_ENV_VARIABLES.map((variable) => {
@@ -241,7 +241,8 @@ function VariablesEntornoView() {
 			</dl>
 			{locked ? (
 				<p className={styles.small}>
-					La entrega técnica está congelada; las variables ya no se editan.
+					El trabajo ya fue presentado; la copia confirmada conserva estas
+					variables y ya no se editan.
 				</p>
 			) : null}
 			{error ? (
@@ -262,11 +263,12 @@ export function AndinaPayDespliegueWindow() {
 }
 
 function DespliegueView() {
-	const { state, work, store } = useAndinaPayCase()
+	const { state, store } = useAndinaPayCase()
 	const [busy, setBusy] = useState(false)
 	const [restarting, setRestarting] = useState(false)
 	const [error, setError] = useState('')
-	const frozen = state.artifactSubmitted
+	const frozen = state.reportSubmitted
+	const environmentMatches = andinaPayServiceEnvironmentMatches(state)
 	const status: 'running' | 'stopped' | 'restarting' = restarting
 		? 'restarting'
 		: state.serviceStatus
@@ -324,8 +326,8 @@ function DespliegueView() {
 		<div className={styles.panel}>
 			<h3>Despliegue del servicio</h3>
 			<p className={styles.small}>
-				Controla el servicio de la aplicación. Los cambios de clave se aplican
-				cuando reinicias el servicio.
+				Controla el servicio de la aplicación. Reiniciar vuelve a cargar en el
+				servicio la configuración guardada en Variables de entorno.
 			</p>
 			<div className={styles.serviceCard}>
 				<div className={styles.serviceRow}>
@@ -336,21 +338,28 @@ function DespliegueView() {
 					<strong>app-payments</strong>
 					<span className={styles.meta}>{statusLabel}</span>
 				</div>
-				<details className={styles.serviceConfig}>
-					<summary>Configuración</summary>
-					<dl className={styles.serviceDetails}>
-						{ANDINAPAY_ENV_VARIABLES.map((variable) => (
-							<div key={variable.name}>
-								<dt>{variable.name}</dt>
-								<dd>{work.environment[variable.name] ?? ''}</dd>
-							</div>
-						))}
-					</dl>
-				</details>
-				{state.writerKey !== state.serviceKey ? (
+				{state.serviceEnvironment && (
+					<details className={styles.serviceConfig}>
+						<summary>
+							{status === 'running'
+								? 'Configuración en uso'
+								: 'Última configuración cargada'}
+						</summary>
+						<dl className={styles.serviceDetails}>
+							{ANDINAPAY_ENV_VARIABLES.map((variable) => (
+								<div key={variable.name}>
+									<dt>{variable.name}</dt>
+									<dd>{state.serviceEnvironment?.[variable.name] ?? ''}</dd>
+								</div>
+							))}
+						</dl>
+					</details>
+				)}
+				{status === 'running' && environmentMatches !== true ? (
 					<p role="status" className={styles.notice}>
-						Hay un cambio de configuración pendiente. Reinicia el servicio para
-						aplicarlo.
+						{environmentMatches === undefined
+							? 'Reinicia el servicio para registrar las variables que usa.'
+							: 'Hay variables guardadas que el servicio todavía no ha cargado.'}
 					</p>
 				) : null}
 				<div className={styles.actions}>
@@ -565,22 +574,6 @@ function ExpedienteView({
 			language={language}
 			dataTestId="andinapay-vscode"
 			editorAnnotationTarget={annotationTarget}
-			sidebarExtra={
-				<details className={styles.incidentMaterials}>
-					<summary>Materiales del incidente</summary>
-					{ANDINAPAY_ARTIFACTS.map((artifact) => (
-						<button
-							key={artifact.path}
-							type="button"
-							className={styles.vscodeRow}
-							onClick={() => setSelected(artifact.path)}
-							aria-current={selected === artifact.path ? 'true' : undefined}
-						>
-							<span className={styles.vscodeLabel}>{artifact.path}</span>
-						</button>
-					))}
-				</details>
-			}
 		>
 			{lines.map((line, index) => (
 				<div

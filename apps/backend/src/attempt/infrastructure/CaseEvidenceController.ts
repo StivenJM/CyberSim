@@ -1,8 +1,11 @@
 import type { AttemptService, LedgerOutcome } from '@cybersim/attempt-ledger'
 import {
 	AL_CASE_VERSIONS,
+	ANDINAPAY_CASE_VERSIONS,
 	type AlCaseSnapshot as AndeanLogixCaseSnapshot,
 	type AndinaPayCaseSnapshot,
+	type AndinaPayObservation,
+	type AndinaPayReview,
 	type BibliotecaVivaCaseSnapshot,
 	BV_REPORT_TITLE,
 	BV_SIMPLIFIED_FIXTURES,
@@ -61,16 +64,21 @@ interface CaseEvidenceHandler {
 	) => readonly {
 		readonly testId: string
 		readonly source: 'student'
-		readonly outcome: 'pass' | 'fail'
+		readonly outcome: 'pass' | 'fail' | 'requires-review' | 'technical-error'
 		readonly fixtureId: string
+		readonly instrumentId?: string
+		readonly input?: string
+		readonly observedResult?: string
+		readonly observedAt?: string
+		readonly effectiveVersion?: string
 	}[]
 }
 
 const CASES: Readonly<Record<string, CaseEvidenceHandler>> = {
 	'cwe-321-andinapay': {
-		fixtures: 'andinapay-fixtures-1',
-		verifier: 'andinapay-verifier-1',
-		batteryId: 'andinapay-server-bqc-1',
+		fixtures: ANDINAPAY_CASE_VERSIONS.fixtures,
+		verifier: ANDINAPAY_CASE_VERSIONS.verifier,
+		batteryId: ANDINAPAY_CASE_VERSIONS.batteryId,
 		prepare: (input) =>
 			prepareAndinaPaySnapshot({
 				...input,
@@ -78,18 +86,35 @@ const CASES: Readonly<Record<string, CaseEvidenceHandler>> = {
 			}),
 		studentTests: (snapshot) => {
 			const value = snapshot as AndinaPayCaseSnapshot
-			const report = value.work.review
-			if (!report) return []
-			return report.checks
-				.filter((check) =>
-					value.state.checks.some((selected) => selected.checkId === check.id),
-				)
-				.map((check) => ({
-					testId: check.id,
-					source: 'student' as const,
-					outcome: check.passed ? ('pass' as const) : ('fail' as const),
-					fixtureId: `andinapay-fixtures-1:${check.id}`,
-				}))
+			// Student observations and automatic reviews come from the student's
+			// own requests, never from the server/teacher battery report. A
+			// review is recorded as one automatic request, not as several
+			// individual tests designed by the student.
+			const observations = value.state.observations.map((observation) => ({
+				testId: `${observation.observationId}:${observation.instrumentId}:${observation.input.target ?? 'none'}`,
+				source: 'student' as const,
+				outcome: observationTestOutcome(observation),
+				fixtureId: `${observation.instrumentVersion === 'andinapay-instruments-1' ? 'andinapay-fixtures-2' : ANDINAPAY_CASE_VERSIONS.fixtures}:${observation.instrumentId}:${observation.input.target ?? 'none'}:${observation.effectiveVersion}`,
+				instrumentId: observation.instrumentId,
+				input: observation.input.target ?? 'none',
+				observedResult: observation.result,
+				observedAt: observation.at,
+				effectiveVersion: observation.effectiveVersion,
+			}))
+			const reviews = (value.state.reviews ?? []).map((review) => ({
+				testId: `${review.reviewId}:automatic_intervention_review`,
+				source: 'student' as const,
+				outcome: reviewTestOutcome(review),
+				fixtureId: `${review.dataVersion}:intervention-review:${review.effectiveVersion}`,
+				instrumentId: 'automatic_intervention_review',
+				input: 'automatic',
+				observedResult: review.conditions
+					.map((condition) => `${condition.conditionId}:${condition.status}`)
+					.join(','),
+				observedAt: review.at,
+				effectiveVersion: review.effectiveVersion,
+			}))
+			return [...observations, ...reviews]
 		},
 	},
 	'cwe-89-bibliotecaviva': {
@@ -209,6 +234,47 @@ const CASES: Readonly<Record<string, CaseEvidenceHandler>> = {
 			})
 		},
 	},
+}
+
+function reviewTestOutcome(
+	review: AndinaPayReview,
+): 'pass' | 'fail' | 'technical-error' {
+	if (
+		review.incidents.length > 0 ||
+		review.conditions.some((condition) => condition.status === 'incident')
+	)
+		return 'technical-error'
+	return review.conditions.every((condition) => condition.status === 'met')
+		? 'pass'
+		: 'fail'
+}
+
+function observationTestOutcome(
+	observation: AndinaPayObservation,
+): 'pass' | 'fail' | 'requires-review' | 'technical-error' {
+	if (observation.outcome === 'instrument_failure') return 'technical-error'
+	if (
+		observation.result === 'read_ok' ||
+		observation.result === 'write_ok' ||
+		observation.result === 'running_with_rotated_token' ||
+		observation.result === 'current_copy_not_readable_with_exposed_key'
+	)
+		return 'pass'
+	if (
+		observation.result === 'service_unavailable' ||
+		observation.result === 'stopped' ||
+		observation.result === 'running_pending_configuration' ||
+		observation.result === 'running_with_exposed_token' ||
+		observation.result === 'running_without_credential' ||
+		observation.result.startsWith('read_rejected') ||
+		observation.result.startsWith('write_rejected') ||
+		observation.result === 'read_mismatch' ||
+		observation.result === 'write_mismatch' ||
+		observation.result === 'historical_copy_readable' ||
+		observation.result === 'current_copy_readable_with_exposed_key'
+	)
+		return 'fail'
+	return 'requires-review'
 }
 
 function taExpectationMet(execution: TaExecution): boolean {

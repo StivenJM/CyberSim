@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+﻿// @vitest-environment happy-dom
 
 import type { CaseNoteSelection } from '@cybersim/exercises'
 import { cleanup, render, screen } from '@testing-library/react'
@@ -102,7 +102,7 @@ describe('DiagnosisNotesPanel', () => {
 		)
 		await user.click(screen.getByRole('checkbox', { name: /Otra observación/ }))
 		await user.type(
-			screen.getByLabelText('Comentario adicional (opcional)'),
+			screen.getByLabelText('Diagnóstico', { selector: 'textarea' }),
 			'Esta es mi explicación inicial.',
 		)
 
@@ -135,7 +135,7 @@ describe('DiagnosisNotesPanel', () => {
 		expect(initial.omitNotes).toBe(true)
 
 		await user.type(
-			screen.getByLabelText('Comentario adicional (opcional)'),
+			screen.getByLabelText('Diagnóstico', { selector: 'textarea' }),
 			'Comentario sin notas.',
 		)
 		expect(

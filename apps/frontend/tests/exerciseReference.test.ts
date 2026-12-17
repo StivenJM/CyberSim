@@ -29,7 +29,13 @@ describe('exercise reference models', () => {
 			}
 			expect(reference.report.B).toBe(true)
 			expect(reference.report.Q).toBe(true)
-			expect(reference.report.residualExposure).toBe(false)
+			if (entry.caseId === 'cwe-321-andinapay') {
+				expect(reference.report.operationalExposure).toBe(false)
+				expect(reference.report.historicalExposure).toBe(true)
+				expect(reference.report.residualExposure).toBe(true)
+			} else {
+				expect(reference.report.residualExposure).toBe(false)
+			}
 			expect(initial.report.Q).toBe(false)
 			expect(initial.report.checks.length).toBeGreaterThan(0)
 		}

@@ -597,6 +597,12 @@ describe('ActivityRegistryService', () => {
 		})
 		expect(replay.replayed).toBe(true)
 		expect(replay.delivery.id).toBe(delivered.delivery.id)
+		await expect(
+			context.service.heartbeat(1, attemptId, {
+				sessionId: 'session-1',
+				generation: 1,
+			}),
+		).rejects.toMatchObject({ code: 'ATTEMPT_CLOSED' })
 
 		const late = await context.service.appendEvents(1, attemptId, {
 			sessionId: 'session-1',

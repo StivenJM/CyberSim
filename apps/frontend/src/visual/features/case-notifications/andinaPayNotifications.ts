@@ -1,15 +1,21 @@
-import type {
-	AndinaPayState,
-	AndinaPayTestObservation,
+import {
+	ANDINAPAY_INSTRUMENTS,
+	ANDINAPAY_LEAKED_TOKEN,
+	type AndinaPayObservation,
+	type AndinaPayState,
+	type AndinaPayTestObservation,
+	andinaPayConfigSignature,
+	andinaPayServiceEnvironmentMatches,
+	isAndinaPayObservationCurrent,
 } from '@cybersim/exercises'
 import type { CaseEvidenceReceipt } from '@cybersim/scenario-contract'
-import { computeAttemptContentHash } from '@cybersim/scenario-contract'
-
 import type {
 	CasePersistence,
 	CaseSnapshot,
 } from '../andinapay/state/caseProgress'
 import type { NotificationFact, NotificationTone } from './types'
+
+export { andinaPayConfigSignature }
 
 /** Version-scoped pending families that a newer configuration supersedes. */
 export const ANDINAPAY_RESOLVED_PREFIXES = [
@@ -35,22 +41,6 @@ const ORDER = {
 	complete: 90,
 } as const
 
-/** Stable identity of the evaluated technical configuration. */
-export function andinaPayConfigSignature(state: AndinaPayState): string {
-	const hash = computeAttemptContentHash({
-		headRevision: state.headRevision,
-		index: state.index,
-		staged: state.staged,
-		stagedKeys: state.stagedKeys,
-		keySource: state.keySource,
-		writerKey: state.writerKey,
-		appPaymentsKey: state.appPaymentsKey,
-		retiredKeys: state.retiredKeys,
-		prevention: state.prevention,
-	})
-	return hash.replace('sha256:', '').slice(0, 8)
-}
-
 function receiptOf(
 	persistence: CasePersistence | undefined,
 	checkpoint: CaseEvidenceReceipt['checkpoint'],
@@ -62,6 +52,65 @@ function receiptOf(
 	)
 }
 
+function instrumentLabel(instrumentId: string): string {
+	return (
+		ANDINAPAY_INSTRUMENTS.find((entry) => entry.id === instrumentId)?.label ??
+		'Instrumento de comprobación'
+	)
+}
+
+function observationFactContent(observation: AndinaPayObservation): {
+	readonly tone: NotificationTone
+	readonly title: string
+	readonly text: string
+} {
+	const label = instrumentLabel(observation.instrumentId)
+	if (observation.outcome === 'instrument_failure') {
+		return {
+			tone: 'pending',
+			title: 'No se pudo ejecutar la comprobación',
+			text: `${label}: ${observation.summary}`,
+		}
+	}
+	const safe =
+		observation.result === 'read_ok' ||
+		observation.result === 'write_ok' ||
+		observation.result === 'running_with_rotated_token' ||
+		observation.result === 'current_copy_not_readable_with_exposed_key'
+	return {
+		tone: safe ? 'confirmed' : 'pending',
+		title: `${label}: resultado observado`,
+		text: observation.summary,
+	}
+}
+
+function observationFact(
+	observation: AndinaPayObservation,
+	index: number,
+	currentSignature: string,
+	state: AndinaPayState,
+): NotificationFact {
+	const content = observationFactContent(observation)
+	const fromPreviousConfiguration =
+		!isAndinaPayObservationCurrent(observation, state) ||
+		observation.effectiveVersion !== currentSignature
+	return {
+		id: `ap:test:${index}:${observation.observationId}`,
+		order: ORDER.testResult,
+		tone: content.tone,
+		title: fromPreviousConfiguration
+			? `${content.title} (versión anterior)`
+			: content.title,
+		text: fromPreviousConfiguration
+			? `En la configuración anterior: ${content.text}`
+			: content.text,
+		occurredAt: observation.at,
+		revision: observation.effectiveVersion,
+		pending: false,
+	}
+}
+
+/** Legacy internal check messages retained for old snapshots only. */
 function resultOf(
 	checkId: string,
 	passed: boolean,
@@ -172,24 +221,24 @@ function resultOf(
 				? {
 						tone: 'confirmed',
 						title: 'Cobertura preventiva evaluada',
-						text: 'La política preventiva configurada superó el contraste de alcance y excepciones.',
+						text: 'La política preventiva configurada en el estado simulado superó el contraste interno de alcance y excepciones.',
 					}
 				: {
 						tone: 'pending',
 						title: 'Cobertura preventiva limitada',
-						text: 'La política preventiva configurada no cubrió todos los casos del contraste.',
+						text: 'La política preventiva registrada en el estado simulado no cubrió todos los casos del contraste interno.',
 					}
 		case 'C5':
 			return passed
 				? {
 						tone: 'confirmed',
-						title: 'Identificador público contrastado',
-						text: 'El identificador evaluado se distinguió de una clave secreta.',
+						title: 'Contraste interno de identificador público',
+						text: 'Contraste interno de fixtures: el identificador público no coincide con las claves de prueba; este cálculo no demuestra una distinción realizada por el estudiante.',
 					}
 				: {
 						tone: 'pending',
-						title: 'Identificador público no contrastado',
-						text: 'El contraste no distinguió el identificador evaluado de una clave secreta.',
+						title: 'Contraste interno de identificador público no concluyente',
+						text: 'El contraste interno de fixtures no pudo separar el identificador público de las claves de prueba.',
 					}
 		default:
 			return null
@@ -207,11 +256,12 @@ export function andinaPayCheckResult(
 	return resultOf(checkId, passed)
 }
 
-function testFact(
+function legacyTestFact(
 	test: AndinaPayTestObservation,
 	index: number,
 	currentSignature: string,
 ): NotificationFact | null {
+	if (!('checkId' in test)) return null
 	const result = resultOf(test.checkId, test.passed)
 	if (!result) return null
 	const signature = test.state ? andinaPayConfigSignature(test.state) : null
@@ -243,18 +293,28 @@ export function andinaPayNotificationFacts(
 	if (!options.attemptId) return []
 	const { state, work, noticeRead, persistence } = snapshot
 	const diagnosisReceipt = receiptOf(persistence, 'diagnosis')
-	const technicalReceipt = receiptOf(persistence, 'technical')
 	const reportReceipt = receiptOf(persistence, 'report')
 	const confirmedDiagnosis =
 		state.sealedDiagnosis !== null &&
 		(!persistence || diagnosisReceipt !== null)
-	const confirmedTechnical =
-		state.artifactSubmitted && (!persistence || technicalReceipt !== null)
 	const confirmedReport =
 		state.reportSubmitted && (!persistence || reportReceipt !== null)
-	const frozen = state.artifactSubmitted
+	const legacyTechnical = state.artifactSubmitted && !state.reportSubmitted
 	const signature = andinaPayConfigSignature(state)
 	const facts: NotificationFact[] = []
+	const configured = (state.environment.SETTLEMENT_ARCHIVE_TOKEN ?? '').trim()
+	const active = state.serviceToken.trim()
+	const configuredChanged =
+		configured !== '' && configured !== ANDINAPAY_LEAKED_TOKEN
+	const applied =
+		state.serviceStatus === 'running' &&
+		active !== '' &&
+		active === configured &&
+		active !== ANDINAPAY_LEAKED_TOKEN &&
+		andinaPayServiceEnvironmentMatches(state) === true
+	const currentObservations = state.observations.filter((observation) =>
+		isAndinaPayObservationCurrent(observation, state),
+	)
 
 	if (!noticeRead) {
 		facts.push({
@@ -323,37 +383,74 @@ export function andinaPayNotificationFacts(
 			text: 'Ahora necesitamos una intervención que atienda el riesgo y conserve las operaciones legítimas. Registra tu decisión y aplica los cambios que consideres necesarios.',
 			occurredAt: null,
 			revision: null,
-			pending: !(work.interventionReady || frozen),
+			pending: !(configuredChanged && applied),
 		})
 	}
 
-	if ((work.interventionReady || frozen) && work.decision.trim()) {
+	if (work.decision.trim()) {
 		facts.push({
 			id: `ap:intervention:${signature}`,
 			order: ORDER.interventionRegistered,
 			tone: 'confirmed',
-			title: 'Intervención preparada',
-			text: 'Veo que registraste tu decisión y preparaste la configuración. Todavía falta comprobar sus efectos.',
+			title: 'Decisión guardada',
+			text: 'Tu decisión quedó registrada. La configuración guardada y la aplicación efectiva en el servicio se informan por separado.',
 			occurredAt: null,
 			revision: signature,
 			pending: false,
 		})
 		facts.push({
+			id: `ap:configuration:${signature}`,
+			order: ORDER.interventionRegistered + 1,
+			tone: 'confirmed',
+			title: 'Configuración guardada',
+			text: 'La configuración del expediente se guardó. Guardar no equivale a que el servicio en ejecución ya la use.',
+			occurredAt: null,
+			revision: signature,
+			pending: false,
+		})
+		if (configuredChanged || applied) {
+			facts.push({
+				id: `ap:applied:${signature}`,
+				order: ORDER.interventionRegistered + 2,
+				tone: applied ? 'confirmed' : 'pending',
+				title: applied
+					? 'Configuración aplicada en el servicio'
+					: 'Configuración pendiente en el servicio',
+				text: applied
+					? 'El servicio usa todas las variables guardadas, incluida una credencial distinta de la publicada en el aviso.'
+					: 'El servicio en ejecución no coincide todavía con la configuración guardada o no está disponible.',
+				occurredAt: null,
+				revision: signature,
+				pending: !applied,
+			})
+		}
+		facts.push({
 			id: `ap:verification:${signature}`,
 			order: ORDER.verification,
 			tone: 'pending',
 			title: 'Comprobaciones',
-			text: 'Comprueba qué cambió en la protección de los datos y en el funcionamiento de la aplicación. Conserva tus pruebas y tu interpretación.',
+			text: 'Puedes usar los instrumentos de comprobación y revisar sus resultados. Distingue los obtenidos con la configuración actual de los anteriores a tus cambios.',
 			occurredAt: null,
 			revision: signature,
-			pending: !frozen,
+			pending: currentObservations.length === 0,
 		})
 	}
 
-	const testedSignatures = work.testHistory.flatMap((test) =>
-		test.state ? [andinaPayConfigSignature(test.state)] : [],
+	const observationSignatures = [
+		...state.observations.map((observation) => observation.effectiveVersion),
+		...work.testHistory.flatMap((test) =>
+			'checkId' in test && test.state
+				? [andinaPayConfigSignature(test.state)]
+				: [],
+		),
+	]
+	const hasCurrentLegacyResult = work.testHistory.some(
+		(test) =>
+			'checkId' in test &&
+			test.state &&
+			andinaPayConfigSignature(test.state) === signature,
 	)
-	const hasStaleResults = testedSignatures.some(
+	const hasStaleResults = observationSignatures.some(
 		(tested) => tested !== signature,
 	)
 	if (hasStaleResults) {
@@ -365,20 +462,31 @@ export function andinaPayNotificationFacts(
 			text: 'Cambiaste la configuración después de las comprobaciones anteriores. Aquellos resultados corresponden a la versión previa.',
 			occurredAt: null,
 			revision: signature,
-			pending: !frozen && !testedSignatures.includes(signature),
+			pending:
+				currentObservations.length === 0 &&
+				!hasCurrentLegacyResult &&
+				!state.reportSubmitted,
 		})
 	}
 
-	work.testHistory.forEach((test, index) => {
-		const fact = testFact(test, index, signature)
-		if (fact) facts.push(fact)
-	})
+	if (state.observations.length > 0) {
+		state.observations.forEach((observation, index) => {
+			facts.push(observationFact(observation, index, signature, state))
+		})
+	} else {
+		work.testHistory.forEach((test, index) => {
+			const fact = legacyTestFact(test, index, signature)
+			if (fact) facts.push(fact)
+		})
+	}
 
 	const pendingCheckpoint = persistence?.pendingCheckpoint ?? null
 	const deliveryPending =
 		((pendingCheckpoint === 'technical' || pendingCheckpoint === 'report') &&
 			receiptOf(persistence, pendingCheckpoint) === null) ||
-		(work.submittedAt !== null && technicalReceipt === null) ||
+		(work.submittedAt !== null &&
+			!state.reportSubmitted &&
+			receiptOf(persistence, 'technical') === null) ||
 		(state.reportSubmitted && !confirmedReport)
 	if (deliveryPending) {
 		facts.push({
@@ -393,27 +501,31 @@ export function andinaPayNotificationFacts(
 		})
 	}
 
-	if (confirmedTechnical) {
-		facts.push({
-			id: 'ap:technical-received',
-			order: ORDER.technicalReceived,
-			tone: 'confirmed',
-			title: 'Versión técnica recibida',
-			text: 'Recibimos tu versión técnica con la configuración, las pruebas y tu interpretación.',
-			occurredAt: technicalReceipt?.storedAt ?? null,
-			revision: null,
-			pending: false,
-		})
-		facts.push({
-			id: 'ap:report-requested',
-			order: ORDER.reportRequested,
-			tone: 'pending',
-			title: 'Informe final',
-			text: 'Para cerrar, necesitamos tu informe: qué demostraste, qué cambió con tu intervención y qué riesgos o dudas permanecen.',
-			occurredAt: null,
-			revision: null,
-			pending: !confirmedReport,
-		})
+	if (legacyTechnical) {
+		const technicalReceipt = receiptOf(persistence, 'technical')
+		const technicalReceived = !persistence || technicalReceipt !== null
+		if (technicalReceived) {
+			facts.push({
+				id: 'ap:technical-received',
+				order: ORDER.technicalReceived,
+				tone: 'confirmed',
+				title: 'Versión técnica recibida',
+				text: 'Recibimos tu versión técnica con la configuración, las pruebas y tu interpretación.',
+				occurredAt: technicalReceipt?.storedAt ?? null,
+				revision: null,
+				pending: false,
+			})
+			facts.push({
+				id: 'ap:report-requested',
+				order: ORDER.reportRequested,
+				tone: 'pending',
+				title: 'Informe final',
+				text: 'Para cerrar, necesitamos tu informe: qué demostraste, qué cambió con tu intervención y qué riesgos o dudas permanecen.',
+				occurredAt: null,
+				revision: null,
+				pending: !confirmedReport,
+			})
+		}
 	}
 
 	if (confirmedReport) {
@@ -423,7 +535,7 @@ export function andinaPayNotificationFacts(
 			order: ORDER.closurePending,
 			tone: 'pending',
 			title: 'Cierre pendiente',
-			text: 'Tu informe quedó registrado. Todavía falta confirmar el cierre de la entrega.',
+			text: 'Tu entrega quedó registrada. Todavía falta confirmar el cierre global de la actividad.',
 			occurredAt: reportReceipt?.storedAt ?? null,
 			revision: null,
 			pending: finalReceipt === null,
@@ -433,8 +545,8 @@ export function andinaPayNotificationFacts(
 				id: 'ap:complete',
 				order: ORDER.complete,
 				tone: 'confirmed',
-				title: 'Entrega completa',
-				text: 'Tu versión técnica y tu informe quedaron registrados. La valoración de tu trabajo queda pendiente de revisión docente.',
+				title: 'Entrega confirmada',
+				text: 'Tu trabajo quedó registrado con su explicación, configuración, resultados y ayudas. La valoración académica queda pendiente de revisión docente.',
 				occurredAt: reportReceipt?.storedAt ?? null,
 				revision: null,
 				pending: false,

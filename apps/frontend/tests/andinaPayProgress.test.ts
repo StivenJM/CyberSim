@@ -1,14 +1,29 @@
-import { createAndinaPayState, emptyAndinaPayWork } from '@cybersim/exercises'
+import {
+	ANDINAPAY_CASE_VERSIONS,
+	ANDINAPAY_LEAKED_TOKEN,
+	andinaPayConfigSignature,
+	createAndinaPayState,
+	emptyAndinaPayWork,
+	parseAndinaPaySnapshot,
+} from '@cybersim/exercises'
 import { describe, expect, it, vi } from 'vitest'
+import { ANDINAPAY_AIDS } from '../src/visual/features/andinapay/aids'
 import {
 	type CaseSubmissionClient,
 	CaseSubmissionError,
 } from '../src/visual/features/andinapay/state/CaseSubmissionClient'
 import {
 	createCaseStore,
+	currentObservations,
+	currentReviews,
+	historicalObservations,
+	historicalReviews,
+	latestCurrentReview,
 	phaseIndex,
 	phaseRequirements,
 } from '../src/visual/features/andinapay/state/caseProgress'
+
+const ROTATED_TOKEN = 'andinapay-demo-only-k2-8f21c4a2'
 
 function setup() {
 	const values = new Map<string, string>()
@@ -36,12 +51,12 @@ async function diagnosis(store: ReturnType<typeof createCaseStore>) {
 	})
 }
 
-describe('AndinaPay: productos, sincronización y entregas', () => {
-	it('only requires reading the notice in familiarization and presents selected notes without attaching evidence', async () => {
+describe('AndinaPay: investigación, vigencia y entrega', () => {
+	it('keeps all activities navigable and presents selected notes without attaching evidence', async () => {
 		const { store } = setup()
 		expect(phaseIndex(store.getSnapshot())).toBe(0)
 		expect(phaseRequirements(store.getSnapshot())[0]).toEqual([
-			['Aviso del incidente consultado', false],
+			['Aviso consultado', false],
 		])
 		store.markNotice()
 		expect(phaseIndex(store.getSnapshot())).toBe(1)
@@ -67,13 +82,13 @@ describe('AndinaPay: productos, sincronización y entregas', () => {
 			},
 		})
 		await store.run({ kind: 'submit_diagnosis', text: note.text })
-		expect(phaseIndex(store.getSnapshot())).toBe(2)
 		expect(store.getSnapshot().state.evidence).toEqual([])
 		expect(store.getSnapshot().work.deliverables.diagnosis).toMatchObject({
 			notes: [note],
 		})
 	})
-	it('resuelve la intervención rotando el token y reiniciando el servicio', async () => {
+
+	it('changes the effective token without crediting key rekeying, prevention or exception policy', async () => {
 		const { store } = setup()
 		await diagnosis(store)
 		await store.run({
@@ -85,164 +100,406 @@ describe('AndinaPay: productos, sincronización y entregas', () => {
 		)
 		await store.run({
 			kind: 'save_environment',
-			environment: {
-				SETTLEMENT_ARCHIVE_TOKEN: 'andinapay-demo-only-k2-8f21c4a2',
-			},
+			environment: { SETTLEMENT_ARCHIVE_TOKEN: ROTATED_TOKEN },
 		})
-		expect(store.getSnapshot().state.serviceToken).toBe(
-			'andinapay-demo-only-k1-7d13b59f',
-		)
+		expect(store.getSnapshot().state.serviceToken).toBe(ANDINAPAY_LEAKED_TOKEN)
 		await store.run({ kind: 'restart_service' })
-		expect(store.getSnapshot().state.serviceToken).toBe(
-			'andinapay-demo-only-k2-8f21c4a2',
-		)
+		expect(store.getSnapshot().state.serviceToken).toBe(ROTATED_TOKEN)
 		const report = await store.review()
 		expect(report.B).toBe(true)
 		expect(report.Q).toBe(true)
+		expect(report.C.C4).toBe(false)
+		expect(report.C.C1).toBe(true)
+		expect(report.operationalExposure).toBe(false)
+		expect(report.historicalExposure).toBe(true)
+		expect(report.residualExposure).toBe(true)
+		const state = store.getSnapshot().state
+		expect(state.index.R01).toEqual({ keyId: 'legacy-demo', version: 1 })
+		expect(state.writerKey).toBe('legacy-demo')
+		expect(state.keySource).toBeNull()
+		expect(state.retiredKeys).toEqual([])
+		expect(state.prevention).toEqual({
+			scope: 'head-only',
+			exceptionPolicy: 'silent-bypass',
+		})
 	})
 
-	it('impide cambiar variables antes de sellar el diagnóstico', async () => {
+	it('does not block a baseline instrument before any sealed diagnosis', async () => {
+		const { store } = setup()
+		expect(store.getSnapshot().state.sealedDiagnosis).toBeNull()
+		await store.run({
+			kind: 'run_check',
+			instrumentId: 'service_state',
+			at: '2026-12-15T10:00:00.000Z',
+		})
+		const observations = store.getSnapshot().state.observations
+		expect(observations).toHaveLength(1)
+		expect(observations[0]).toMatchObject({
+			instrumentId: 'service_state',
+			outcome: 'completed',
+			result: 'running_with_exposed_token',
+			at: '2026-12-15T10:00:00.000Z',
+		})
+		expect(observations[0]?.effectiveVersion).toBe(
+			andinaPayConfigSignature(store.getSnapshot().state),
+		)
+		expect(store.getSnapshot().state.checks).toEqual([])
+	})
+
+	it('keeps one editable diagnosis that can change until final delivery without an earlier seal', async () => {
 		const { store } = setup()
 		store.markNotice()
-		await expect(
-			store.run({
-				kind: 'save_environment',
-				environment: {
-					SETTLEMENT_ARCHIVE_TOKEN: 'andinapay-demo-only-k2-8f21c4a2',
-				},
-			}),
-		).rejects.toThrow('Sella tu diagnóstico')
+		store.updateWork({ diagnosisDraft: 'Primer diagnóstico provisional.' })
+		expect(store.getSnapshot().state.sealedDiagnosis).toBeNull()
+		expect(phaseRequirements(store.getSnapshot())[1]).toEqual([
+			['Diagnóstico registrado', true],
+		])
+		store.updateWork({
+			diagnosisDraft: 'Diagnóstico revisado tras contrastar la evidencia.',
+		})
+		store.updateWork({
+			reportDraft: 'Explicación final vinculada al diagnóstico revisado.',
+		})
+		await store.run({
+			kind: 'submit_delivery',
+			text: store.getSnapshot().work.reportDraft,
+		})
+		expect(store.getSnapshot().work.delivery?.currentConclusion).toBe(
+			'Diagnóstico revisado tras contrastar la evidencia.',
+		)
+		expect(store.getSnapshot().state.sealedDiagnosis).toBe(
+			'Diagnóstico revisado tras contrastar la evidencia.',
+		)
 	})
 
-	it('advances and restores the phase after explicitly presenting without notes or text', async () => {
-		const { store, key, storage } = setup()
-		store.markNotice()
+	it('accepts direct writing for interpretation and report without creating notes', async () => {
+		const { store } = setup()
+		await diagnosis(store)
+		const interpretation = {
+			notes: [],
+			additionalText: 'Comprobé el acceso y la operación legítima.',
+			omitNotes: true,
+		}
+		const report = {
+			notes: [],
+			additionalText:
+				'Conclusión: no pude revertir la copia histórica; queda pendiente.',
+			omitNotes: true,
+		}
 		store.updateWork({
+			currentConclusion:
+				'La copia histórica sigue siendo legible; el acceso futuro usa otra credencial.',
+			interpretation: interpretation.additionalText,
+			reportDraft: report.additionalText,
 			deliverableDrafts: {
 				...store.getSnapshot().work.deliverableDrafts,
-				diagnosis: { notes: [], additionalText: '', omitNotes: true },
+				interpretation,
+				report,
 			},
 		})
-		await store.run({ kind: 'submit_diagnosis', text: '' })
-		expect(phaseIndex(store.getSnapshot())).toBe(2)
-		expect(phaseIndex(createCaseStore(key, storage).getSnapshot())).toBe(2)
-		store.updateWork({ decision: 'Preparar una clave nueva.' })
-		await expect(
-			store.run({ kind: 'stage_key', keyId: 'recovery-v2' }),
-		).resolves.toBeDefined()
-		await expect(
-			store.run({ kind: 'submit_diagnosis', text: 'Reemplazo.' }),
-		).rejects.toThrow('sellado')
-	})
-	it('no confunde adjuntar H1 con terminar el diagnóstico', async () => {
-		const { store } = setup()
-		await store.run({ kind: 'record_evidence', reference: 'AP-H1' })
-		expect(phaseIndex(store.getSnapshot())).toBe(0)
-		store.markNotice()
-		expect(phaseIndex(store.getSnapshot())).toBe(1)
-		expect(store.getSnapshot().state.sealedDiagnosis).toBeNull()
-	})
-	it('preserva dos evidencias registradas simultáneamente y restaura borradores', async () => {
-		const { store, key, storage } = setup()
-		await Promise.all([
-			store.run({ kind: 'record_evidence', reference: 'AP-H2' }),
-			store.run({ kind: 'record_evidence', reference: 'logs/monitoring.txt' }),
-		])
-		store.updateWork({ diagnosisDraft: 'Mi hipótesis inicial' })
-		const restored = createCaseStore(key, storage)
-		expect(restored.getSnapshot().state.evidence).toEqual([
-			'AP-H2',
-			'logs/monitoring.txt',
-		])
-		expect(restored.getSnapshot().work.diagnosisDraft).toBe(
-			'Mi hipótesis inicial',
-		)
-		expect(
-			createCaseStore('cybersim:andinapay:2:case', storage).getSnapshot().state
-				.evidence,
-		).toEqual([])
-	})
-	it('exige consultar el aviso antes del diagnóstico y diagnóstico antes de intervenir', async () => {
-		const { store } = setup()
-		await expect(
-			store.run({ kind: 'submit_diagnosis', text: 'Una afirmación' }),
-		).rejects.toThrow('Consulta el aviso')
-		await expect(
-			store.run({ kind: 'stage_key', keyId: 'recovery-v2' }),
-		).rejects.toThrow('Sella tu diagnóstico')
-	})
-	it('conserva el diagnóstico inicial y sus fuentes aunque se añada evidencia después', async () => {
-		const { store } = setup()
-		await diagnosis(store)
-		await store.run({ kind: 'record_evidence', reference: 'AP-H2' })
-		expect(store.getSnapshot().work.diagnosisEvidence).toEqual([
-			'logs/monitoring.txt',
-		])
-		await expect(
-			store.run({ kind: 'submit_diagnosis', text: 'Otra versión' }),
-		).rejects.toThrow('sellado')
-	})
-	it('invalida comprobaciones y revisión cuando cambia la configuración', async () => {
-		const { store } = setup()
-		await diagnosis(store)
-		store.updateWork({
-			expected: { B1: 'La operación autorizada permite leer los registros.' },
-			interventionReady: true,
+		const parsed = parseAndinaPaySnapshot({
+			...store.getSnapshot(),
+			state: store.getSnapshot().state,
+			work: store.getSnapshot().work,
 		})
-		await store.run({ kind: 'run_check', checkId: 'B1' })
-		await store.review()
-		expect(store.getSnapshot().work.review).not.toBeNull()
-		await store.run({ kind: 'stage_key', keyId: 'recovery-v2' })
-		expect(store.getSnapshot().state.checks).toEqual([])
-		expect(store.getSnapshot().work.testHistory).toHaveLength(1)
-		expect(store.getSnapshot().work.review).toBeNull()
-		expect(phaseIndex(store.getSnapshot())).toBe(2)
+		expect(parsed.work.deliverableDrafts.interpretation).toEqual(interpretation)
+		expect(parsed.work.deliverableDrafts.report).toEqual(report)
+		expect(parsed.work.deliverableDrafts.report).toMatchObject({
+			notes: [],
+			omitNotes: true,
+		})
 	})
-	it('admite una entrega incompleta, conserva sus fallos y congela los productos', async () => {
-		const { store, key, storage } = setup()
-		await diagnosis(store)
-		await expect(store.run({ kind: 'submit_artifact' })).rejects.toThrow(
-			'Revisa la versión',
-		)
-		store.updateWork({
-			expected: { Q1: 'Comprobaré el acceso a los registros operativos.' },
-			interventionReady: true,
-			interpretation:
-				'La propiedad no se cumple; mi intervención requiere más trabajo.',
-		})
-		await store.run({ kind: 'run_check', checkId: 'Q1' })
-		await store.review()
-		expect(store.getSnapshot().work.review?.Q).toBe(false)
-		await store.run({ kind: 'submit_artifact' })
-		expect(phaseIndex(store.getSnapshot())).toBe(4)
-		await expect(
-			store.run({ kind: 'record_evidence', reference: 'AP-H2' }),
-		).rejects.toThrow('congelada')
-		store.updateWork({
-			interpretation: 'Intento de sobrescribir una prueba congelada.',
-		})
-		expect(store.getSnapshot().work.interpretation).toContain('no se cumple')
+
+	it('reuses a brief test plan across executions and preserves the plan snapshot used before each result', async () => {
+		const { store } = setup()
 		await store.run({
-			kind: 'submit_report',
-			text: 'Informe completo con hechos desconocidos y propiedades pendientes.',
+			kind: 'save_test_plan',
+			question: '¿El servicio usa la configuración guardada?',
+			expectation: 'Cambio observado tras reiniciar.',
+			uncertainty: false,
 		})
+		await store.run({ kind: 'run_check', instrumentId: 'service_state' })
+		await store.run({ kind: 'run_check', instrumentId: 'service_state' })
+		expect(store.getSnapshot().work.testPlan?.version).toBe(1)
+		const observations = store.getSnapshot().state.observations
+		expect(observations).toHaveLength(2)
+		expect(observations[0]?.plan?.planId).toBe('plan-1')
+		expect(observations[0]?.plan?.question).toContain('configuración guardada')
+		expect(observations[1]?.plan?.version).toBe(1)
+		await store.run({
+			kind: 'save_test_plan',
+			question: '¿Cambió el estado tras detener el servicio?',
+			expectation: '',
+			uncertainty: true,
+		})
+		expect(store.getSnapshot().work.testPlan?.version).toBe(2)
+		await store.run({ kind: 'run_check', instrumentId: 'service_state' })
+		const updated = store.getSnapshot().state.observations[2]
+		expect(updated?.plan).toMatchObject({ version: 2, uncertainty: true })
+		expect(store.getSnapshot().state.observations[0]?.plan).toMatchObject({
+			version: 1,
+			question: '¿El servicio usa la configuración guardada?',
+		})
+	})
+
+	it('invalidates current validity when service configuration changes without deleting history or invalidating on text edits', async () => {
+		const { store } = setup()
+		await store.run({ kind: 'run_check', instrumentId: 'service_state' })
+		const observation = store.getSnapshot().state.observations[0]
+		expect(currentObservations(store.getSnapshot())).toHaveLength(1)
+		expect(historicalObservations(store.getSnapshot())).toHaveLength(0)
+		store.updateWork({
+			diagnosisDraft: 'Cambiar una nota no cambia la configuración efectiva.',
+			currentConclusion: 'Texto revisado.',
+		})
+		expect(store.getSnapshot().state.observations[0]?.effectiveVersion).toBe(
+			observation?.effectiveVersion,
+		)
+		expect(currentObservations(store.getSnapshot())).toHaveLength(1)
+		await store.run({ kind: 'stop_service' })
+		expect(store.getSnapshot().state.observations).toHaveLength(1)
+		expect(currentObservations(store.getSnapshot())).toHaveLength(0)
+		expect(historicalObservations(store.getSnapshot())).toHaveLength(1)
+		await store.run({ kind: 'start_service' })
+		// Returning to the exact effective configuration makes that observation
+		// correspond to the current version again; its original bytes are intact.
+		expect(currentObservations(store.getSnapshot())).toHaveLength(1)
+		expect(historicalObservations(store.getSnapshot())).toHaveLength(0)
+		await store.run({
+			kind: 'save_environment',
+			environment: { SETTLEMENT_ARCHIVE_TOKEN: ROTATED_TOKEN },
+		})
+		expect(currentObservations(store.getSnapshot())).toHaveLength(0)
+		expect(historicalObservations(store.getSnapshot())).toHaveLength(1)
+	})
+
+	it('runs an automatic intervention review with three conditions and persists its history', async () => {
+		const { store, key, storage } = setup()
+		expect(store.getSnapshot().state.reviews).toEqual([])
+		expect(latestCurrentReview(store.getSnapshot())).toBeNull()
+		expect(phaseRequirements(store.getSnapshot())[3]).toEqual([
+			['Revisión con la configuración actual', false],
+			['Revisiones anteriores', false],
+		])
+		await store.run({
+			kind: 'save_environment',
+			environment: { SETTLEMENT_ARCHIVE_TOKEN: ROTATED_TOKEN },
+		})
+		await store.run({ kind: 'restart_service' })
+		const reviewed = await store.run({
+			kind: 'run_intervention_review',
+			at: '2026-12-16T10:00:00.000Z',
+			reviewId: 'review-1',
+		})
+		expect(reviewed.reviews).toHaveLength(1)
+		const review = latestCurrentReview(store.getSnapshot())
+		expect(review?.conditions).toHaveLength(3)
+		expect(review).toMatchObject({
+			reviewId: 'review-1',
+			kind: 'automatic',
+			requestedBy: 'student',
+			at: '2026-12-16T10:00:00.000Z',
+			verifierVersion: ANDINAPAY_CASE_VERSIONS.review,
+			dataVersion: ANDINAPAY_CASE_VERSIONS.fixtures,
+			incidents: [],
+		})
+		expect(
+			review?.conditions.every((condition) => condition.status === 'met'),
+		).toBe(true)
+		expect(currentReviews(store.getSnapshot())).toHaveLength(1)
+		expect(historicalReviews(store.getSnapshot())).toHaveLength(0)
+		store.updateWork({
+			diagnosisDraft: 'Editar texto no invalida la revisión técnica.',
+		})
+		expect(currentReviews(store.getSnapshot())).toHaveLength(1)
+		await store.run({
+			kind: 'save_environment',
+			environment: { APP_NAME: 'andinapay2' },
+		})
+		expect(store.getSnapshot().state.reviews).toHaveLength(1)
+		expect(currentReviews(store.getSnapshot())).toHaveLength(0)
+		expect(latestCurrentReview(store.getSnapshot())).toBeNull()
+		expect(historicalReviews(store.getSnapshot())).toHaveLength(1)
+		const restored = createCaseStore(key, storage)
+		const reloaded = restored.getSnapshot()
+		expect(reloaded.state.reviews).toHaveLength(1)
+		expect(reloaded.state.reviews[0]?.effectiveVersion).toBe(
+			review?.effectiveVersion,
+		)
+		expect(reloaded.state.environment.APP_NAME).toBe('andinapay2')
+		expect(reloaded.state.serviceEnvironment?.APP_NAME).toBe(
+			review?.effective.environment.APP_NAME,
+		)
+		await restored.run({ kind: 'run_intervention_review' })
+		expect(
+			latestCurrentReview(restored.getSnapshot())?.conditions,
+		).toContainEqual(
+			expect.objectContaining({
+				conditionId: 'saved_configuration',
+				status: 'not_met',
+			}),
+		)
+	})
+
+	it('does not present an execution-time configuration change as a current review', async () => {
+		const { store, key, storage } = setup()
+		const pending = store.run({
+			kind: 'run_intervention_review',
+			at: '2026-12-16T10:00:00.000Z',
+			reviewId: 'review-race',
+		})
+		await Promise.resolve()
+		const current = store.getSnapshot()
+		storage.setItem(
+			key,
+			JSON.stringify({
+				...current,
+				state: {
+					...current.state,
+					serviceStatus: 'stopped' as const,
+				},
+				revision: current.revision + 1,
+			}),
+		)
+		store.reload()
+		await pending
+		const snapshot = store.getSnapshot()
+		expect(snapshot.state.serviceStatus).toBe('stopped')
+		expect(snapshot.state.reviews).toHaveLength(1)
+		expect(currentReviews(snapshot)).toHaveLength(0)
+		expect(latestCurrentReview(snapshot)).toBeNull()
+		expect(historicalReviews(snapshot)).toHaveLength(1)
+	})
+
+	it('does not turn saving a decision or navigating into a completed intervention', async () => {
+		const { store } = setup()
+		store.markNotice()
+		store.updateWork({ decision: 'Una decisión todavía sin aplicar.' })
+		expect(store.getSnapshot().state.artifactSubmitted).toBe(false)
+		expect(store.getSnapshot().state.reportSubmitted).toBe(false)
+		const requirements = phaseRequirements(store.getSnapshot())
+		expect(requirements[2]).toEqual([['Decisión registrada', true]])
+		expect(store.getSnapshot().state.serviceStatus).toBe('running')
+	})
+
+	it('prepares without freezing, allows further checks and accepts an incomplete final delivery', async () => {
+		const { store, key, storage } = setup()
+		await diagnosis(store)
+		await store.run({ kind: 'run_check', instrumentId: 'service_state' })
+		store.updateWork({
+			currentConclusion:
+				'No conseguí revertir la exposición histórica; el acceso efectivo sigue pendiente.',
+			interpretation:
+				'El servicio está en ejecución y aún usa la credencial publicada.',
+			reportDraft:
+				'Conseguí describir el estado; queda pendiente cambiar la credencial y comprobar la diferencia.',
+		})
+		await store.run({ kind: 'submit_artifact' })
+		expect(store.getSnapshot().state.artifactSubmitted).toBe(false)
+		expect(store.getSnapshot().state.reportSubmitted).toBe(false)
+		// Can still change configuration and run a last check while preparing.
+		await store.run({ kind: 'stop_service' })
+		await store.run({ kind: 'run_check', instrumentId: 'service_state' })
+		expect(store.getSnapshot().state.observations).toHaveLength(2)
+		await store.run({
+			kind: 'submit_delivery',
+			text: store.getSnapshot().work.reportDraft,
+		})
+		expect(store.getSnapshot().state.reportSubmitted).toBe(true)
+		expect(store.getSnapshot().work.delivery?.report).toContain(
+			'queda pendiente',
+		)
+		expect(store.getSnapshot().work.delivery?.tests).toHaveLength(2)
+		await expect(store.run({ kind: 'start_service' })).rejects.toThrow(
+			'cerrado',
+		)
+		await expect(
+			store.run({ kind: 'run_check', instrumentId: 'service_state' }),
+		).rejects.toThrow('cerrado')
 		const restored = createCaseStore(key, storage).getSnapshot()
 		expect(restored.state.reportSubmitted).toBe(true)
-		expect(restored.work.reportDraft).toContain('propiedades pendientes')
-		expect(restored.work.submittedAt).toBeTruthy()
-		expect(restored.work.delivery?.state.reportSubmitted).toBe(false)
+		expect(restored.work.delivery?.report).toContain('queda pendiente')
 		expect(restored.work.deliveryHash).toMatch(/^sha256:[a-f0-9]{64}$/)
-		await expect(
-			store.run({ kind: 'submit_report', text: 'Sobrescritura' }),
-		).rejects.toThrow('cerrado')
 	})
-	it('exige una predicción propia antes de ejecutar una prueba', async () => {
+
+	it('records aid offers separately from shown content with version, text, time and context', async () => {
 		const { store } = setup()
-		await diagnosis(store)
-		await expect(
-			store.run({ kind: 'run_check', checkId: 'B1' }),
-		).rejects.toThrow('resultado esperado')
+		const aid = ANDINAPAY_AIDS.find(
+			(entry) => entry.aidId === 'ap-foco-intervencion',
+		)
+		if (!aid) throw new Error('missing aid fixture')
+		await store.offerAid(aid)
+		const offered = store.getSnapshot().work.aids[0]
+		expect(offered).toMatchObject({
+			aidId: aid.aidId,
+			version: aid.version,
+			level: 'foco',
+			context: aid.context,
+			shownAt: null,
+			text: '',
+		})
+		expect(offered?.offeredAt).toBeTruthy()
+		await store.showAid(aid)
+		const shown = store.getSnapshot().work.aids[0]
+		expect(shown).toMatchObject({
+			aidId: aid.aidId,
+			version: aid.version,
+			text: aid.text,
+			context: aid.context,
+		})
+		expect(shown?.shownAt).toBeTruthy()
+		expect(shown?.requestedAt).toBeTruthy()
+		expect(shown?.effectiveVersion).toBe(
+			andinaPayConfigSignature(store.getSnapshot().state),
+		)
 	})
+
+	it('keeps historical snapshots readable without fabricating plans, aids or current conclusions', async () => {
+		const snapshot = {
+			state: {
+				...createAndinaPayState(),
+				sealedDiagnosis: 'Diagnóstico antiguo.',
+				artifactSubmitted: true,
+			},
+			work: {
+				briefingAcknowledged: true,
+				diagnosisDraft: 'Borrador antiguo.',
+				diagnosisEvidence: [],
+				decision: '',
+				expected: {},
+				interpretation: '',
+				reportDraft: '',
+				interventionReady: false,
+				review: null,
+				submittedAt: null,
+				reportAt: null,
+				testHistory: [
+					{
+						checkId: 'B1',
+						expected: 'Lectura',
+						passed: true,
+						revision: 1,
+						at: '2026-12-01T00:00:00.000Z',
+						state: createAndinaPayState(),
+					},
+				],
+				delivery: null,
+				deliveryHash: null,
+			},
+			noticeRead: true,
+			revision: 3,
+			storageError: null,
+		}
+		const parsed = parseAndinaPaySnapshot(snapshot)
+		expect(parsed.work.currentConclusion).toBe('')
+		expect(parsed.work.testPlan).toBeNull()
+		expect(parsed.work.aids).toEqual([])
+		expect(parsed.work.testHistory).toHaveLength(1)
+		expect(parsed.state.observations).toEqual([])
+		expect(parsed.state.reviews).toEqual([])
+		expect(ANDINAPAY_CASE_VERSIONS.fixtures).toBe('andinapay-fixtures-3')
+	})
+
 	it('informa un fallo de almacenamiento sin perder el trabajo en memoria', async () => {
 		const store = createCaseStore('case', {
 			getItem: () => null,

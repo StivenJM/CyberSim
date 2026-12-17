@@ -20,10 +20,22 @@ import {
 import type { ExerciseReport } from '../core.js'
 import { type AndinaPayKeyId, envelopeFor } from './fixtures.js'
 import {
+	ANDINAPAY_CASE_VERSIONS,
 	ANDINAPAY_CHECKS,
 	ANDINAPAY_EVIDENCE,
+	ANDINAPAY_REVIEW_LIMIT,
+	type AndinaPayEffectiveState,
+	type AndinaPayInstrumentId,
+	type AndinaPayObservation,
+	type AndinaPayPlanSnapshot,
+	type AndinaPayReview,
 	type AndinaPayState,
-	createAndinaPayState,
+	andinaPayConfigSignature,
+	andinaPayReviewConditions,
+	appliedToken,
+	replayAndinaPayObservation,
+	replayAndinaPayReview,
+	restoreAndinaPayState,
 	verifyAndinaPay,
 } from './model.js'
 import {
@@ -32,7 +44,16 @@ import {
 	revisionById,
 } from './repository.js'
 
-export interface AndinaPayTestObservation {
+export type {
+	AndinaPayEffectiveState,
+	AndinaPayInstrumentId,
+	AndinaPayObservation,
+	AndinaPayPlanSnapshot,
+	AndinaPayReview,
+}
+export { ANDINAPAY_CASE_VERSIONS }
+
+export interface LegacyAndinaPayTestObservation {
 	readonly checkId: string
 	readonly expected: string
 	readonly passed: boolean
@@ -42,14 +63,72 @@ export interface AndinaPayTestObservation {
 	readonly replayedPassed?: boolean | null
 }
 
+export type AndinaPayTestObservation =
+	| AndinaPayObservation
+	| LegacyAndinaPayTestObservation
+
+export type AndinaPayAidLevel =
+	| 'uso'
+	| 'proceso'
+	| 'foco'
+	| 'explicacion'
+	| 'resolucion'
+
+export interface AndinaPayAidRecord {
+	readonly aidId: string
+	readonly version: string
+	readonly level: AndinaPayAidLevel
+	readonly title: string
+	readonly criterion: string
+	readonly context: string
+	readonly text: string
+	readonly offeredAt: string
+	readonly requestedAt: string | null
+	readonly shownAt: string | null
+	readonly effectiveVersion: string
+}
+
+export interface AndinaPayTestPlan extends AndinaPayPlanSnapshot {
+	readonly updatedAt: string
+}
+
+export interface AndinaPayObservationReplay {
+	readonly observationId: string
+	readonly outcome: 'completed' | 'instrument_failure'
+	readonly result: string
+	readonly matchesOriginal: boolean
+}
+
+export interface AndinaPayPresentationVersions
+	extends Readonly<Record<string, string>> {
+	readonly task: string
+	readonly form: string
+	readonly fixtures: string
+	readonly engine: string
+	readonly verifier: string
+	readonly rubric: string
+	readonly aids: string
+	readonly batteryId: string
+	readonly instruments: string
+	readonly review: string
+}
+
 export interface AndinaPayTechnicalDelivery {
 	readonly revision: number
 	readonly state: AndinaPayState
 	readonly decision: string
-	readonly expected: Readonly<Record<string, string>>
+	readonly currentConclusion: string
+	readonly plan: AndinaPayTestPlan | null
 	readonly interpretation: string
+	readonly report: string
 	readonly review: ExerciseReport | null
-	readonly tests: readonly AndinaPayTestObservation[]
+	readonly tests: readonly AndinaPayObservation[]
+	readonly observationReplays: readonly AndinaPayObservationReplay[]
+	readonly aids: readonly AndinaPayAidRecord[]
+	readonly versions: AndinaPayPresentationVersions
+	readonly presentedAt: string
+	/** Legacy field retained for old snapshots; never required for new deliveries. */
+	readonly expected?: Readonly<Record<string, string>>
 }
 
 export type AndinaPayNoteRevisionCopy = CaseNoteRevisionCopy
@@ -69,10 +148,15 @@ export interface AndinaPayCaseWork {
 	readonly briefingAcknowledged: boolean
 	readonly diagnosisDraft: string
 	readonly diagnosisEvidence: readonly string[]
+	readonly currentConclusion: string
 	readonly decision: string
+	/** Legacy per-check predictions kept only for old snapshots. */
 	readonly expected: Readonly<Record<string, string>>
+	readonly testPlan: AndinaPayTestPlan | null
+	readonly aids: readonly AndinaPayAidRecord[]
 	readonly interpretation: string
 	readonly reportDraft: string
+	/** Legacy flag retained for old snapshots; new navigation never gates on it. */
 	readonly interventionReady: boolean
 	readonly review: ExerciseReport | null
 	readonly submittedAt: string | null
@@ -86,6 +170,8 @@ export interface AndinaPayCaseWork {
 }
 
 export interface AndinaPayCaseSnapshot {
+	readonly schemaVersion?: 1 | 2
+	readonly versions?: AndinaPayPresentationVersions
 	readonly state: AndinaPayState
 	readonly work: AndinaPayCaseWork
 	readonly noticeRead: boolean
@@ -104,8 +190,11 @@ export function emptyAndinaPayWork(): AndinaPayCaseWork {
 		briefingAcknowledged: false,
 		diagnosisDraft: '',
 		diagnosisEvidence: [],
+		currentConclusion: '',
 		decision: '',
 		expected: {},
+		testPlan: null,
+		aids: [],
 		interpretation: '',
 		reportDraft: '',
 		interventionReady: false,
@@ -142,12 +231,325 @@ function strings(value: unknown, max: number, size: number): value is string[] {
 	)
 }
 
+const aidLevels = ['uso', 'proceso', 'foco', 'explicacion', 'resolucion']
+const instrumentIds = [
+	'service_state',
+	'read_record',
+	'create_operation',
+	'read_historical_copy',
+	'check_current_copy',
+]
+
+function assertPlanSnapshot(
+	value: unknown,
+	label: string,
+): asserts value is AndinaPayPlanSnapshot {
+	assert(isCaseObject(value), `${label}: plan inválido.`)
+	assert(
+		typeof value.planId === 'string' &&
+			value.planId.trim().length > 0 &&
+			value.planId.length <= 100 &&
+			Number.isSafeInteger(value.version) &&
+			Number(value.version) >= 1 &&
+			typeof value.question === 'string' &&
+			value.question.length <= 5000 &&
+			typeof value.expectation === 'string' &&
+			value.expectation.length <= 5000 &&
+			typeof value.uncertainty === 'boolean',
+		`${label}: plan de comprobación inválido.`,
+	)
+}
+
+function isAndinaPayEnvironment(
+	value: unknown,
+): value is Record<string, string> {
+	return (
+		isCaseObject(value) &&
+		Object.entries(value).every(
+			([name, entry]) =>
+				ANDINAPAY_ENV_VARIABLES.some((variable) => variable.name === name) &&
+				typeof entry === 'string' &&
+				entry.length <= 500,
+		)
+	)
+}
+
+function assertServiceEnvironment(
+	value: Record<string, unknown>,
+	label: string,
+) {
+	if (!Object.hasOwn(value, 'serviceEnvironment')) return
+	const environment = value.serviceEnvironment
+	assert(
+		isAndinaPayEnvironment(environment) &&
+			appliedToken({ environment }) === value.serviceToken,
+		`${label}: variables cargadas por el servicio inválidas.`,
+	)
+}
+
+function assertEffectiveState(
+	value: unknown,
+	label: string,
+): asserts value is AndinaPayEffectiveState {
+	assert(isCaseObject(value), `${label}: configuración efectiva inválida.`)
+	const fields = [
+		'headRevision',
+		'index',
+		'staged',
+		'stagedKeys',
+		'keySource',
+		'writerKey',
+		'appPaymentsKey',
+		'retiredKeys',
+		'prevention',
+		'environment',
+		'serviceStatus',
+		'serviceKey',
+		'serviceToken',
+	]
+	if (Object.hasOwn(value, 'serviceEnvironment'))
+		fields.push('serviceEnvironment')
+	assert(
+		Object.keys(value).length === fields.length &&
+			Object.keys(value).every((key) => fields.includes(key)),
+		`${label}: configuración efectiva con campos desconocidos o incompletos.`,
+	)
+	assert(
+		['AP-H1', 'AP-H2', 'AP-H3'].includes(String(value.headRevision)),
+		`${label}: revisión inválida.`,
+	)
+	assert(
+		isCaseObject(value.index) &&
+			Object.keys(value.index).sort().join(',') === 'R01,R02,R03' &&
+			Object.values(value.index).every(
+				(reference) =>
+					isCaseObject(reference) &&
+					knownKey(reference.keyId) &&
+					Number.isInteger(reference.version),
+			),
+		`${label}: índice inválido.`,
+	)
+	assert(
+		Array.isArray(value.stagedKeys) && value.stagedKeys.every(knownKey),
+		`${label}: claves preparadas inválidas.`,
+	)
+	assert(
+		Array.isArray(value.retiredKeys) && value.retiredKeys.every(knownKey),
+		`${label}: claves retiradas inválidas.`,
+	)
+	assert(
+		isCaseObject(value.prevention) &&
+			['head-only', 'history-and-new-diff'].includes(
+				String(value.prevention.scope),
+			) &&
+			['silent-bypass', 'review-required'].includes(
+				String(value.prevention.exceptionPolicy),
+			),
+		`${label}: política preventiva inválida.`,
+	)
+	assert(
+		isAndinaPayEnvironment(value.environment),
+		`${label}: configuración de entorno inválida.`,
+	)
+	assert(
+		knownKey(value.writerKey) &&
+			knownKey(value.appPaymentsKey) &&
+			knownKey(value.serviceKey) &&
+			['running', 'stopped'].includes(String(value.serviceStatus)) &&
+			typeof value.serviceToken === 'string' &&
+			value.serviceToken.length <= 500,
+		`${label}: estado operativo inválido.`,
+	)
+	assertServiceEnvironment(value, label)
+}
+
+function assertObservation(
+	value: unknown,
+	label: string,
+): asserts value is AndinaPayObservation {
+	assert(isCaseObject(value), `${label}: observación inválida.`)
+	const fields = [
+		'observationId',
+		'instrumentId',
+		'instrumentVersion',
+		'input',
+		'outcome',
+		'result',
+		'summary',
+		'at',
+		'revision',
+		'effectiveVersion',
+		'effective',
+		'plan',
+	]
+	assert(
+		Object.keys(value).length === fields.length &&
+			Object.keys(value).every((key) => fields.includes(key)),
+		`${label}: observación con campos desconocidos o incompletos.`,
+	)
+	assert(
+		typeof value.observationId === 'string' &&
+			value.observationId.trim().length > 0 &&
+			value.observationId.length <= 100 &&
+			typeof value.instrumentId === 'string' &&
+			instrumentIds.includes(value.instrumentId) &&
+			typeof value.instrumentVersion === 'string' &&
+			value.instrumentVersion.length <= 100 &&
+			isCaseObject(value.input) &&
+			Object.entries(value.input).every(
+				([key, entry]) =>
+					typeof key === 'string' &&
+					typeof entry === 'string' &&
+					entry.length <= 200,
+			) &&
+			(value.outcome === 'completed' ||
+				value.outcome === 'instrument_failure') &&
+			typeof value.result === 'string' &&
+			value.result.length <= 200 &&
+			typeof value.summary === 'string' &&
+			value.summary.length <= 1000 &&
+			typeof value.at === 'string' &&
+			Number.isFinite(Date.parse(value.at)) &&
+			Number.isSafeInteger(value.revision) &&
+			Number(value.revision) >= 1 &&
+			typeof value.effectiveVersion === 'string' &&
+			value.effectiveVersion.length > 0 &&
+			value.effectiveVersion.length <= 128,
+		`${label}: datos de observación inválidos.`,
+	)
+	if (value.plan !== null) assertPlanSnapshot(value.plan, `${label}.plan`)
+	assertEffectiveState(value.effective, `${label}.effective`)
+	assert(
+		value.effectiveVersion ===
+			andinaPayConfigSignature(value.effective as AndinaPayEffectiveState),
+		`${label}: la versión efectiva no coincide con su configuración.`,
+	)
+}
+
+const reviewStatuses = ['met', 'not_met', 'incident']
+
+function assertReview(
+	value: unknown,
+	label: string,
+): asserts value is AndinaPayReview {
+	assert(isCaseObject(value), `${label}: revisión inválida.`)
+	const fields = [
+		'reviewId',
+		'kind',
+		'requestedBy',
+		'at',
+		'verifierVersion',
+		'dataVersion',
+		'effectiveVersion',
+		'effective',
+		'conditions',
+		'incidents',
+		'revision',
+	]
+	assert(
+		Object.keys(value).length === fields.length &&
+			Object.keys(value).every((key) => fields.includes(key)),
+		`${label}: revisión con campos desconocidos o incompletos.`,
+	)
+	assert(
+		typeof value.reviewId === 'string' &&
+			value.reviewId.trim().length > 0 &&
+			value.reviewId.length <= 100 &&
+			value.kind === 'automatic' &&
+			value.requestedBy === 'student' &&
+			typeof value.at === 'string' &&
+			Number.isFinite(Date.parse(value.at)) &&
+			typeof value.verifierVersion === 'string' &&
+			value.verifierVersion.length > 0 &&
+			value.verifierVersion.length <= 100 &&
+			typeof value.dataVersion === 'string' &&
+			value.dataVersion.length > 0 &&
+			value.dataVersion.length <= 100 &&
+			typeof value.effectiveVersion === 'string' &&
+			value.effectiveVersion.length > 0 &&
+			value.effectiveVersion.length <= 128 &&
+			Number.isSafeInteger(value.revision) &&
+			Number(value.revision) >= 1,
+		`${label}: datos de revisión inválidos.`,
+	)
+	const definitions = andinaPayReviewConditions(value.verifierVersion)
+	assert(definitions, `${label}: versión de revisión no admitida.`)
+	assertEffectiveState(value.effective, `${label}.effective`)
+	assert(
+		value.effectiveVersion ===
+			andinaPayConfigSignature(value.effective as AndinaPayEffectiveState),
+		`${label}: la identificación de la configuración revisada no coincide.`,
+	)
+	assert(
+		Array.isArray(value.conditions) &&
+			value.conditions.length === definitions.length &&
+			value.conditions.every(
+				(entry, index) =>
+					isCaseObject(entry) &&
+					Object.keys(entry).length === 3 &&
+					entry.conditionId === definitions[index]?.id &&
+					typeof entry.status === 'string' &&
+					reviewStatuses.includes(entry.status) &&
+					typeof entry.summary === 'string' &&
+					entry.summary.length > 0 &&
+					entry.summary.length <= 500,
+			),
+		`${label}: resultados de condición inválidos.`,
+	)
+	assert(
+		Array.isArray(value.incidents) &&
+			value.incidents.length <= definitions.length &&
+			value.incidents.every(
+				(entry) => typeof entry === 'string' && entry.length <= 500,
+			),
+		`${label}: incidencias de revisión inválidas.`,
+	)
+}
+
+function assertAidRecord(
+	value: unknown,
+	label: string,
+): asserts value is AndinaPayAidRecord {
+	assert(isCaseObject(value), `${label}: registro de ayuda inválido.`)
+	assert(
+		typeof value.aidId === 'string' &&
+			value.aidId.trim().length > 0 &&
+			value.aidId.length <= 100 &&
+			typeof value.version === 'string' &&
+			value.version.length > 0 &&
+			value.version.length <= 100 &&
+			typeof value.level === 'string' &&
+			aidLevels.includes(value.level) &&
+			typeof value.title === 'string' &&
+			value.title.length <= 300 &&
+			typeof value.criterion === 'string' &&
+			value.criterion.length <= 300 &&
+			typeof value.context === 'string' &&
+			value.context.length <= 200 &&
+			typeof value.text === 'string' &&
+			value.text.length <= 10_000 &&
+			typeof value.offeredAt === 'string' &&
+			Number.isFinite(Date.parse(value.offeredAt)) &&
+			(value.requestedAt === null ||
+				(typeof value.requestedAt === 'string' &&
+					Number.isFinite(Date.parse(value.requestedAt)))) &&
+			(value.shownAt === null ||
+				(typeof value.shownAt === 'string' &&
+					Number.isFinite(Date.parse(value.shownAt)))) &&
+			typeof value.effectiveVersion === 'string' &&
+			value.effectiveVersion.length <= 128,
+		`${label}: ayuda con datos inválidos.`,
+	)
+}
+
 /** Validate the closed simulation state before passing it to cryptographic code. */
 export function assertAndinaPayState(
 	value: unknown,
 ): asserts value is AndinaPayState {
 	assert(isCaseObject(value), 'La configuración debe ser un objeto.')
-	const fields = Object.keys(createAndinaPayState())
+	const fields = Object.keys(restoreAndinaPayState(undefined))
+	if (Object.hasOwn(value, 'serviceEnvironment'))
+		fields.push('serviceEnvironment')
 	assert(
 		Object.keys(value).length === fields.length &&
 			Object.keys(value).every((key) => fields.includes(key)),
@@ -243,23 +645,15 @@ export function assertAndinaPayState(
 			knownKey(value.serviceKey),
 		'Estado del servicio inválido.',
 	)
-	const declaredEnvironment = new Set(
-		ANDINAPAY_ENV_VARIABLES.map((variable) => variable.name),
-	)
 	assert(
-		isCaseObject(value.environment) &&
-			Object.entries(value.environment).every(
-				([name, entry]) =>
-					declaredEnvironment.has(name) &&
-					typeof entry === 'string' &&
-					entry.length <= 500,
-			),
+		isAndinaPayEnvironment(value.environment),
 		'Configuración de entorno inválida.',
 	)
 	assert(
 		typeof value.serviceToken === 'string' && value.serviceToken.length <= 500,
 		'Token del servicio inválido.',
 	)
+	assertServiceEnvironment(value, 'Estado del servicio')
 	assert(
 		Array.isArray(value.checks) &&
 			value.checks.length <= ANDINAPAY_CHECKS.length &&
@@ -272,7 +666,32 @@ export function assertAndinaPayState(
 			) &&
 			new Set(value.checks.map((entry) => entry.checkId)).size ===
 				value.checks.length,
-		'Pruebas actuales inválidas.',
+		'Pruebas heredadas inválidas.',
+	)
+	assert(
+		Array.isArray(value.observations) && value.observations.length <= 300,
+		'Observaciones del expediente inválidas.',
+	)
+	value.observations.forEach((observation, index) => {
+		assertObservation(observation, `state.observations[${index}]`)
+	})
+	assert(
+		value.observations.every(
+			(observation, index) => observation.revision === index + 1,
+		),
+		'Las observaciones deben conservar su orden de ejecución.',
+	)
+	assert(
+		Array.isArray(value.reviews) &&
+			value.reviews.length <= ANDINAPAY_REVIEW_LIMIT,
+		'Revisiones de la intervención inválidas.',
+	)
+	value.reviews.forEach((review, index) => {
+		assertReview(review, `state.reviews[${index}]`)
+	})
+	assert(
+		value.reviews.every((review, index) => review.revision === index + 1),
+		'Las revisiones deben conservar su orden de ejecución.',
 	)
 	assert(strings(value.audit, 5000, 500), 'Historial de operaciones inválido.')
 }
@@ -282,6 +701,8 @@ export function parseAndinaPaySnapshot(value: unknown): AndinaPayCaseSnapshot {
 	assert(
 		Object.keys(value).every((key) =>
 			[
+				'schemaVersion',
+				'versions',
 				'state',
 				'work',
 				'noticeRead',
@@ -292,12 +713,11 @@ export function parseAndinaPaySnapshot(value: unknown): AndinaPayCaseSnapshot {
 		),
 		'Expediente con campos desconocidos.',
 	)
-	const stateValue = {
-		...createAndinaPayState(),
-		...(isCaseObject(value.state) ? value.state : {}),
-	}
+	const stateValue = restoreAndinaPayState(
+		isCaseObject(value.state) ? value.state : undefined,
+	)
 	assertAndinaPayState(stateValue)
-	assert(isCaseObject(value.work), 'Faltan los productos de las fases.')
+	assert(isCaseObject(value.work), 'Faltan los productos del expediente.')
 	const allowedWorkKeys = Object.keys(emptyAndinaPayWork())
 	assert(
 		Object.keys(value.work).every((key) => allowedWorkKeys.includes(key)),
@@ -314,6 +734,7 @@ export function parseAndinaPaySnapshot(value: unknown): AndinaPayCaseSnapshot {
 	}
 	for (const key of [
 		'diagnosisDraft',
+		'currentConclusion',
 		'decision',
 		'interpretation',
 		'reportDraft',
@@ -351,18 +772,43 @@ export function parseAndinaPaySnapshot(value: unknown): AndinaPayCaseSnapshot {
 		isCaseObject(work.expected) &&
 			Object.keys(work.expected).length <= 10 &&
 			Object.entries(work.expected).every(
-				([id, text]) =>
-					(ANDINAPAY_CHECKS as readonly string[]).includes(id) &&
-					typeof text === 'string' &&
-					text.length <= 5000,
+				([, text]) => typeof text === 'string' && text.length <= 5000,
 			),
-		'Predicciones de prueba inválidas.',
+		'Predicciones heredadas inválidas.',
 	)
+	assert(
+		work.testPlan === null ||
+			(isCaseObject(work.testPlan) &&
+				(() => {
+					assertPlanSnapshot(work.testPlan, 'work.testPlan')
+					assert(
+						typeof (work.testPlan as AndinaPayTestPlan).updatedAt ===
+							'string' &&
+							Number.isFinite(
+								Date.parse((work.testPlan as AndinaPayTestPlan).updatedAt),
+							),
+						'Plan de comprobación sin fecha válida.',
+					)
+					return true
+				})()),
+		'Plan de comprobación inválido.',
+	)
+	assert(
+		Array.isArray(work.aids) && work.aids.length <= 500,
+		'Registro de ayudas inválido.',
+	)
+	work.aids.forEach((aid, index) => {
+		assertAidRecord(aid, `work.aids[${index}]`)
+	})
 	assert(
 		Array.isArray(work.testHistory) && work.testHistory.length <= 300,
 		'Se admiten hasta 300 ejecuciones conservadas por expediente.',
 	)
-	for (const test of work.testHistory) {
+	work.testHistory.forEach((test, index) => {
+		if (isCaseObject(test) && 'instrumentId' in test) {
+			assertObservation(test, `work.testHistory[${index}]`)
+			return
+		}
 		assert(
 			isCaseObject(test) &&
 				Object.keys(test).every((key) =>
@@ -384,10 +830,15 @@ export function parseAndinaPaySnapshot(value: unknown): AndinaPayCaseSnapshot {
 				Number(test.revision) >= 0 &&
 				typeof test.at === 'string' &&
 				Number.isFinite(Date.parse(test.at)),
-			'Ejecución de prueba inválida.',
+			'Ejecución de prueba heredada inválida.',
 		)
-		if (test.state !== undefined) assertAndinaPayState(test.state)
-	}
+		if (test.state !== undefined) {
+			const legacyState = restoreAndinaPayState(
+				isCaseObject(test.state) ? test.state : undefined,
+			)
+			assertAndinaPayState(legacyState)
+		}
+	})
 	assert(
 		typeof value.noticeRead === 'boolean' &&
 			Number.isSafeInteger(value.revision) &&
@@ -395,6 +846,11 @@ export function parseAndinaPaySnapshot(value: unknown): AndinaPayCaseSnapshot {
 			(value.storageError === null || typeof value.storageError === 'string'),
 		'Metadatos del expediente inválidos.',
 	)
+	if (value.schemaVersion !== undefined)
+		assert(
+			value.schemaVersion === 1 || value.schemaVersion === 2,
+			'Versión de expediente desconocida.',
+		)
 	assert(
 		new TextEncoder().encode(JSON.stringify(value)).length <= 1_500_000,
 		'El expediente supera 1,5 MB. Exporta la copia local y registra una incidencia.',
@@ -414,6 +870,61 @@ function configuration(state: AndinaPayState) {
 	}
 }
 
+function mergeAids(
+	previous: readonly AndinaPayAidRecord[],
+	candidate: readonly AndinaPayAidRecord[],
+): AndinaPayAidRecord[] {
+	const byKey = new Map<string, AndinaPayAidRecord>()
+	for (const aid of previous) {
+		byKey.set(`${aid.aidId}:${aid.version}:${aid.offeredAt}`, aid)
+	}
+	for (const aid of candidate) {
+		const key = `${aid.aidId}:${aid.version}:${aid.offeredAt}`
+		const existing = byKey.get(key)
+		if (!existing) {
+			byKey.set(key, aid)
+			continue
+		}
+		// A later snapshot may convert an offer into a shown exposure. Never
+		// erase a previous showing timestamp.
+		byKey.set(key, {
+			...existing,
+			...aid,
+			requestedAt: aid.requestedAt ?? existing.requestedAt,
+			shownAt: aid.shownAt ?? existing.shownAt,
+			text: aid.shownAt !== null || aid.text.trim() ? aid.text : existing.text,
+		})
+	}
+	return [...byKey.values()]
+}
+
+function presentationVersions(): AndinaPayPresentationVersions {
+	return { ...ANDINAPAY_CASE_VERSIONS }
+}
+
+async function validateReviewResults(
+	reviews: readonly AndinaPayReview[],
+): Promise<void> {
+	for (const review of reviews) {
+		assert(
+			review.dataVersion === ANDINAPAY_CASE_VERSIONS.fixtures,
+			'La revisión usa una versión de verificador o datos no admitida.',
+		)
+		const replay = await replayAndinaPayReview(review)
+		assert(
+			computeAttemptContentHash({
+				conditions: replay.conditions,
+				incidents: replay.incidents,
+			}) ===
+				computeAttemptContentHash({
+					conditions: review.conditions,
+					incidents: review.incidents,
+				}),
+			'Los resultados de la revisión no coinciden con la configuración registrada.',
+		)
+	}
+}
+
 /** Normalize confirmations on the server; text quality remains a human judgment. */
 export async function prepareAndinaPaySnapshot(input: {
 	readonly snapshot: unknown
@@ -427,25 +938,18 @@ export async function prepareAndinaPaySnapshot(input: {
 	report: ExerciseReport | null
 }> {
 	const candidate = parseAndinaPaySnapshot(input.snapshot)
+	await validateReviewResults(candidate.state.reviews)
 	const previous = input.previous
-	// Older rows predate `environment`/`serviceToken`; backfill them before
-	// comparing so a delivery frozen with the former format stays resubmittable.
+	// Older rows predate newer fields; backfill them before comparing so a
+	// historical delivery remains readable and resubmittable.
 	const previousState: AndinaPayState | null = previous
-		? { ...createAndinaPayState(), ...previous.state }
+		? restoreAndinaPayState(previous.state)
 		: null
-	const diagnosis =
+	const storedDiagnosis =
 		previousState?.sealedDiagnosis ?? input.legacyDiagnosis ?? null
-	if (diagnosis !== null && candidate.state.sealedDiagnosis !== diagnosis)
-		throw new Error('No se puede cambiar el diagnóstico inicial sellado.')
-	if (
-		diagnosis === null &&
-		candidate.state.sealedDiagnosis !== null &&
-		input.checkpoint !== 'diagnosis'
-	)
-		throw new Error('El diagnóstico necesita confirmación del servidor.')
 	let state: AndinaPayState = {
 		...candidate.state,
-		sealedDiagnosis: diagnosis,
+		sealedDiagnosis: storedDiagnosis,
 		artifactSubmitted: previousState?.artifactSubmitted ?? false,
 		reportSubmitted: previousState?.reportSubmitted ?? false,
 	}
@@ -456,6 +960,7 @@ export async function prepareAndinaPaySnapshot(input: {
 		reportAt: previous?.work.reportAt ?? null,
 		delivery: previous?.work.delivery ?? null,
 		deliveryHash: previous?.work.deliveryHash ?? null,
+		aids: mergeAids(previous?.work.aids ?? [], candidate.work.aids),
 		deliverables: {
 			diagnosis: previous?.work.deliverables.diagnosis ?? null,
 			decision: previous?.work.deliverables.decision ?? null,
@@ -488,18 +993,22 @@ export async function prepareAndinaPaySnapshot(input: {
 	if (!previousState?.artifactSubmitted) {
 		work = {
 			...work,
-			testHistory: work.testHistory.map((test) => ({
-				...test,
-				replayedPassed: null,
-			})),
+			testHistory: candidate.state.observations,
 			review: work.review === null ? null : await verifyAndinaPay(state),
 		}
 	}
-	if (previous && previousState?.artifactSubmitted) {
+	if (
+		previous &&
+		previousState?.artifactSubmitted &&
+		!previousState.reportSubmitted
+	) {
+		// Historical attempts frozen at the former technical checkpoint keep
+		// their old immutability contract; only the pending final report can be
+		// added, and its stored bytes are never rewritten.
 		assert(
 			computeAttemptContentHash(configuration(candidate.state)) ===
 				computeAttemptContentHash(configuration(previousState)),
-			'La entrega técnica está congelada.',
+			'La entrega técnica histórica está congelada.',
 		)
 		for (const field of [
 			'decision',
@@ -510,11 +1019,12 @@ export async function prepareAndinaPaySnapshot(input: {
 			assert(
 				computeAttemptContentHash(candidate.work[field]) ===
 					computeAttemptContentHash(previous.work[field]),
-				'No se pueden sustituir productos de la entrega técnica.',
+				'No se pueden sustituir productos de la entrega técnica histórica.',
 			)
 		state = previousState
 		work = {
 			...previous.work,
+			aids: mergeAids(previous.work.aids, candidate.work.aids),
 			reportDraft: candidate.work.reportDraft,
 			deliverableDrafts: {
 				...previous.work.deliverableDrafts,
@@ -531,10 +1041,6 @@ export async function prepareAndinaPaySnapshot(input: {
 					: work.diagnosisDraft.trim()),
 			'Consulta el aviso y selecciona al menos una nota o indica que no usarás notas.',
 		)
-		assert(
-			diagnosis === null || diagnosis === work.diagnosisDraft.trim(),
-			'El diagnóstico inicial anterior debe conservarse.',
-		)
 		state = { ...state, sealedDiagnosis: work.diagnosisDraft.trim() }
 		work = {
 			...work,
@@ -550,81 +1056,127 @@ export async function prepareAndinaPaySnapshot(input: {
 		}
 	}
 	if (input.checkpoint === 'technical') {
-		assert(
-			diagnosis !== null &&
-				work.decision.trim() &&
-				work.interventionReady &&
-				work.interpretation.trim() &&
-				state.checks.length,
-			'Conserva diagnóstico, decisión, pruebas e interpretación antes de entregar.',
-		)
-		assert(
-			state.checks.every((test) => work.expected[test.checkId]?.trim()),
-			'Cada prueba elegida necesita su predicción.',
-		)
-		report = await verifyAndinaPay(state)
-		// Keep client observations and server replays distinct, including legacy tests.
-		const cache = new Map<string, ExerciseReport>()
-		const tests: AndinaPayTestObservation[] = []
-		for (const test of work.testHistory) {
-			let replayedPassed: boolean | null = null
-			if (test.state) {
-				const hash = computeAttemptContentHash(test.state)
-				const replay = cache.get(hash) ?? (await verifyAndinaPay(test.state))
-				cache.set(hash, replay)
-				replayedPassed =
-					replay.checks.find((check) => check.id === test.checkId)?.passed ??
-					false
-			}
-			tests.push({ ...test, replayedPassed })
-		}
-		state = { ...state, artifactSubmitted: true }
-		const delivery: AndinaPayTechnicalDelivery = {
-			revision: input.serverRevision,
-			state,
-			decision: work.decision,
-			expected: work.expected,
-			interpretation: work.interpretation,
-			review: report,
-			tests,
+		// Preview/preparation checkpoint: it records the current work without
+		// freezing configuration, observations or explanation.
+		state = {
+			...state,
+			artifactSubmitted: previousState?.artifactSubmitted ?? false,
+			reportSubmitted: previousState?.reportSubmitted ?? false,
 		}
 		work = {
 			...work,
-			testHistory: tests,
-			review: report,
-			submittedAt: input.storedAt,
-			delivery,
-			deliveryHash: computeAttemptContentHash(delivery),
-			deliverables: {
-				...work.deliverables,
-				decision:
-					work.deliverables.decision ?? work.deliverableDrafts.decision ?? null,
-				interpretation:
-					work.deliverables.interpretation ??
-					work.deliverableDrafts.interpretation ??
-					null,
-			},
+			testHistory: state.observations,
 		}
 	}
 	if (input.checkpoint === 'report') {
-		assert(
-			previous?.state.artifactSubmitted && work.reportDraft.trim(),
-			'Primero entrega la versión técnica y después el informe.',
-		)
-		state = { ...state, reportSubmitted: true }
-		work = {
-			...work,
-			reportDraft: work.reportDraft.trim(),
-			reportAt: input.storedAt,
-			deliverables: {
-				...work.deliverables,
-				report:
-					work.deliverables.report ?? work.deliverableDrafts.report ?? null,
-			},
+		if (previousState?.artifactSubmitted && !previousState.reportSubmitted) {
+			// Legacy report after a historical frozen technical delivery.
+			assert(
+				work.reportDraft.trim(),
+				'Primero entrega la versión técnica histórica y después el informe.',
+			)
+			state = { ...state, reportSubmitted: true }
+			work = {
+				...work,
+				reportDraft: work.reportDraft.trim(),
+				reportAt: input.storedAt,
+				deliverables: {
+					...work.deliverables,
+					report:
+						work.deliverables.report ?? work.deliverableDrafts.report ?? null,
+				},
+			}
+		} else {
+			// Single final closure: the student presents the set only after
+			// previewing it. The diagnosis is a single editable product; its
+			// latest revision is captured here without requiring an earlier seal.
+			const finalDiagnosis =
+				work.diagnosisDraft.trim() ||
+				(work.deliverables.diagnosis
+					? selectionText(work.deliverables.diagnosis).trim()
+					: '') ||
+				(work.deliverableDrafts.diagnosis
+					? selectionText(work.deliverableDrafts.diagnosis).trim()
+					: '') ||
+				(work.currentConclusion.trim() || storedDiagnosis || '').trim()
+			const finalText =
+				work.reportDraft.trim() || work.interpretation.trim() || finalDiagnosis
+			assert(
+				finalText,
+				'La entrega necesita una explicación final o una declaración de lo conseguido y lo pendiente.',
+			)
+			const currentConclusion = finalDiagnosis || finalText
+			report = await verifyAndinaPay(state)
+			const observationReplays: AndinaPayObservationReplay[] = []
+			for (const observation of state.observations) {
+				const replay = await replayAndinaPayObservation(observation)
+				observationReplays.push({
+					observationId: observation.observationId,
+					outcome: replay.outcome,
+					result: replay.result,
+					matchesOriginal:
+						replay.outcome === observation.outcome &&
+						replay.result === observation.result,
+				})
+			}
+			state = {
+				...state,
+				sealedDiagnosis: finalDiagnosis,
+				artifactSubmitted: true,
+				reportSubmitted: true,
+			}
+			const delivery: AndinaPayTechnicalDelivery = {
+				revision: input.serverRevision,
+				state,
+				decision: work.decision,
+				currentConclusion,
+				plan: work.testPlan,
+				interpretation: work.interpretation,
+				report: finalText,
+				review: report,
+				tests: state.observations,
+				observationReplays,
+				aids: work.aids,
+				versions: presentationVersions(),
+				presentedAt: input.storedAt,
+				expected: work.expected,
+			}
+			work = {
+				...work,
+				diagnosisDraft: finalDiagnosis,
+				diagnosisEvidence: [...state.evidence],
+				reportDraft: finalText,
+				currentConclusion,
+				testHistory: state.observations,
+				review: report,
+				submittedAt: input.storedAt,
+				reportAt: input.storedAt,
+				delivery,
+				deliveryHash: computeAttemptContentHash(delivery),
+				deliverables: {
+					...work.deliverables,
+					diagnosis:
+						work.deliverableDrafts.diagnosis ??
+						work.deliverables.diagnosis ??
+						null,
+					decision:
+						work.deliverables.decision ??
+						work.deliverableDrafts.decision ??
+						null,
+					interpretation:
+						work.deliverables.interpretation ??
+						work.deliverableDrafts.interpretation ??
+						null,
+					report:
+						work.deliverables.report ?? work.deliverableDrafts.report ?? null,
+				},
+			}
 		}
 	}
 	return {
 		snapshot: {
+			schemaVersion: 2,
+			versions: presentationVersions(),
 			state,
 			work,
 			noticeRead: candidate.noticeRead,
@@ -656,7 +1208,7 @@ export async function prepareAndinaPaySnapshot(input: {
 				assert(content, 'No se pudo recuperar el contenido de una referencia.')
 				return {
 					reference,
-					version: revision?.hash ?? 'andinapay-fixtures-1',
+					version: revision?.hash ?? ANDINAPAY_CASE_VERSIONS.fixtures,
 					contentHash: computeAttemptContentHash(content),
 					content,
 				}

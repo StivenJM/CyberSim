@@ -111,6 +111,12 @@ export interface AttemptTest {
 	readonly outcome: EvidenceOutcome
 	readonly fixtureId?: string
 	readonly expectedRevision?: number
+	/** Student instrument and observed input, kept apart from the server battery. */
+	readonly instrumentId?: string
+	readonly input?: string
+	readonly observedResult?: string
+	readonly observedAt?: string
+	readonly effectiveVersion?: string
 }
 
 export interface AidSegment {
@@ -470,6 +476,22 @@ function validateTests(value: unknown, errors: string[]): void {
 			errors.push(
 				`tests[${index}].outcome: unsupported outcome "${String(entry.outcome)}"`,
 			)
+		}
+		for (const field of [
+			'instrumentId',
+			'input',
+			'observedResult',
+			'effectiveVersion',
+		] as const) {
+			if (entry[field] !== undefined && typeof entry[field] !== 'string') {
+				errors.push(`tests[${index}].${field}: must be a string`)
+			}
+		}
+		if (
+			entry.observedAt !== undefined &&
+			(typeof entry.observedAt !== 'string' || !isIsoDate(entry.observedAt))
+		) {
+			errors.push(`tests[${index}].observedAt: must be an ISO date`)
 		}
 	})
 }

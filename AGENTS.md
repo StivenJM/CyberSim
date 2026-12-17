@@ -18,3 +18,12 @@ Antes de modificar código, pruebas, ejercicios, contratos, infraestructura o wo
 - Toda modificación DEBE cerrarse con el informe de validación y la Definition of Done del estándar, distinguiendo evidencias locales de validaciones remotas pendientes. Sin autorización expresa, el agente NO DEBE hacer push ni merge.
 
 No dupliques el estándar en este archivo; consulta siempre la guía completa antes de actuar.
+
+## Diseño y rediseño de ejercicios
+
+Antes de crear o rediseñar fases, orientación, ayudas, comprobaciones visibles o productos del estudiante, consultar y aplicar ambas referencias de autoría:
+
+- [Estándar de fases, revisión y entrega](docs/guides/estandar-de-fases-de-ejercicios.md).
+- [Guía de orientación, ayudas y evidencias](docs/guides/diseno-de-orientacion-ayudas-y-evidencias.md).
+
+Su adopción documental no implica que los ejercicios actuales ya las cumplan ni autoriza modificar el tutorial o intentos históricos. Registrar las brechas al adaptar un ejercicio. El estándar de testing conserva su autoridad sobre validación de software.

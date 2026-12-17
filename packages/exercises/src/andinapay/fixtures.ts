@@ -1,5 +1,13 @@
+import {
+	ANDINAPAY_REPORTED_CARD_ROWS,
+	type AndinaPayReportedCardRow,
+} from './card-export.js'
+import { ANDINAPAY_CURRENT_ENVELOPES } from './fixtures-current.js'
+
 /**
- * Public laboratory fixtures from `docs/project/ejercicios/cwe-321-andinapay.md`.
+ * Current public laboratory fixtures use the incident mail's card rows.
+ * The original SYN/token payloads and envelopes are retained only for replay
+ * of old observations; they are not the current exercise dataset.
  *
  * AES-256-GCM, 12-byte IV, 16-byte tag, lowercase hex with no prefix, UTF-8
  * plaintext and AAD with no BOM and no trailing newline. These values are
@@ -32,15 +40,17 @@ export const ANDINAPAY_KEYS: Readonly<Record<AndinaPayKeyId, string>> = {
 		'404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f',
 }
 
-export const ANDINAPAY_PLAINTEXT: Readonly<Record<AndinaPayRecordId, string>> =
-	{
-		R01: '{"id":"R01","document":"SYN-001","cardToken":"tok_demo_A"}',
-		R02: '{"id":"R02","document":"SYN-002","cardToken":"tok_demo_B"}',
-		R03: '{"id":"R03","document":"SYN-003","cardToken":"tok_demo_C"}',
-		R04: '{"id":"R04","document":"SYN-004","cardToken":"tok_demo_D"}',
-	}
+/** Preserved only for replaying observations from instruments version 1. */
+export const ANDINAPAY_LEGACY_PLAINTEXT: Readonly<
+	Record<AndinaPayRecordId, string>
+> = {
+	R01: '{"id":"R01","document":"SYN-001","cardToken":"tok_demo_A"}',
+	R02: '{"id":"R02","document":"SYN-002","cardToken":"tok_demo_B"}',
+	R03: '{"id":"R03","document":"SYN-003","cardToken":"tok_demo_C"}',
+	R04: '{"id":"R04","document":"SYN-004","cardToken":"tok_demo_D"}',
+}
 
-export const ANDINAPAY_ENVELOPES: readonly CipherEnvelope[] = [
+export const ANDINAPAY_LEGACY_ENVELOPES: readonly CipherEnvelope[] = [
 	{
 		recordId: 'R01',
 		keyId: 'legacy-demo',
@@ -113,12 +123,44 @@ export const ANDINAPAY_ENVELOPES: readonly CipherEnvelope[] = [
 	},
 ]
 
+/** Rxx keys are private model slots; public ids and values come from the mail. */
+export const ANDINAPAY_RECORD_ROWS: Readonly<
+	Record<AndinaPayRecordId, AndinaPayReportedCardRow>
+> = {
+	R01: ANDINAPAY_REPORTED_CARD_ROWS[0],
+	R02: ANDINAPAY_REPORTED_CARD_ROWS[1],
+	R03: ANDINAPAY_REPORTED_CARD_ROWS[2],
+	R04: ANDINAPAY_REPORTED_CARD_ROWS[3],
+}
+
+export function andinaPayRecordLabel(record: string): string {
+	const row = ANDINAPAY_RECORD_ROWS[record as AndinaPayRecordId]
+	return row ? `${row.id} — ${row.customerName}` : record
+}
+
+export const ANDINAPAY_PLAINTEXT: Readonly<Record<AndinaPayRecordId, string>> =
+	Object.fromEntries(
+		Object.entries(ANDINAPAY_RECORD_ROWS).map(([record, row]) => [
+			record,
+			JSON.stringify({
+				id: row.id,
+				nombre_cliente: row.customerName,
+				num_tarjeta: row.cardNumber,
+				fecha_vencimiento: row.expiry,
+			}),
+		]),
+	) as Record<AndinaPayRecordId, string>
+
+export const ANDINAPAY_ENVELOPES: readonly CipherEnvelope[] =
+	ANDINAPAY_CURRENT_ENVELOPES
+
 export function envelopeFor(
 	recordId: AndinaPayRecordId,
 	keyId: AndinaPayKeyId,
 	version: number,
+	legacy = false,
 ): CipherEnvelope | undefined {
-	return ANDINAPAY_ENVELOPES.find(
+	return (legacy ? ANDINAPAY_LEGACY_ENVELOPES : ANDINAPAY_ENVELOPES).find(
 		(envelope) =>
 			envelope.recordId === recordId &&
 			envelope.keyId === keyId &&

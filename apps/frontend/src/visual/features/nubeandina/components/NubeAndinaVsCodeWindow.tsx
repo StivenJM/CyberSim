@@ -1,7 +1,10 @@
 import {
 	ND_DEPENDENCY_CATALOG,
+	ND_DEPENDENCY_INITIAL,
+	type NdCommit,
+	type NdDependency,
 	type NdDiff,
-	type NdRevision,
+	ndRevisionVersionLabel,
 } from '@cybersim/exercises'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
@@ -17,33 +20,68 @@ import {
 	ndRevisionRef,
 } from '../activity'
 import {
+	ND_DEPENDENCY_TITLE,
 	ND_EDIT_SCOPE,
 	ND_FILE_CONTENTS,
 	ND_LOCK_PATH,
 	ND_LOG_PATH,
 	ND_PROJECT_FILES,
+	ND_PUBLICATION_TITLE,
 	ND_PUBLISH_EAGER,
 	ND_PUBLISH_PATH,
 	ND_PUBLISH_STAGED,
+	ND_PUBLISH_TITLE,
 	ND_README_PATH,
 	ND_RESTORE_CODE,
 	ND_RESTORE_PATH,
+	ND_RESTORE_TITLE,
 } from '../data/project'
-import { dependencyLabel, publicationLabel } from '../engine'
+import { publicationLabel } from '../engine'
 import { useNubeAndinaCase } from '../hooks/useNubeAndinaCase'
 import styles from '../styles/NubeAndinaEditor.module.css'
 
 const ALTERNATIVES: readonly {
 	readonly id: NdDiff
+	readonly optionLabel: string
 	readonly label: string
 }[] = [
-	{ id: 'N0', label: 'Mantener el flujo actual' },
-	{ id: 'N1', label: 'Comprobar el autenticador al finalizar' },
-	{ id: 'N2', label: 'Comprobar el autenticador y el tipo principal' },
-	{ id: 'N3', label: 'Restaurar campos de datos definidos' },
-	{ id: 'N4', label: 'Resolver una referencia de sesión' },
-	{ id: 'N6', label: 'Reconstruir un conjunto delimitado de tipos' },
+	{
+		id: 'N0',
+		optionLabel: 'Opción 1',
+		label: 'Mantener el flujo actual',
+	},
+	{
+		id: 'N1',
+		optionLabel: 'Opción 2',
+		label: 'Comprobar el autenticador al finalizar',
+	},
+	{
+		id: 'N2',
+		optionLabel: 'Opción 3',
+		label: 'Comprobar el autenticador y el tipo principal',
+	},
+	{
+		id: 'N3',
+		optionLabel: 'Opción 4',
+		label: 'Restaurar campos de datos definidos',
+	},
+	{
+		id: 'N4',
+		optionLabel: 'Opción 5',
+		label: 'Resolver una referencia de sesión',
+	},
+	{
+		id: 'N6',
+		optionLabel: 'Opción 6',
+		label: 'Reconstruir un conjunto delimitado de tipos',
+	},
 ]
+
+const EDITABLE_FILES: ReadonlySet<string> = new Set([
+	ND_RESTORE_PATH,
+	ND_PUBLISH_PATH,
+	ND_LOCK_PATH,
+])
 
 function CodeLines({
 	lines,
@@ -68,7 +106,14 @@ function CodeLines({
 	)
 }
 
-function codeOf(revision: NdRevision, path: string): string {
+function codeOf(
+	revision: {
+		readonly diff: NdDiff
+		readonly commit: NdCommit
+		readonly dependency: NdDependency
+	},
+	path: string,
+): string {
 	if (path === ND_RESTORE_PATH) return ND_RESTORE_CODE[revision.diff]
 	if (path === ND_PUBLISH_PATH) {
 		return revision.commit === 'eager' ? ND_PUBLISH_EAGER : ND_PUBLISH_STAGED
@@ -96,22 +141,25 @@ export function NubeAndinaVsCodeWindow() {
 	const { escenario } = useEscenario()
 	const registry = useOptionalActivityRegistry()
 	const [selected, setSelected] = useState<string>(ND_README_PATH)
-	const [editing, setEditing] = useState(false)
 	const [showDiff, setShowDiff] = useState(false)
 	const [message, setMessage] = useState('')
 	const [error, setError] = useState('')
+	const [busy, setBusy] = useState(false)
 	const lastOpened = useRef<string | null>(null)
 
 	const activeDisplay =
 		state.draftRevision ?? state.savedRevision ?? state.appliedRevision
 	const frozen = state.artifactSubmitted || state.reportSubmitted
-	const canEdit = state.sealedDiagnosis !== null && !frozen
+	const writable = registry ? registry.canWrite : true
+	const editableFile = EDITABLE_FILES.has(selected)
+	const canEdit = editableFile && !frozen && writable
 	const code = codeOf(activeDisplay, selected)
 	const lines = useMemo(() => code.split('\n'), [code])
 	const isRestore = selected === ND_RESTORE_PATH
 	const isPublish = selected === ND_PUBLISH_PATH
 	const isLock = selected === ND_LOCK_PATH
 	const annotationRevision = selected === ND_LOG_PATH ? 'R0' : activeDisplay.id
+	const appliedVersion = ndRevisionVersionLabel(state.appliedRevision)
 
 	const fileTarget = useAnnotationTarget(
 		escenario
@@ -138,7 +186,6 @@ export function NubeAndinaVsCodeWindow() {
 	)
 
 	useEffect(() => {
-		setEditing(false)
 		setShowDiff(false)
 		setMessage('')
 		setError('')
@@ -161,8 +208,10 @@ export function NubeAndinaVsCodeWindow() {
 
 	const applyCommand = async (
 		command: Parameters<typeof store.run>[0],
-		success: string,
+		options: { readonly success?: string } = {},
 	) => {
+		if (busy) return
+		setBusy(true)
 		setError('')
 		setMessage('')
 		try {
@@ -173,9 +222,8 @@ export function NubeAndinaVsCodeWindow() {
 						? state.draftRevision
 						: null
 			await store.run(command)
-			setMessage(success)
+			if (options.success) setMessage(options.success)
 			if (command.kind === 'apply_revision') {
-				setEditing(false)
 				setShowDiff(false)
 			}
 			if (registry && escenario && revision) {
@@ -202,99 +250,80 @@ export function NubeAndinaVsCodeWindow() {
 				}
 			}
 		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause.message
-					: 'No se pudo completar la operación.',
-			)
+			if (command.kind === 'save_revision') {
+				setError('No se pudieron guardar los cambios.')
+			} else if (command.kind === 'apply_revision') {
+				setError(
+					`No se pudo aplicar el cambio. El servicio sigue usando ${appliedVersion}.`,
+				)
+			} else {
+				setError(
+					cause instanceof Error
+						? cause.message
+						: 'No se pudo completar la operación.',
+				)
+			}
+		} finally {
+			setBusy(false)
 		}
 	}
 
 	const selectDiff = (diff: NdDiff) => {
-		setMessage('')
-		setError('')
-		void applyCommand(
-			{
-				kind: 'select_draft',
-				diff,
-				commit: activeDisplay.commit,
-				dependency: activeDisplay.dependency,
-			},
-			'',
-		)
+		void applyCommand({
+			kind: 'select_draft',
+			diff,
+			commit: activeDisplay.commit,
+			dependency: activeDisplay.dependency,
+		})
 	}
 
-	const selectCommit = (commit: 'eager' | 'staged') => {
-		setMessage('')
-		setError('')
-		void applyCommand(
-			{
-				kind: 'select_draft',
-				diff: activeDisplay.diff,
-				commit,
-				dependency: activeDisplay.dependency,
-			},
-			'',
-		)
+	const selectCommit = (commit: NdCommit) => {
+		void applyCommand({
+			kind: 'select_draft',
+			diff: activeDisplay.diff,
+			commit,
+			dependency: activeDisplay.dependency,
+		})
 	}
 
-	const updateDependency = () => {
-		setMessage('')
-		setError('')
-		void applyCommand(
-			{
-				kind: 'select_draft',
-				diff: activeDisplay.diff,
-				commit: activeDisplay.commit,
-				dependency: ND_DEPENDENCY_CATALOG,
-			},
-			'',
-		)
+	const selectDependency = (dependency: NdDependency) => {
+		void applyCommand({
+			kind: 'select_draft',
+			diff: activeDisplay.diff,
+			commit: activeDisplay.commit,
+			dependency,
+		})
 	}
 
-	const save = () =>
-		applyCommand(
-			{ kind: 'save_revision' },
-			'Cambios guardados como revisión. El portal continúa usando la revisión aplicada.',
-		)
+	const save = () => {
+		if (!state.draftRevision) {
+			setError('No hay cambios para guardar.')
+			return
+		}
+		void applyCommand({ kind: 'save_revision' })
+	}
 
 	const apply = () => {
 		if (state.draftRevision) {
 			setError('Hay cambios sin guardar.')
-			setMessage('')
 			return
 		}
 		if (!state.savedRevision) {
 			setError('No hay una revisión guardada para aplicar.')
-			setMessage('')
 			return
 		}
-		void applyCommand(
-			{ kind: 'apply_revision' },
-			'Revisión aplicada al servicio.',
-		)
+		void applyCommand({ kind: 'apply_revision' })
 	}
 
 	const discard = () => {
-		setError('')
-		setMessage('')
-		void store.run({ kind: 'discard_draft' })
-		setEditing(false)
-		setShowDiff(false)
-		setMessage('Borrador descartado.')
+		if (!state.draftRevision) {
+			setError('No hay un borrador para descartar.')
+			return
+		}
+		void applyCommand({ kind: 'discard_draft' })
 	}
 
-	const resetInitial = () => {
-		setError('')
-		setMessage('')
-		void applyCommand(
-			{ kind: 'reset_revision' },
-			'Se preparó una revisión nueva basada en el estado inicial.',
-		)
-	}
-
-	const diffSource =
-		state.draftRevision ?? state.savedRevision ?? state.appliedRevision
+	const diffSource = activeDisplay
 	const diffRows = useMemo(
 		() =>
 			lineDiff(
@@ -304,11 +333,24 @@ export function NubeAndinaVsCodeWindow() {
 		[diffSource, selected, state.appliedRevision],
 	)
 	const hasChanges = diffRows.some((row) => row.kind !== 'same')
+	const showComparison = editableFile && showDiff && hasChanges
 	const blockStart = lines.findIndex((line) =>
 		line.startsWith('export async function restoreSession'),
 	)
 	const beforeBlock = blockStart > 0 ? lines.slice(0, blockStart) : []
 	const blockLines = blockStart >= 0 ? lines.slice(blockStart) : lines
+	const heading = isRestore
+		? ND_RESTORE_TITLE
+		: isPublish
+			? ND_PUBLISH_TITLE
+			: selected.split('/').at(-1)
+	const statusText = state.draftRevision
+		? 'Hay cambios sin guardar.'
+		: state.savedRevision
+			? `Cambio guardado. El servicio sigue usando ${appliedVersion}.`
+			: state.appliedRevision.appliedAt
+				? `El servicio ya está usando ${appliedVersion}.`
+				: ''
 
 	return (
 		<div className={styles.window}>
@@ -317,12 +359,12 @@ export function NubeAndinaVsCodeWindow() {
 				files={ND_PROJECT_FILES}
 				selected={selected}
 				onSelect={setSelected}
-				lineCount={showDiff ? diffRows.length : lines.length}
-				language={showDiff ? 'Diff' : languageOf(selected)}
+				lineCount={showComparison ? diffRows.length : lines.length}
+				language={showComparison ? 'Diff' : languageOf(selected)}
 				dataTestId="nubeandina-vscode"
 				editorAnnotationTarget={fileTarget}
 			>
-				{showDiff ? (
+				{showComparison ? (
 					<section className={styles.diff} aria-label="Cambios de la revisión">
 						{diffRows.map((row, index) => (
 							<div
@@ -367,192 +409,137 @@ export function NubeAndinaVsCodeWindow() {
 
 			<aside className={styles.sidebar} aria-label="Estado de la revisión">
 				<div className={styles.statusCard}>
-					<h2>{selected.split('/').at(-1)}</h2>
+					<h2>{heading}</h2>
 					<p className={styles.revision}>
-						{state.draftRevision
-							? `Borrador sin guardar · ${state.draftRevision.id}`
-							: state.savedRevision
-								? `Revisión guardada ${state.savedRevision.id} · sin aplicar`
-								: `Revisión aplicada ${state.appliedRevision.id}`}
+						{ndRevisionVersionLabel(activeDisplay)}
 					</p>
 					<p className={styles.scope}>{ND_EDIT_SCOPE}</p>
-					{!state.sealedDiagnosis ? (
-						<p className={styles.muted}>
-							La preparación de cambios se habilita después de presentar el
-							diagnóstico inicial.
-						</p>
+					<p className={styles.muted}>Versión en uso: {appliedVersion}.</p>
+					{statusText ? <p className={styles.muted}>{statusText}</p> : null}
+					{frozen || !writable ? (
+						<p className={styles.muted}>Esta entrega es de solo lectura.</p>
 					) : null}
-					{frozen ? (
-						<p className={styles.muted}>
-							La versión entregada está conservada; el editor queda disponible
-							para consulta.
-						</p>
+					{canEdit && isRestore ? (
+						<fieldset className={styles.alternatives}>
+							<legend>Opciones del restaurador</legend>
+							<div className={styles.altList}>
+								{ALTERNATIVES.map((alternative) => (
+									<label
+										key={alternative.id}
+										className={styles.alt}
+										data-active={activeDisplay.diff === alternative.id}
+										title={alternative.label}
+									>
+										<input
+											type="radio"
+											name="nd-alternative"
+											checked={activeDisplay.diff === alternative.id}
+											disabled={busy}
+											onChange={() => selectDiff(alternative.id)}
+										/>
+										<span>{alternative.optionLabel}</span>
+									</label>
+								))}
+							</div>
+						</fieldset>
+					) : null}
+					{canEdit && isPublish ? (
+						<fieldset className={styles.alternatives}>
+							<legend>{ND_PUBLICATION_TITLE}</legend>
+							<div className={styles.altList}>
+								{(['eager', 'staged'] as const).map((commit) => (
+									<label
+										key={commit}
+										className={styles.alt}
+										data-active={activeDisplay.commit === commit}
+									>
+										<input
+											type="radio"
+											name="nd-commit"
+											checked={activeDisplay.commit === commit}
+											disabled={busy}
+											onChange={() => selectCommit(commit)}
+										/>
+										<span>{publicationLabel(commit)}</span>
+									</label>
+								))}
+							</div>
+						</fieldset>
+					) : null}
+					{isLock ? (
+						<div {...dependencyTarget}>
+							{canEdit ? (
+								<>
+									<label
+										className={styles.muted}
+										htmlFor="nd-dependency-version"
+									>
+										{ND_DEPENDENCY_TITLE}
+									</label>
+									<select
+										id="nd-dependency-version"
+										value={activeDisplay.dependency}
+										disabled={busy}
+										onChange={(event) =>
+											selectDependency(event.target.value as NdDependency)
+										}
+									>
+										<option value={ND_DEPENDENCY_INITIAL}>
+											{ND_DEPENDENCY_INITIAL}
+										</option>
+										<option value={ND_DEPENDENCY_CATALOG}>
+											{ND_DEPENDENCY_CATALOG}
+										</option>
+									</select>
+								</>
+							) : (
+								<p className={styles.muted}>
+									{ND_DEPENDENCY_TITLE}: nubesession-lab{' '}
+									{activeDisplay.dependency}
+								</p>
+							)}
+						</div>
 					) : null}
 					{canEdit ? (
 						<div className={styles.actions}>
 							<button
 								type="button"
 								className={styles.primary}
-								onClick={() => {
-									setEditing((value) => !value)
-									setShowDiff(false)
-									setError('')
-									setMessage('')
-								}}
+								disabled={busy || !state.draftRevision}
+								onClick={save}
 							>
-								{editing ? 'Cerrar preparación' : 'Preparar cambio'}
+								Guardar cambios
+							</button>
+							<button
+								type="button"
+								className={styles.primary}
+								disabled={
+									busy || Boolean(state.draftRevision) || !state.savedRevision
+								}
+								onClick={apply}
+							>
+								Aplicar cambios
 							</button>
 							<button
 								type="button"
 								className={styles.secondary}
-								onClick={() => setShowDiff((value) => !value)}
+								disabled={busy || !state.draftRevision}
+								onClick={discard}
 							>
-								Ver diferencias
+								Descartar borrador
 							</button>
-						</div>
-					) : null}
-					{editing && canEdit ? (
-						<>
-							<fieldset className={styles.alternatives}>
-								<legend>Flujo de restauración</legend>
-								<div className={styles.altList}>
-									{ALTERNATIVES.map((alternative) => (
-										<label
-											key={alternative.id}
-											className={styles.alt}
-											data-active={activeDisplay.diff === alternative.id}
-										>
-											<input
-												type="radio"
-												name="nd-alternative"
-												checked={activeDisplay.diff === alternative.id}
-												onChange={() => selectDiff(alternative.id)}
-											/>
-											<span>
-												{alternative.id} · {alternative.label}
-											</span>
-										</label>
-									))}
-								</div>
-							</fieldset>
-							<fieldset className={styles.alternatives}>
-								<legend>Publicación de la restauración</legend>
-								<div className={styles.altList}>
-									{(
-										[
-											['eager', 'Publicar cada campo al procesarlo'],
-											[
-												'staged',
-												'Preparar el conjunto y publicarlo al terminar',
-											],
-										] as const
-									).map(([id, label]) => (
-										<label
-											key={id}
-											className={styles.alt}
-											data-active={activeDisplay.commit === id}
-										>
-											<input
-												type="radio"
-												name="nd-commit"
-												checked={activeDisplay.commit === id}
-												onChange={() => selectCommit(id)}
-											/>
-											<span>{label}</span>
-										</label>
-									))}
-								</div>
-							</fieldset>
-							<div {...dependencyTarget}>
-								<p className={styles.muted}>
-									Dependencia: nubesession-lab{' '}
-									{dependencyLabel(activeDisplay.dependency)}
-								</p>
-								<div className={styles.actions}>
-									<button
-										type="button"
-										className={styles.secondary}
-										disabled={
-											activeDisplay.dependency === ND_DEPENDENCY_CATALOG
-										}
-										onClick={updateDependency}
-									>
-										Preparar actualización a 1.5.0
-									</button>
-								</div>
-							</div>
-							<div className={styles.preview}>
-								<p className={styles.previewLabel}>Vista previa del flujo</p>
-								<pre>{ND_RESTORE_CODE[activeDisplay.diff]}</pre>
-							</div>
-							{(isPublish || isLock) && (
-								<p className={styles.muted}>
-									{isPublish
-										? 'La modalidad se aplica a la restauración; no despliega la revisión.'
-										: 'Actualizar el inventario no corrige automáticamente el restaurador.'}
-								</p>
-							)}
-							<div className={styles.actions}>
-								<button
-									type="button"
-									className={styles.primary}
-									onClick={() => void save()}
-								>
-									Guardar revisión
-								</button>
-								<button
-									type="button"
-									className={styles.primary}
-									onClick={apply}
-									disabled={
-										Boolean(state.draftRevision) || !state.savedRevision
-									}
-								>
-									Aplicar revisión
-								</button>
+							{hasChanges ? (
 								<button
 									type="button"
 									className={styles.secondary}
+									disabled={busy}
 									onClick={() => setShowDiff((value) => !value)}
 								>
-									Ver diferencias
+									{showComparison ? 'Volver al código' : 'Ver cambios'}
 								</button>
-								<button
-									type="button"
-									className={styles.secondary}
-									onClick={discard}
-									disabled={!state.draftRevision}
-								>
-									Descartar borrador
-								</button>
-								<button
-									type="button"
-									className={styles.secondary}
-									onClick={resetInitial}
-								>
-									Volver al estado inicial
-								</button>
-							</div>
-							{state.draftRevision ? (
-								<p className={styles.warning}>Hay cambios sin guardar.</p>
 							) : null}
-						</>
+						</div>
 					) : null}
-					{showDiff ? (
-						<p className={styles.muted}>
-							{hasChanges
-								? 'Comparación entre la revisión aplicada y la preparada.'
-								: 'No hay cambios respecto de la revisión aplicada.'}
-						</p>
-					) : null}
-					<p className={styles.muted}>
-						Revisión aplicada: <strong>{state.appliedRevision.id}</strong> ·{' '}
-						{state.appliedRevision.label}. El portal ejecuta esta revisión.
-					</p>
-					<p className={styles.muted}>
-						{publicationLabel(state.appliedRevision.commit)} ·{' '}
-						{state.appliedRevision.dependency}
-					</p>
 					{message ? (
 						<p role="status" className={styles.message}>
 							{message}

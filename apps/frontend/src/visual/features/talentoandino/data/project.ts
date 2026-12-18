@@ -154,7 +154,7 @@ export interface TaAlternativeGroup {
 export const TA_POLICY_ALTERNATIVES: readonly TaAlternativeGroup[] = [
 	{
 		field: 'validation',
-		title: 'Recepción',
+		title: 'Validación del archivo',
 		alternatives: [
 			{
 				id: 'V2',
@@ -200,7 +200,7 @@ export const TA_POLICY_ALTERNATIVES: readonly TaAlternativeGroup[] = [
 	},
 	{
 		field: 'name',
-		title: 'Nombre',
+		title: 'Nombre del archivo guardado',
 		alternatives: [
 			{
 				id: 'N1',
@@ -220,7 +220,7 @@ export const TA_POLICY_ALTERNATIVES: readonly TaAlternativeGroup[] = [
 	},
 	{
 		field: 'storage',
-		title: 'Ubicación',
+		title: 'Ubicación de los archivos',
 		alternatives: [
 			{
 				id: 'S1',
@@ -248,7 +248,7 @@ export const TA_POLICY_ALTERNATIVES: readonly TaAlternativeGroup[] = [
 	},
 	{
 		field: 'delivery',
-		title: 'Entrega',
+		title: 'Acceso a la descarga',
 		alternatives: [
 			{
 				id: 'D1',
@@ -268,7 +268,7 @@ export const TA_POLICY_ALTERNATIVES: readonly TaAlternativeGroup[] = [
 	},
 	{
 		field: 'publication',
-		title: 'Publicación',
+		title: 'Disponibilidad durante el análisis',
 		alternatives: [
 			{
 				id: 'P1',

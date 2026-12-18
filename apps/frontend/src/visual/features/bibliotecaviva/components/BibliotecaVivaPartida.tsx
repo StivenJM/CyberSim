@@ -1,31 +1,22 @@
 import {
 	type BibliotecaVivaCaseWork,
-	BV_REPORT_TITLE,
-	bvClosureMessages,
+	BV_REVIEW_CONDITIONS,
 	type CaseDeliverableKind,
 	type CaseNoteSelection,
-	caseDiagnosisSelectionReady,
-	caseDiagnosisWithoutNotes,
-	caseSelectionNotes,
 	caseSelectionText,
 } from '@cybersim/exercises'
 import type { ActivityNoteType } from '@cybersim/scenario-contract'
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useState } from 'react'
 
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
-import { DeliverableNotesPanel } from '../../andinapay/components/DeliverableNotesPanel'
-import styles from '../../andinapay/styles/AndinaPayPartida.module.css'
+import { DeliverableNotesPanel } from '../../case-partida/components/DeliverableNotesPanel'
+import { PresentedDeliverablePreview } from '../../case-partida/components/PresentedDeliverablePreview'
+import { ReviewConditionsSection } from '../../case-partida/components/ReviewConditionsSection'
+import styles from '../../case-partida/styles/CasePartida.module.css'
 import { useBibliotecaVivaCase } from '../hooks/useBibliotecaVivaCase'
 import { useBibliotecaVivaSeeds } from '../hooks/useBibliotecaVivaSeeds'
-import { markBibliotecaVivaBriefingAcknowledged } from '../state/briefing'
-import {
-	BIBLIOTECAVIVA_PHASES,
-	bibliotecaVivaPhaseIndex,
-	bibliotecaVivaRequirements,
-} from '../state/phases'
-import type { BvPortalView } from '../windowRequests'
-import { requestBvLaunch, requestBvWindow } from '../windowRequests'
+import { currentBibliotecaVivaReview } from '../state/caseProgress'
+import { BIBLIOTECAVIVA_PHASES } from '../state/phases'
 
 const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
 	{
@@ -35,70 +26,110 @@ const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
 		report: ['observation', 'action'],
 	}
 
-const INTRO_PARAGRAPHS = [
-	'BibliotecaViva permite a los estudiantes consultar sus préstamos de libros y recursos digitales.',
-	'La biblioteca recibió un reporte de resultados inesperados: una estudiante encontró préstamos de otras personas al utilizar el buscador de su historial.',
-	'Formas parte del equipo técnico encargado de investigar lo ocurrido. Revisa los materiales disponibles, presenta tu diagnóstico, realiza una intervención y comprueba si el historial conserva su funcionamiento esperado.',
-]
+function diagnosisTextOf(
+	work: BibliotecaVivaCaseWork,
+	state: ReturnType<typeof useBibliotecaVivaCase>['state'],
+): string {
+	return (
+		work.diagnosisDraft.trim() ||
+		(work.deliverableDrafts.diagnosis
+			? caseSelectionText(work.deliverableDrafts.diagnosis).trim()
+			: '') ||
+		(work.deliverables.diagnosis
+			? caseSelectionText(work.deliverables.diagnosis).trim()
+			: '') ||
+		(state.sealedDiagnosis ?? '').trim()
+	)
+}
 
-const RESOURCES_TEXT =
-	'En el PC de BibliotecaViva encontrarás el correo de la bibliotecaria, el portal con los registros de consultas y el proyecto del servicio en Visual Studio Code.\n\nPuedes guardar notas sobre los elementos que revises y utilizarlas en tus entregas.'
+/**
+ * Older persisted reviews keep their stored text for versioned replay. The
+ * current view presents the equivalent current wording without rewriting them.
+ */
+function reviewConditionSummary(result: {
+	readonly conditionId: string
+	readonly summary: string
+}): string {
+	if (result.conditionId !== 'saved_version') return result.summary
+	if (result.summary === 'El portal usa la versión guardada.') {
+		return 'El portal usa los cambios guardados.'
+	}
+	return result.summary
+}
 
 export default function BibliotecaVivaPartida() {
 	const snapshot = useBibliotecaVivaCase()
 	const { state, work, store } = snapshot
 	useBibliotecaVivaSeeds()
-	const current = bibliotecaVivaPhaseIndex(snapshot)
-	const [selected, setSelected] = useState(current)
+	const [selected, setSelected] = useState(0)
 	const [busy, setBusy] = useState(false)
-	const [message, setMessage] = useState('')
+	const [checking, setChecking] = useState(false)
 	const [error, setError] = useState('')
-	const [confirmDelivery, setConfirmDelivery] = useState(false)
-	const [confirmDiagnosis, setConfirmDiagnosis] = useState(false)
+	const [message, setMessage] = useState('')
 	const registry = useOptionalActivityRegistry()
-	const navigate = useNavigate()
 	const notes = registry?.notes ?? []
-	const requirements = bibliotecaVivaRequirements(snapshot)
-	const phase = BIBLIOTECAVIVA_PHASES[selected]
-	const canWork = selected <= current
-	const complete =
-		state.reportSubmitted && Boolean(snapshot.persistence?.finalReceipt)
-	const frozen = state.artifactSubmitted
-
-	useEffect(() => {
-		setSelected(current)
-	}, [current])
-
-	const openApp = (
-		window:
-			| 'bibliotecavivaCorreo'
-			| 'bibliotecavivaPortal'
-			| 'bibliotecavivaVsCode',
-		view?: BvPortalView,
-	) => {
-		markBibliotecaVivaBriefingAcknowledged()
-		store.updateWork({ briefingAcknowledged: true })
-		requestBvWindow({ window, view })
-		requestBvLaunch()
-		navigate('/')
-	}
-
-	const perform = async (action: () => Promise<unknown>, success: string) => {
-		setBusy(true)
-		setError('')
-		setMessage('')
-		try {
-			await action()
-			setMessage(success)
-		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause.message
-					: 'No se pudo completar la operación. No se considera un fallo del estudiante.',
+	const writable = registry ? registry.canWrite : true
+	const presented = state.reportSubmitted
+	const serviceStopped = state.serviceStatus === 'stopped'
+	const legacyFrozenTechnical =
+		state.artifactSubmitted && !state.reportSubmitted && work.closure === null
+	const openForEditing = !presented && !state.artifactSubmitted && writable
+	const diagnosisText = diagnosisTextOf(work, state)
+	const currentReview = currentBibliotecaVivaReview(snapshot)
+	const closure = work.closure
+	const preservedReview =
+		closure?.reviews
+			.slice()
+			.reverse()
+			.find(
+				(review) => review.appliedRevisionId === closure.appliedRevision.id,
+			) ??
+		closure?.reviews.at(-1) ??
+		null
+	const activeReview = presented
+		? (preservedReview ?? currentReview)
+		: currentReview
+	const staleReview =
+		!presented && !serviceStopped && state.reviews.length > 0 && !currentReview
+	const reportReceipt = snapshot.persistence
+		? snapshot.persistence.receipts.some(
+				(receipt) => receipt.checkpoint === 'report',
 			)
-		} finally {
-			setBusy(false)
+		: true
+	const finalReceipt = Boolean(snapshot.persistence?.finalReceipt)
+	const complete = presented && reportReceipt && finalReceipt
+
+	const activitySummary = (index: number): string => {
+		if (index === 0)
+			return state.noticeRead ? 'Aviso consultado' : 'Aviso sin consultar'
+		if (index === 1)
+			return presented
+				? 'Diagnóstico presentado'
+				: diagnosisText
+					? 'Diagnóstico guardado'
+					: 'Sin diagnóstico registrado'
+		if (index === 2)
+			return work.decision.trim()
+				? 'Decisión registrada'
+				: 'Decisión sin registrar'
+		if (index === 3) {
+			if (serviceStopped && !presented) return 'Servicio web detenido'
+			if (!activeReview)
+				return staleReview ? 'Comprobación desactualizada' : 'Sin comprobar'
+			if (
+				activeReview.conditions.some(
+					(condition) => condition.status === 'incident',
+				)
+			)
+				return 'Comprobación incompleta'
+			const met = activeReview.conditions.filter(
+				(condition) => condition.status === 'met',
+			).length
+			return `${met} de 3 condiciones cumplen`
 		}
+		if (complete) return 'Entrega recibida'
+		if (presented) return 'Confirmación pendiente'
+		return 'Trabajo abierto'
 	}
 
 	const updateDeliverable = (
@@ -119,126 +150,81 @@ export default function BibliotecaVivaPartida() {
 			interpretation?: string
 			reportDraft?: string
 		} = { deliverableDrafts }
-		if (kind === 'diagnosis') {
-			patch.diagnosisDraft = text
-			setConfirmDiagnosis(false)
-		}
+		if (kind === 'diagnosis') patch.diagnosisDraft = text
 		if (kind === 'decision') patch.decision = text
 		if (kind === 'interpretation') patch.interpretation = text
 		if (kind === 'report') patch.reportDraft = text
 		store.updateWork(patch)
 	}
 
-	const submitDiagnosis = async (declareUnknown = false) => {
-		if (declareUnknown) {
-			const selection: CaseNoteSelection = {
-				notes: [],
-				additionalText: 'No lo sé',
-				omitNotes: true,
-			}
-			store.updateWork({
-				deliverableDrafts: {
-					...work.deliverableDrafts,
-					diagnosis: selection,
-				},
-				diagnosisDraft: 'No lo sé',
-			})
+	const checkReview = async () => {
+		if (checking || busy || presented || legacyFrozenTechnical) return
+		setChecking(true)
+		setError('')
+		setMessage('')
+		try {
+			await store.run({ kind: 'run_intervention_review' })
+			setMessage('Revisión realizada.')
+		} catch (cause) {
+			setError(
+				cause instanceof Error
+					? cause.message
+					: 'No se pudo completar la comprobación.',
+			)
+		} finally {
+			setChecking(false)
 		}
-		await perform(async () => {
-			await store.run({
-				kind: 'submit_diagnosis',
-				text: declareUnknown ? 'No lo sé' : work.diagnosisDraft,
-			})
-			const selection = declareUnknown
-				? ({
-						notes: [],
-						additionalText: 'No lo sé',
-						omitNotes: true,
-					} satisfies CaseNoteSelection)
-				: work.deliverableDrafts.diagnosis
-			if (registry) {
-				const refs = caseSelectionNotes(selection).flatMap(
-					(copy) => copy.resourceRefs,
-				)
-				const diagnosis = await registry.saveDiagnosis(
-					'initial',
-					declareUnknown ? 'No lo sé' : work.diagnosisDraft,
-					refs,
-					{ omitNotes: caseDiagnosisWithoutNotes(selection) },
-				)
-				if (diagnosis) {
-					void registry.record('diagnosis.sealed', refs, {
-						diagnosisId: diagnosis.id,
-					})
-				}
-			}
-		}, 'Diagnóstico presentado. La explicación queda conservada para revisión docente.')
 	}
 
-	const submitReport = () =>
-		perform(async () => {
-			await store.run({ kind: 'submit_report', text: work.reportDraft })
-			const receipt = registry?.delivery
-			if (receipt) {
-				void registry.record('delivery.confirmed', [], {
-					deliveryId: receipt.id,
-				})
-			}
-		}, 'Informe presentado. La valoración queda pendiente de revisión docente.')
-
-	const confirmClosure = () =>
-		perform(async () => {
-			const receipt = await registry?.confirmDelivery()
-			if (!receipt)
-				throw new Error(
-					'El informe se conserva, pero no se confirmó el cierre. Revisa la conexión y reintenta.',
-				)
-			store.confirmFinalReceipt(receipt)
-			void registry?.record('delivery.confirmed', [], {
-				deliveryId: receipt.id,
-			})
-		}, 'Entrega completa confirmada por el servidor.')
-
-	const deliverVersion = async () => {
+	const deliver = async () => {
+		if (busy || presented) return
+		const reportText = work.reportDraft.trim()
+		if (!reportText) {
+			setError('Escribe el informe antes de entregar.')
+			return
+		}
 		setBusy(true)
 		setError('')
 		setMessage('')
 		try {
-			await store.run({ kind: 'submit_artifact' })
-			const receipt = store.getSnapshot().persistence?.receipts.at(-1)
-			if (receipt) {
-				void registry?.record('delivery.confirmed', [], {
-					deliveryId: receipt.operationId,
-				})
+			await store.run({ kind: 'submit_report', text: reportText })
+			let receipt: Awaited<
+				ReturnType<NonNullable<typeof registry>['confirmDelivery']>
+			> | null = null
+			try {
+				receipt = (await registry?.confirmDelivery()) ?? null
+			} catch {
+				receipt = null
 			}
-			setMessage(
-				'Versión entregada y conservada. Puedes completar el informe final.',
-			)
+			if (receipt) store.confirmFinalReceipt(receipt)
 		} catch {
-			setError('No se pudo confirmar la entrega. Tu trabajo sigue disponible.')
+			setError('No se pudo enviar la entrega. Tu trabajo se conserva.')
 		} finally {
 			setBusy(false)
 		}
 	}
 
-	const deliverableAllowed = ALLOWED_TYPES
-	const submitDisabled =
-		busy ||
-		(registry?.readOnly ?? false) ||
-		snapshot.persistence?.status === 'initializing' ||
-		snapshot.persistence?.activityAttemptId !== registry?.attemptId
+	const retryConfirmation = async () => {
+		if (busy) return
+		setBusy(true)
+		setError('')
+		try {
+			let receipt: Awaited<
+				ReturnType<NonNullable<typeof registry>['confirmDelivery']>
+			> | null = null
+			try {
+				receipt = (await registry?.confirmDelivery()) ?? null
+			} catch {
+				receipt = null
+			}
+			if (receipt) store.confirmFinalReceipt(receipt)
+		} finally {
+			setBusy(false)
+		}
+	}
 
-	const currentExecutions = state.executions.filter(
-		(execution) =>
-			execution.revisionId === state.appliedRevision.id &&
-			execution.origin === 'student',
-	)
-	const routineExecutions = currentExecutions.filter(
-		(execution) => execution.title.trim() !== BV_REPORT_TITLE,
-	)
-	const reportExecutions = currentExecutions.filter(
-		(execution) => execution.title.trim() === BV_REPORT_TITLE,
-	)
+	const reportSelection =
+		work.deliverableDrafts.report ?? work.deliverables.report
 
 	return (
 		<main className={styles.page} aria-label="Partida de BibliotecaViva">
@@ -247,26 +233,49 @@ export default function BibliotecaVivaPartida() {
 					BibliotecaViva · Respuesta a incidentes
 				</p>
 				<h1>BibliotecaViva</h1>
-				{INTRO_PARAGRAPHS.map((paragraph) => (
-					<p key={paragraph}>{paragraph}</p>
-				))}
+				<p>
+					BibliotecaViva permite a los estudiantes consultar sus préstamos. Una
+					estudiante informó que el buscador de su historial mostró también
+					préstamos de otras personas.
+				</p>
+				<p>
+					Formas parte del equipo técnico de la biblioteca. Investiga lo
+					ocurrido, decide qué cambiar y comprueba si el historial funciona como
+					debería. En el informe, explica qué pudiste comprobar y qué quedó
+					pendiente.
+				</p>
 				<details>
 					<summary>Recursos del caso</summary>
-					<p>{RESOURCES_TEXT}</p>
+					<p>
+						En el PC de BibliotecaViva encontrarás Correo con el aviso,
+						BibliotecaViva con el buscador y el Registro de consultas, Visual
+						Studio Code con el proyecto y Despliegue con el servicio web. Solo
+						puedes editar la consulta del historial. Las notas son opcionales.
+					</p>
 				</details>
 			</header>
 
 			<div className={styles.overview}>
 				<div>
-					<h2>Fases del caso</h2>
+					<h2>Actividades del expediente</h2>
 					<p aria-live="polite">
 						{complete
-							? 'Productos entregados · Revisión docente pendiente'
-							: `En curso: fase ${current + 1} de ${BIBLIOTECAVIVA_PHASES.length} · ${BIBLIOTECAVIVA_PHASES[current].name}`}
+							? 'Entrega recibida.'
+							: presented
+								? 'Confirmación pendiente'
+								: 'Trabajo abierto · Puedes volver a cualquier actividad.'}
 					</p>
 				</div>
 			</div>
 
+			{snapshot.storageError ? (
+				<section
+					className={styles.notice}
+					aria-label="Estado del guardado local"
+				>
+					<p>{snapshot.storageError}</p>
+				</section>
+			) : null}
 			{snapshot.persistence &&
 			(snapshot.persistence.status === 'offline' ||
 				snapshot.persistence.status === 'error') ? (
@@ -277,29 +286,24 @@ export default function BibliotecaVivaPartida() {
 				>
 					<strong>
 						{snapshot.persistence.status === 'offline'
-							? 'Sin conexión; tu trabajo se sincronizará automáticamente'
-							: 'No se pudo sincronizar; se reintentará automáticamente'}
+							? 'Sin conexión. Tu trabajo se conserva en este equipo.'
+							: 'No se pudo sincronizar tu trabajo. Revisa la conexión y vuelve a intentarlo.'}
 					</strong>
-					<p>
-						{snapshot.persistence.message ??
-							'El servidor conserva la fuente de verdad del expediente.'}
-					</p>
+				</section>
+			) : null}
+			{registry?.readOnly ? (
+				<section className={styles.notice} aria-label="Estado de la sesión">
+					<p>Este intento está en solo lectura.</p>
 				</section>
 			) : null}
 
-			<nav aria-label="Fases de BibliotecaViva" className={styles.phases}>
+			<nav aria-label="Actividades del expediente" className={styles.phases}>
 				{BIBLIOTECAVIVA_PHASES.map((entry, index) => (
 					<button
 						key={entry.name}
 						type="button"
 						className={styles.phaseButton}
-						data-state={
-							index < current || complete
-								? 'done'
-								: index === current
-									? 'current'
-									: 'pending'
-						}
+						data-state={index === selected ? 'current' : 'idle'}
 						aria-current={selected === index ? 'step' : undefined}
 						aria-controls="bibliotecaviva-phase-content"
 						onClick={() => {
@@ -308,18 +312,10 @@ export default function BibliotecaVivaPartida() {
 							setError('')
 						}}
 					>
-						<span className={styles.phaseDot}>
-							{index < current || complete ? '✓' : index + 1}
-						</span>
+						<span className={styles.phaseDot}>{index + 1}</span>
 						<span>
 							{entry.name}
-							<small>
-								{index < current || complete
-									? 'Entregado'
-									: index === current
-										? 'En curso'
-										: 'Pendiente'}
-							</small>
+							<small>{activitySummary(index)}</small>
 						</span>
 					</button>
 				))}
@@ -332,541 +328,215 @@ export default function BibliotecaVivaPartida() {
 					aria-labelledby="bibliotecaviva-phase-title"
 				>
 					<p className={styles.eyebrow}>
-						Fase {selected + 1} de {BIBLIOTECAVIVA_PHASES.length}
-						{selected !== current ? ' · Consulta' : ''}
+						Actividad {selected + 1} de {BIBLIOTECAVIVA_PHASES.length}
 					</p>
-					<h2 id="bibliotecaviva-phase-title">{phase.name}</h2>
-					<p className={styles.description}>{phase.description}</p>
-					<p className={styles.product}>
-						<strong>Producto esperado</strong>
-						{phase.product}
+					<h2 id="bibliotecaviva-phase-title">
+						{BIBLIOTECAVIVA_PHASES[selected].name}
+					</h2>
+					<p className={styles.description}>
+						{BIBLIOTECAVIVA_PHASES[selected].description}
 					</p>
-					<ul
-						className={styles.requirements}
-						aria-label="Estado de los requisitos"
-					>
-						{requirements[selected].map(([label, done]) => (
-							<li key={label}>
-								<span
-									className={done ? styles.done : styles.pending}
-									aria-hidden="true"
-								>
-									{done ? '✓' : '○'}
-								</span>
-								<span>
-									{label}
-									<small>{done ? 'Registrado' : 'Pendiente'}</small>
-								</span>
-							</li>
-						))}
-					</ul>
-					<p className={styles.muted}>
-						{requirements[selected].filter(([, done]) => done).length} de{' '}
-						{requirements[selected].length} requisitos registrados.
-					</p>
-					{!canWork ? (
-						<p className={styles.notice}>
-							Puedes consultar esta consigna. Sus herramientas se habilitarán
-							cuando hayas registrado los productos de las fases anteriores.
+					{selected === 4 ? (
+						<p role="note" className={styles.warning}>
+							<strong>Aviso:</strong> una vez entregado el trabajo, no podrás
+							editar el diagnóstico, la intervención ni el informe final.
 						</p>
 					) : null}
 
 					{selected === 0 ? (
-						<div className={styles.actions}>
-							<button
-								type="button"
-								onClick={() => {
-									markBibliotecaVivaBriefingAcknowledged()
-									store.updateWork({ briefingAcknowledged: true })
-									navigate('/')
-								}}
-							>
-								Ir a la oficina
-							</button>
-							<button
-								type="button"
-								onClick={() => openApp('bibliotecavivaCorreo')}
-							>
-								Abrir Correo
-							</button>
+						<div className={styles.form}>
 							<p className={styles.muted}>
-								Lee el aviso del incidente en Correo. Puedes escribir notas
-								sobre los elementos que selecciones mientras investigas.
+								El aviso inicial está en Correo. Puedes volver aquí en cualquier
+								momento.
 							</p>
 						</div>
 					) : null}
 
-					{selected === 1 && canWork ? (
+					{selected === 1 ? (
 						<div className={styles.form}>
-							<p className={styles.description}>
-								<strong>Consigna</strong> ¿Qué está pasando en el buscador y qué
-								observación apoya tu explicación?
-							</p>
-							{state.sealedDiagnosis !== null ? (
-								<div className={styles.deliverablePreview}>
-									<p className={styles.label}>Diagnóstico presentado</p>
-									<p className={styles.previewText}>
-										{(work.deliverables.diagnosis
-											? caseSelectionText(work.deliverables.diagnosis)
-											: state.sealedDiagnosis) ||
-											'Presentado sin notas ni comentario adicional.'}
-									</p>
-									{work.deliverables.diagnosis ? (
-										<p className={styles.meta}>
-											{caseDiagnosisWithoutNotes(work.deliverables.diagnosis)
-												? 'Presentado sin notas seleccionadas.'
-												: `${caseSelectionNotes(work.deliverables.diagnosis).length} notas de Observaciones presentadas.`}
-										</p>
-									) : null}
-								</div>
-							) : (
-								<DeliverableNotesPanel
-									kind="diagnosis"
-									allowedTypes={deliverableAllowed.diagnosis}
-									notes={notes}
-									selection={work.deliverableDrafts.diagnosis}
-									initialText={work.diagnosisDraft}
-									onChange={(selection) =>
-										updateDeliverable('diagnosis', selection)
-									}
-									disabled={submitDisabled}
-									footer={
-										<>
-											{!work.deliverableDrafts.diagnosis &&
-											work.diagnosisDraft.trim() ? (
-												<p className={styles.notice}>
-													Hay un borrador anterior conservado en el comentario
-													adicional. Selecciona notas o deja la selección vacía.
-												</p>
-											) : null}
-											<label className={styles.checkbox}>
-												<input
-													type="checkbox"
-													checked={confirmDiagnosis}
-													onChange={(event) =>
-														setConfirmDiagnosis(event.target.checked)
-													}
-												/>
-												Conservar esta versión como diagnóstico inicial. No
-												podré sobrescribirla.
-											</label>
-											<div className={styles.actions}>
-												<button
-													type="button"
-													disabled={
-														submitDisabled ||
-														!caseDiagnosisSelectionReady(
-															work.deliverableDrafts.diagnosis,
-														) ||
-														work.diagnosisDraft.length > 5000 ||
-														!confirmDiagnosis
-													}
-													onClick={() => void submitDiagnosis(false)}
-												>
-													Presentar diagnóstico
-												</button>
-												<button
-													type="button"
-													disabled={submitDisabled}
-													onClick={() => void submitDiagnosis(true)}
-												>
-													No lo sé
-												</button>
-											</div>
-										</>
-									}
+							{presented ? (
+								<PresentedDeliverablePreview
+									label="Diagnóstico presentado"
+									selection={work.deliverables.diagnosis}
+									fallbackText={diagnosisText}
 								/>
+							) : (
+								<div>
+									<DeliverableNotesPanel
+										kind="diagnosis"
+										allowedTypes={ALLOWED_TYPES.diagnosis}
+										notes={notes}
+										selection={
+											work.deliverableDrafts.diagnosis ??
+											work.deliverables.diagnosis
+										}
+										initialText={diagnosisText}
+										onChange={(selection) =>
+											updateDeliverable('diagnosis', selection)
+										}
+										disabled={busy || !openForEditing}
+									/>
+									<p className={styles.muted}>
+										El diagnóstico se conserva mientras trabajas y puedes
+										cambiarlo hasta presentar el trabajo.
+									</p>
+								</div>
 							)}
 						</div>
 					) : null}
 
-					{selected === 2 && canWork ? (
+					{selected === 2 ? (
 						<div className={styles.form}>
-							<p className={styles.description}>
-								<strong>Consigna</strong> ¿Qué decidiste cambiar y por qué?
-							</p>
-							{frozen ? (
-								<div className={styles.deliverablePreview}>
-									<p className={styles.label}>Decisión conservada</p>
-									<p className={styles.previewText}>
-										{work.deliverables.decision
-											? caseSelectionText(work.deliverables.decision)
-											: work.decision}
-									</p>
-								</div>
+							{presented ? (
+								<PresentedDeliverablePreview
+									label="Decisión conservada"
+									selection={work.deliverables.decision}
+									fallbackText={work.decision}
+								/>
 							) : (
 								<DeliverableNotesPanel
 									kind="decision"
-									allowedTypes={deliverableAllowed.decision}
+									allowedTypes={ALLOWED_TYPES.decision}
 									notes={notes}
-									selection={work.deliverableDrafts.decision}
+									selection={
+										work.deliverableDrafts.decision ??
+										work.deliverables.decision
+									}
+									initialText={work.decision}
 									onChange={(selection) =>
 										updateDeliverable('decision', selection)
 									}
-									disabled={frozen || submitDisabled}
+									disabled={busy || !openForEditing}
 								/>
 							)}
-							{!work.deliverableDrafts.decision && work.decision.trim() ? (
-								<p className={styles.notice}>
-									Hay una decisión anterior conservada. Puedes usarla o
-									reemplazarla por una nota de Acciones.
-								</p>
-							) : null}
-							<p className={styles.muted}>
-								La etiqueta «Acciones» describe tu propuesta o lo que hiciste;
-								no demuestra por sí sola que el cambio se haya ejecutado. La
-								ejecución real se comprueba con la revisión aplicada y sus
-								resultados.
-							</p>
-							<dl className={styles.configuration}>
-								<dt>Revisión aplicada</dt>
-								<dd>
-									{state.appliedRevision.id} · {state.appliedRevision.label}
-								</dd>
-								<dt>Estado del editor</dt>
-								<dd>
-									{state.draftRevision
-										? 'Borrador sin guardar'
-										: state.savedRevision
-											? `Revisión ${state.savedRevision.id} guardada sin aplicar`
-											: 'Sin cambios pendientes'}
-								</dd>
-								<dt>Decisión registrada</dt>
-								<dd>{work.decision.trim() ? 'Sí' : 'Pendiente'}</dd>
-							</dl>
-							<div className={styles.actions}>
-								<button
-									type="button"
-									onClick={() => openApp('bibliotecavivaVsCode')}
-								>
-									Abrir Visual Studio Code
-								</button>
-								<button
-									type="button"
-									disabled={
-										submitDisabled ||
-										!work.decision.trim() ||
-										state.appliedRevision.number < 1
-									}
-									onClick={() =>
-										perform(
-											() => store.run({ kind: 'confirm_intervention' }),
-											'Paso a verificación confirmado. Puedes comparar las búsquedas.',
-										)
-									}
-								>
-									Pasar a verificación
-								</button>
-							</div>
-							{state.appliedRevision.number < 1 ? (
-								<p className={styles.notice}>
-									Aplica una revisión del bloque de consulta desde Visual Studio
-									Code antes de pasar a verificación.
-								</p>
-							) : null}
 						</div>
 					) : null}
 
-					{selected === 3 && canWork ? (
+					{selected === 3 ? (
 						<div className={styles.form}>
-							<p className={styles.description}>
-								<strong>Consigna</strong> ¿Qué comprobaste y qué muestran los
-								resultados sobre el cambio aplicado?
-							</p>
-							{frozen ? (
-								<div className={styles.deliverablePreview}>
-									<p className={styles.label}>Interpretación conservada</p>
-									<p className={styles.previewText}>
-										{work.deliverables.interpretation
-											? caseSelectionText(work.deliverables.interpretation)
-											: work.interpretation}
-									</p>
-								</div>
-							) : (
-								<DeliverableNotesPanel
-									kind="interpretation"
-									allowedTypes={deliverableAllowed.interpretation}
-									notes={notes}
-									selection={work.deliverableDrafts.interpretation}
-									onChange={(selection) =>
-										updateDeliverable('interpretation', selection)
-									}
-									disabled={frozen || submitDisabled}
-								/>
-							)}
-							{!work.deliverableDrafts.interpretation &&
-							work.interpretation.trim() ? (
-								<p className={styles.notice}>
-									Hay una interpretación anterior conservada. Puedes presentarla
-									o reemplazarla por una nota.
+							<button
+								type="button"
+								disabled={
+									busy ||
+									checking ||
+									presented ||
+									legacyFrozenTechnical ||
+									serviceStopped ||
+									!writable
+								}
+								onClick={() => void checkReview()}
+							>
+								{checking ? 'Comprobando…' : 'Comprobar intervención'}
+							</button>
+							{serviceStopped && !presented ? (
+								<p role="status" className={styles.notice}>
+									El servicio web está detenido. La comprobación no está
+									disponible.
 								</p>
 							) : null}
-							{!frozen ? (
+							{staleReview ? (
+								<p role="status" className={styles.notice}>
+									Hay cambios desde la última comprobación. Vuelve a comprobar
+									la intervención
+								</p>
+							) : null}
+							<ReviewConditionsSection
+								definitions={BV_REVIEW_CONDITIONS}
+								review={activeReview}
+								summaryFor={reviewConditionSummary}
+								emptyHint={
+									!presented &&
+									!legacyFrozenTechnical &&
+									!serviceStopped &&
+									!staleReview &&
+									!activeReview
+										? 'Pulsa Comprobar intervención para revisar el estado actual.'
+										: undefined
+								}
+							/>
+						</div>
+					) : null}
+
+					{selected === 4 ? (
+						<div className={styles.form}>
+							{presented ? (
 								<>
-									<section aria-label="Búsqueda habitual">
-										<h3>Búsqueda habitual</h3>
-										{routineExecutions.length === 0 ? (
+									<PresentedDeliverablePreview
+										label="Trabajo presentado"
+										selection={work.deliverables.report}
+										fallbackText={closure?.report ?? work.reportDraft}
+										notesAriaLabel="Notas adjuntas al informe final"
+									/>
+									{complete ? (
+										<p role="status" className={styles.reviewSuccess}>
+											<strong>Entrega recibida.</strong>
+										</p>
+									) : (
+										<div className={styles.actions}>
 											<p className={styles.notice}>
-												No hay búsquedas habituales ejecutadas en la revisión
-												aplicada. Abre BibliotecaViva, elige una búsqueda y
-												pulsa Buscar.
+												Tu informe está guardado. Falta confirmar la recepción.
 											</p>
-										) : (
-											<div className={styles.notePickList}>
-												{routineExecutions.map((execution) => (
-													<label key={execution.id} className={styles.notePick}>
-														<input
-															type="radio"
-															name="bv-routine"
-															checked={
-																work.selectedRoutineExecutionId === execution.id
-															}
-															onChange={() =>
-																store.updateWork({
-																	selectedRoutineExecutionId: execution.id,
-																})
-															}
-															disabled={submitDisabled}
-														/>
-														<span className={styles.notePickTitle}>
-															{execution.id} ·{' '}
-															{execution.title.trim() || '(vacío)'}
-														</span>
-														<span className={styles.notePickExcerpt}>
-															{execution.status} · {execution.rows.length}{' '}
-															préstamo(s) · revisión {execution.revisionId}
-														</span>
-													</label>
-												))}
-											</div>
-										)}
-									</section>
-									<section aria-label="Búsqueda del reporte">
-										<h3>Búsqueda del reporte</h3>
-										{reportExecutions.length === 0 ? (
-											<p className={styles.notice}>
-												Aún no hay una ejecución de la búsqueda del reporte en
-												la revisión aplicada. Puedes reutilizarla desde Registro
-												de consultas.
-											</p>
-										) : (
-											<div className={styles.notePickList}>
-												{reportExecutions.map((execution) => (
-													<label key={execution.id} className={styles.notePick}>
-														<input
-															type="radio"
-															name="bv-report"
-															checked={
-																work.selectedReportExecutionId === execution.id
-															}
-															onChange={() =>
-																store.updateWork({
-																	selectedReportExecutionId: execution.id,
-																})
-															}
-															disabled={submitDisabled}
-														/>
-														<span className={styles.notePickTitle}>
-															{execution.id} · Búsqueda del reporte
-														</span>
-														<span className={styles.notePickExcerpt}>
-															{execution.status} · {execution.rows.length}{' '}
-															préstamo(s) · revisión {execution.revisionId}
-														</span>
-													</label>
-												))}
-											</div>
-										)}
-									</section>
+											<button
+												type="button"
+												disabled={busy}
+												onClick={() => void retryConfirmation()}
+											>
+												Reintentar confirmación
+											</button>
+										</div>
+									)}
 								</>
-							) : null}
-							<dl className={styles.configuration}>
-								<dt>Revisión aplicada</dt>
-								<dd>{state.appliedRevision.id}</dd>
-								<dt>Búsqueda habitual</dt>
-								<dd>{work.selectedRoutineExecutionId ?? 'Sin seleccionar'}</dd>
-								<dt>Búsqueda del reporte</dt>
-								<dd>{work.selectedReportExecutionId ?? 'Sin seleccionar'}</dd>
-							</dl>
-							{!frozen ? (
-								<div className={styles.actions}>
-									<button
-										type="button"
-										onClick={() => openApp('bibliotecavivaPortal', 'loans')}
-									>
-										Abrir BibliotecaViva
-									</button>
-									<button
-										type="button"
-										disabled={submitDisabled}
-										onClick={() => setConfirmDelivery(true)}
-									>
-										Entregar versión
-									</button>
-								</div>
-							) : null}
-							{confirmDelivery && !frozen ? (
-								<div
-									className={styles.deliverablePreview}
-									role="dialog"
-									aria-modal="false"
-								>
-									<p className={styles.previewText}>
-										Vas a entregar la versión aplicada y las pruebas
-										seleccionadas. Después de confirmar, estos elementos
-										quedarán conservados sin cambios.
-									</p>
-									<div className={styles.actions}>
-										<button
-											type="button"
-											onClick={() => setConfirmDelivery(false)}
-										>
-											Volver
-										</button>
-										<button
-											type="button"
-											disabled={busy}
-											onClick={() => {
-												setConfirmDelivery(false)
-												void deliverVersion()
-											}}
-										>
-											Confirmar entrega
-										</button>
-									</div>
-								</div>
-							) : null}
-							{work.verification ? (
-								<section
-									className={styles.review}
-									aria-label="Comprobaciones técnicas"
-								>
-									<h3>Comprobaciones técnicas de la versión</h3>
-									<ul>
-										{work.verification.checks.map((check) => (
-											<li key={check.id}>
-												<span
-													className={check.passed ? styles.done : styles.failed}
-												>
-													{check.passed ? 'Se cumple' : 'No se cumple'}
-												</span>
-												<span>
-													{check.id} · {check.property}
-												</span>
-											</li>
-										))}
-									</ul>
-									<p className={styles.muted}>
-										Esta batería es del verificador y se conserva separada de
-										tus pruebas elegidas.
-									</p>
-								</section>
-							) : null}
-						</div>
-					) : null}
-
-					{selected === 4 && canWork ? (
-						<div className={styles.form}>
-							<p className={styles.description}>
-								<strong>Consigna</strong> Explica el incidente y el resultado de
-								tu intervención para el equipo de la biblioteca.
-							</p>
-							<p className={styles.notice}>
-								La entrega técnica está conservada. El informe se vincula a esa
-								versión y a sus resultados.
-							</p>
-							{state.reportSubmitted ? (
-								<div className={styles.deliverablePreview}>
-									<p className={styles.label}>Informe presentado</p>
-									<p className={styles.previewText}>
-										{work.deliverables.report
-											? caseSelectionText(work.deliverables.report)
-											: work.reportDraft}
-									</p>
-								</div>
 							) : (
-								<DeliverableNotesPanel
-									kind="report"
-									allowedTypes={deliverableAllowed.report}
-									notes={notes}
-									selection={work.deliverableDrafts.report}
-									onChange={(selection) =>
-										updateDeliverable('report', selection)
-									}
-									disabled={submitDisabled}
-								/>
-							)}
-							{!state.reportSubmitted &&
-							!work.deliverableDrafts.report &&
-							work.reportDraft.trim() ? (
-								<p className={styles.notice}>
-									Hay un informe anterior conservado. Puedes presentarlo o
-									reemplazarlo por una selección de notas.
-								</p>
-							) : null}
-							{!state.reportSubmitted ? (
-								<button
-									type="button"
-									disabled={
-										submitDisabled ||
-										!work.reportDraft.trim() ||
-										work.reportDraft.length > 5000
-									}
-									onClick={() => void submitReport()}
-								>
-									Presentar informe
-								</button>
-							) : null}
-							{state.reportSubmitted && !complete ? (
-								<div className={styles.actions}>
-									<p>
-										El informe está guardado. Falta confirmar el cierre
-										completo, incluidas las notas de la bitácora.
+								<>
+									{legacyFrozenTechnical ? (
+										<p className={styles.notice}>
+											La entrega que realizaste se conserva. Puedes completar el
+											informe final.
+										</p>
+									) : null}
+									<DeliverableNotesPanel
+										kind="report"
+										allowedTypes={ALLOWED_TYPES.report}
+										notes={notes}
+										selection={reportSelection}
+										initialText={work.reportDraft}
+										onChange={(selection) =>
+											updateDeliverable('report', selection)
+										}
+										disabled={busy || !writable}
+										showLead={false}
+									/>
+									<p className={styles.notice}>
+										Se guardarán tu diagnóstico, tu decisión, los cambios
+										guardados, tus búsquedas y el informe. Después de entregar,
+										el trabajo será de solo lectura.
 									</p>
+									{serviceStopped ? (
+										<p className={styles.notice}>
+											El servicio web está detenido.
+										</p>
+									) : null}
+									{state.savedRevision ? (
+										<p className={styles.notice}>
+											Tu último cambio está guardado. La entrega conservará los
+											cambios que usa el portal.
+										</p>
+									) : null}
 									<button
 										type="button"
-										disabled={busy}
-										onClick={() => void confirmClosure()}
+										className={styles.deliverButton}
+										disabled={busy || !writable}
+										onClick={() => void deliver()}
 									>
-										Confirmar cierre y obtener recibo
+										{busy ? 'Enviando entrega…' : 'Entregar'}
 									</button>
-								</div>
-							) : null}
-							{state.reportSubmitted && work.verification ? (
-								<section
-									className={styles.review}
-									aria-label="Cierre narrativo"
-								>
-									<h3>Resultado de las comprobaciones</h3>
-									{bvClosureMessages(work.verification).map((closure) => (
-										<p key={closure}>{closure}</p>
-									))}
-									<ul>
-										{work.verification.checks.map((check) => (
-											<li key={check.id}>
-												<span
-													className={check.passed ? styles.done : styles.failed}
-												>
-													{check.id}
-												</span>
-												<span>{check.evidence}</span>
-											</li>
-										))}
-									</ul>
-								</section>
-							) : null}
-							{complete ? (
-								<p className={styles.notice}>
-									Productos entregados. La valoración del razonamiento requiere
-									revisión docente; este registro no certifica por sí solo una
-									competencia.
-								</p>
-							) : null}
+								</>
+							)}
 						</div>
 					) : null}
 
 					<div aria-live="polite" className={styles.feedback}>
-						{busy ? 'Procesando…' : message}
+						{busy && selected !== 4 ? 'Procesando…' : message}
 					</div>
 					{error ? (
 						<p role="alert" className={styles.error}>

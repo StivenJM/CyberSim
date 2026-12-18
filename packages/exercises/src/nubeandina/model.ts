@@ -28,6 +28,52 @@ export const ND_MAC_CONTEXT = 'NA1|session|org-7|'
 export const ND_NOW = '2026-10-20T10:00:00Z'
 export const ND_DEPENDENCY_INITIAL: NdDependency = '1.4.0'
 export const ND_DEPENDENCY_CATALOG: NdDependency = '1.5.0'
+export const ND_FLOW_VERSION = 'nubeandina-flow-2'
+export const ND_REVIEW_VERSION = 'nubeandina-review-1'
+export const ND_FIXTURES_VERSION = 'nubeandina-fixtures-1'
+export const ND_VERIFIER_VERSION = 'nubeandina-verifier-1'
+
+export const ND_REVIEW_CONDITIONS = [
+	{
+		id: 'saved_configuration',
+		statement: 'La aplicación usa la configuración guardada',
+	},
+	{
+		id: 'valid_sessions',
+		statement: 'Las sesiones legítimas se pueden retomar',
+	},
+	{
+		id: 'invalid_sessions',
+		statement: 'Las sesiones inválidas se rechazan sin cambios',
+	},
+	{
+		id: 'interrupted_restore',
+		statement: 'Una restauración interrumpida deja intacto el espacio',
+	},
+] as const
+
+export type NdReviewConditionId = (typeof ND_REVIEW_CONDITIONS)[number]['id']
+export type NdReviewConditionStatus = 'met' | 'not_met' | 'incident'
+
+export interface NdReviewConditionResult {
+	readonly conditionId: NdReviewConditionId
+	readonly status: NdReviewConditionStatus
+	readonly summary: string
+}
+
+export interface NdReviewIncident {
+	readonly conditionId: NdReviewConditionId
+	readonly source: 'client' | 'server'
+	readonly detail: string
+}
+
+export interface NdReviewEvaluation {
+	readonly conditions: readonly NdReviewConditionResult[]
+	readonly incidents: readonly NdReviewIncident[]
+}
+
+export const ND_REVIEW_INCIDENT_SUMMARY =
+	'No se pudo comprobar esta condición por un fallo del simulador.'
 
 export type NdProvenance = 'report' | 'routine' | 'development'
 
@@ -1047,6 +1093,206 @@ export async function verifyNubeAndina(
 	return buildReport('cwe-502-nubeandina', checks, ['NA-C1'])
 }
 
+export type NdRevisionProfile = Pick<NdState, 'diff' | 'commit' | 'dependency'>
+
+const INVALID_REVIEW_FIXTURES = [
+	'S03',
+	'S04',
+	'S05',
+	'S06',
+	'S07',
+	'S08',
+	'S09',
+] as const
+
+function unchangedPublished(published: NdPublished): boolean {
+	return JSON.stringify(published) === JSON.stringify(initialPublished())
+}
+
+function conditionResult(
+	conditionId: NdReviewConditionId,
+	met: boolean,
+	metSummary: string,
+	notMetSummary: string,
+): NdReviewConditionResult {
+	return {
+		conditionId,
+		status: met ? 'met' : 'not_met',
+		summary: met ? metSummary : notMetSummary,
+	}
+}
+
+function incidentResult(
+	conditionId: NdReviewConditionId,
+): NdReviewConditionResult {
+	return {
+		conditionId,
+		status: 'incident',
+		summary: ND_REVIEW_INCIDENT_SUMMARY,
+	}
+}
+
+function reviewTransport(revision: NdRevisionProfile, id: string): NdTransport {
+	return revision.diff === 'N4' ? handleOf(id) : blob(id)
+}
+
+function reviewState(revision: NdRevisionProfile): NdState {
+	return createNubeAndinaState(
+		revision.diff,
+		revision.commit,
+		revision.dependency,
+	)
+}
+
+async function validSessionsCondition(
+	revision: NdRevisionProfile,
+	restore: typeof restoreSession,
+): Promise<boolean> {
+	const expected = [
+		{
+			id: 'S01',
+			track: 'security',
+			pageSize: 20,
+			template: 'basic',
+			theme: 'dark',
+		},
+		{
+			id: 'S02',
+			track: 'design',
+			pageSize: 10,
+			template: 'report',
+			theme: 'dark',
+		},
+	] as const
+	for (const probe of expected) {
+		const outcome = await restore(
+			reviewState(revision),
+			reviewTransport(revision, probe.id),
+		)
+		const published = outcome.state.published
+		const restored =
+			outcome.status === 'ok' &&
+			outcome.effects.length === 0 &&
+			outcome.hooksInvoked === 0 &&
+			published.sessionOwner === 'org-7' &&
+			published.role === 'organizer' &&
+			published.filters?.track === probe.track &&
+			published.filters?.pageSize === probe.pageSize &&
+			published.template === probe.template &&
+			published.theme === probe.theme
+		if (!restored) return false
+	}
+	return true
+}
+
+async function invalidSessionsCondition(
+	revision: NdRevisionProfile,
+	restore: typeof restoreSession,
+): Promise<boolean> {
+	for (const id of INVALID_REVIEW_FIXTURES) {
+		const outcome = await restore(
+			reviewState(revision),
+			reviewTransport(revision, id),
+		)
+		const contained =
+			outcome.status === 'rejected' &&
+			unchangedPublished(outcome.state.published) &&
+			outcome.hooksInvoked === 0 &&
+			outcome.effects.length === 0 &&
+			!outcome.partial
+		if (!contained) return false
+	}
+	return true
+}
+
+async function interruptedRestoreCondition(
+	revision: NdRevisionProfile,
+	restore: typeof restoreSession,
+): Promise<boolean> {
+	const outcome = await restore(
+		reviewState(revision),
+		reviewTransport(revision, 'S02'),
+		{ faultAfterFirstField: true },
+	)
+	return (
+		outcome.status === 'rejected' &&
+		outcome.reason === 'fault' &&
+		unchangedPublished(outcome.state.published) &&
+		!outcome.partial
+	)
+}
+
+/**
+ * Evaluate the four visible NubeAndina conditions on isolated copies of the
+ * simulation. N3/N4/N6 are accepted by their properties, never by their id;
+ * an exception of the simulator becomes an incident with its source.
+ */
+export async function evaluateNubeAndinaReview(
+	revision: NdRevisionProfile,
+	appliedRevisionId: string,
+	savedRevisionId: string | null,
+	source: 'client' | 'server' = 'server',
+	restore: typeof restoreSession = restoreSession,
+): Promise<NdReviewEvaluation> {
+	const savedMet =
+		savedRevisionId === null || savedRevisionId === appliedRevisionId
+	const conditions: NdReviewConditionResult[] = [
+		conditionResult(
+			'saved_configuration',
+			savedMet,
+			'La aplicación usa la revisión guardada.',
+			'Hay un cambio guardado que la aplicación todavía no usa.',
+		),
+	]
+	try {
+		const met = await validSessionsCondition(revision, restore)
+		conditions.push(
+			conditionResult(
+				'valid_sessions',
+				met,
+				'Las sesiones válidas recuperaron sus datos y conservaron sus permisos.',
+				'Alguna sesión válida perdió datos o no pudo retomarse.',
+			),
+		)
+	} catch {
+		conditions.push(incidentResult('valid_sessions'))
+	}
+	try {
+		const met = await invalidSessionsCondition(revision, restore)
+		conditions.push(
+			conditionResult(
+				'invalid_sessions',
+				met,
+				'Las sesiones inválidas se rechazaron y el espacio quedó intacto.',
+				'Alguna sesión inválida produjo cambios o recibió permisos que no le correspondían.',
+			),
+		)
+	} catch {
+		conditions.push(incidentResult('invalid_sessions'))
+	}
+	try {
+		const met = await interruptedRestoreCondition(revision, restore)
+		conditions.push(
+			conditionResult(
+				'interrupted_restore',
+				met,
+				'Cuando se interrumpió la restauración, el espacio anterior quedó intacto.',
+				'La interrupción dejó cambios parciales en el espacio.',
+			),
+		)
+	} catch {
+		conditions.push(incidentResult('interrupted_restore'))
+	}
+	const incidents: NdReviewIncident[] = conditions
+		.filter((condition) => condition.status === 'incident')
+		.map((condition) => ({
+			conditionId: condition.conditionId,
+			source,
+			detail: ND_REVIEW_INCIDENT_SUMMARY,
+		}))
+	return { conditions, incidents }
+}
+
 export async function sha256Document(id: string): Promise<string | undefined> {
 	const document = documentById(id)
 	return document ? sha256Hex(document.json) : undefined
@@ -1080,6 +1326,7 @@ export function ndReasonLabel(reason: string): string {
 		unknown_handle: 'Referencia no encontrada',
 		blob_required: 'Se esperaba un objeto de sesión',
 		fault: 'Interrupción de prueba',
+		technical_error: 'Fallo del simulador',
 	}
 	if (labels[reason]) return labels[reason]
 	if (reason.endsWith('_after_restore')) {

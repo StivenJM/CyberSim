@@ -130,7 +130,7 @@ describe('AndinaPayPartida evaluation experience', () => {
 			screen.getByText('El servicio ya no utiliza la credencial expuesta'),
 		).toBeTruthy()
 		expect(
-			screen.getByText('El servicio utiliza la configuración guardada'),
+			screen.getByText('El servicio usa las variables guardadas'),
 		).toBeTruthy()
 		expect(
 			screen.queryByText('Las consultas habituales siguen funcionando'),
@@ -170,6 +170,9 @@ describe('AndinaPayPartida evaluation experience', () => {
 		expect(screen.getAllByText('Cumple')).toHaveLength(3)
 		expect(
 			screen.getByText('Objetivo técnico de la intervención cumplido.'),
+		).toBeTruthy()
+		expect(
+			screen.getByText('El servicio usa todos los valores que guardaste.'),
 		).toBeTruthy()
 		expect(screen.queryByText(/Entrega recibida/)).toBeNull()
 		expect(screen.queryByText(/\b(B1|Q1|C1|C4)\b/)).toBeNull()
@@ -223,7 +226,7 @@ describe('AndinaPayPartida evaluation experience', () => {
 				},
 			],
 			incidents: [
-				'No se pudo realizar la comprobación de «El servicio utiliza la configuración guardada» por una incidencia del verificador.',
+				'No se pudo realizar la comprobación de «El servicio usa las variables guardadas» por una incidencia del verificador.',
 			],
 			revision: 1,
 		}
@@ -239,7 +242,7 @@ describe('AndinaPayPartida evaluation experience', () => {
 			),
 		).toBeTruthy()
 		const incidentCondition = screen
-			.getByText('El servicio utiliza la configuración guardada')
+			.getByText('El servicio usa las variables guardadas')
 			.closest('li')
 		expect(incidentCondition).toBeTruthy()
 		if (incidentCondition) {

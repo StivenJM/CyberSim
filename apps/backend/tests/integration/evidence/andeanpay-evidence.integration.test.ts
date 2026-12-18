@@ -91,23 +91,27 @@ describe('full AndinaPay submissions', () => {
 	it('validates each review version and records it as an automatic student request', async () => {
 		const h = await caseHarness()
 		const base = draft()
-		const review = { ...(await interventionReview(base.state)), revision: 3 }
+		const review = { ...(await interventionReview(base.state)), revision: 4 }
 		const legacyEffective = { ...review.effective }
 		delete legacyEffective.serviceEnvironment
 		const previousReviews = await Promise.all(
-			(['andinapay-review-1', 'andinapay-review-2'] as const).map(
-				async (verifierVersion, index) => ({
-					...review,
-					...(await evaluateAndinaPayReview(legacyEffective, {
-						verifierVersion,
-					})),
-					effective: legacyEffective,
-					effectiveVersion: andinaPayConfigSignature(legacyEffective),
-					reviewId: `previous-review-${index + 1}`,
-					revision: index + 1,
+			(
+				[
+					'andinapay-review-1',
+					'andinapay-review-2',
+					'andinapay-review-3',
+				] as const
+			).map(async (verifierVersion, index) => ({
+				...review,
+				...(await evaluateAndinaPayReview(legacyEffective, {
 					verifierVersion,
-				}),
-			),
+				})),
+				effective: legacyEffective,
+				effectiveVersion: andinaPayConfigSignature(legacyEffective),
+				reviewId: `previous-review-${index + 1}`,
+				revision: index + 1,
+				verifierVersion,
+			})),
 		)
 		const withReview: AndinaPayCaseSnapshot = {
 			...base,
@@ -118,7 +122,7 @@ describe('full AndinaPay submissions', () => {
 		const persisted = (await h.read()).caseEvidence
 			?.snapshot as unknown as AndinaPayCaseSnapshot
 		expect(previousReviews.map(({ conditions }) => conditions.length)).toEqual([
-			4, 3,
+			4, 3, 3,
 		])
 		expect(review.conditions).toHaveLength(3)
 		expect(persisted.state.reviews).toEqual([...previousReviews, review])
@@ -152,7 +156,7 @@ describe('full AndinaPay submissions', () => {
 		const studentTests = record.tests.filter(
 			(entry) => entry.source === 'student',
 		)
-		expect(studentTests).toHaveLength(3)
+		expect(studentTests).toHaveLength(4)
 		expect(
 			studentTests.find(
 				(entry) => entry.testId === 'review-1:automatic_intervention_review',

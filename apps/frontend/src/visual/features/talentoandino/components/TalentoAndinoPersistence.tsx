@@ -1,4 +1,4 @@
-import { TA_VERSIONS } from '@cybersim/exercises'
+import { TA_CASE_VERSIONS } from '@cybersim/exercises'
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 
 import { useEscenario } from '../../../common/contexts/EscenarioContext'
@@ -6,6 +6,17 @@ import { useOptionalActivityRegistry } from '../../activity-registry/ActivityReg
 import { scenarioRevisionId } from '../../activity-registry/core/resources'
 import { CaseSubmissionClient } from '../../andinapay/state/CaseSubmissionClient'
 import { talentoAndinoStore } from '../state/caseProgress'
+
+const VERSIONS = {
+	task: TA_CASE_VERSIONS.task,
+	form: TA_CASE_VERSIONS.form,
+	fixtures: TA_CASE_VERSIONS.fixtures,
+	engine: TA_CASE_VERSIONS.engine,
+	verifier: TA_CASE_VERSIONS.verifier,
+	rubric: TA_CASE_VERSIONS.rubric,
+	aids: TA_CASE_VERSIONS.aids,
+	flow: TA_CASE_VERSIONS.flow,
+} as const
 
 function CaseConnection() {
 	const registry = useOptionalActivityRegistry()
@@ -31,7 +42,7 @@ function CaseConnection() {
 					? initialToken
 					: null,
 			caseId: 'cwe-434-talentoandino',
-			versions: TA_VERSIONS,
+			versions: VERSIONS,
 			ledgerStoragePrefix: 'cybersim:talentoandino',
 		})
 	}, [activityId, modality, requireSignIn])

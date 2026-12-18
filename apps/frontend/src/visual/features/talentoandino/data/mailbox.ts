@@ -8,21 +8,16 @@ export const TA_MAIL: readonly CaseMail[] = [
 	{
 		id: TA_INCIDENT_MAIL_ID,
 		sender: 'Lucía Torres · Reclutamiento',
-		address: 'reclutamiento@talentoandino.invalid',
+		address: 'reclutamiento@talentoandino.com',
 		subject: 'Páginas y archivos que no reconocemos en el portal',
 		date: '2026-10-20T13:20:00Z',
 		preview:
-			'Esta mañana encontramos una página que no pertenece al portal y archivos con nombres que no reconocemos.',
+			'Reclutamiento encontró una página inesperada y archivos que no reconoce.',
 		unread: true,
 		paragraphs: [
-			'Hola:',
-			'Esta mañana, al revisar documentos de postulaciones, encontramos una página que no pertenece al portal. También vimos archivos con nombres que no reconocemos en la carpeta donde se guardan las hojas de vida.',
-			'El formulario muestra ‘Solo PDF o JPG’, por lo que nos sorprendió encontrar esos elementos. No sabemos si llegaron mediante una postulación normal o de otra manera.',
-			'Además, durante la noche hubo episodios de lentitud. No tenemos información suficiente para relacionarlos con los archivos.',
-			'Necesitamos que investigues cómo está funcionando la carga y qué podemos cambiar sin impedir que los postulantes envíen sus documentos ni que los reclutadores revisen los archivos legítimos.',
-			'Dejamos el inventario y los registros disponibles en el portal. El proyecto del servicio está en Visual Studio Code.',
-			'Lucía Torres',
-			'Reclutamiento · TalentoAndino',
+			'Encontramos una página que no pertenece al portal y archivos que no reconocemos entre los documentos de postulación. El formulario indica que recibe PDF o JPG.',
+			'También observamos lentitud. Todavía no sabemos si está relacionada con los archivos.',
+			'El portal conserva el inventario y los registros. El código del servicio web de Talento Andino está en Visual Studio Code. Necesitamos que las personas puedan seguir enviando y revisando los documentos de reclutamiento, así que ayudanos lo antes posible a determinar porqué surgió el problema.',
 		],
 		attachments: [
 			{
@@ -34,7 +29,7 @@ export const TA_MAIL: readonly CaseMail[] = [
 	{
 		id: TA_OTHER_MAIL_ID,
 		sender: 'Administración · TalentoAndino',
-		address: 'administracion@talentoandino.invalid',
+		address: 'administracion@talentoandino.com',
 		subject: 'Reunión de coordinación',
 		date: '2026-10-20T15:05:00Z',
 		preview:

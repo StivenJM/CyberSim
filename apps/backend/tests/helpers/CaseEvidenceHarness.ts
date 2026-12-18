@@ -15,7 +15,12 @@ import {
 	createAndinaPayState,
 	emptyAndinaPayWork,
 } from '@cybersim/exercises'
-import type { AttemptRecord, CaseCheckpoint } from '@cybersim/scenario-contract'
+import type {
+	AttemptRecord,
+	AttemptVersionSet,
+	CaseCheckpoint,
+	InvestigatedCaseId,
+} from '@cybersim/scenario-contract'
 import { submitCaseEvidence } from '../../src/attempt/infrastructure/CaseEvidenceController.js'
 
 export const versions = {
@@ -54,6 +59,41 @@ export function draft(): AndinaPayCaseSnapshot {
 		noticeRead: false,
 		revision: 0,
 		storageError: null,
+	}
+}
+
+export async function genericCaseHarness(input: {
+	readonly caseId: InvestigatedCaseId
+	readonly versions: AttemptVersionSet
+	readonly attemptId?: string
+	readonly actor?: string
+}) {
+	const store = new InMemoryAttemptStore()
+	const service = new AttemptService(store, () => serverTime)
+	const attemptId = input.attemptId ?? 'ledger-1'
+	const actor = input.actor ?? 'actor-1'
+	const created = await service.create({
+		attemptId,
+		caseId: input.caseId,
+		actorPseudonym: actor,
+		versions: input.versions,
+	})
+	if (created.status !== 'applied')
+		throw new Error(
+			created.status === 'rejected'
+				? created.errors.join(' ')
+				: 'attempt not created',
+		)
+	return {
+		service,
+		store,
+		attemptId,
+		actor,
+		read: async () => {
+			const result = await service.read(attemptId, actor)
+			if (result.status !== 'ok') throw new Error('Record not found')
+			return result.record
+		},
 	}
 }
 

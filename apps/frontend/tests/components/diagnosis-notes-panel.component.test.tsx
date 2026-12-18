@@ -6,8 +6,8 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ActivityNote } from '../../src/visual/features/activity-registry/ActivityRegistryProvider'
-import { DeliverableNotesPanel } from '../../src/visual/features/andinapay/components/DeliverableNotesPanel'
-import { DiagnosisNotesPanel } from '../../src/visual/features/andinapay/components/DiagnosisNotesPanel'
+import { DeliverableNotesPanel } from '../../src/visual/features/case-partida/components/DeliverableNotesPanel'
+import { DiagnosisNotesPanel } from '../../src/visual/features/case-partida/components/DiagnosisNotesPanel'
 
 afterEach(() => cleanup())
 
@@ -201,6 +201,54 @@ describe('DiagnosisNotesPanel', () => {
 		}) as HTMLInputElement
 		expect(noteInput.disabled).toBe(true)
 	})
+
+	it('ofrece el editor simple de BibliotecaViva con notas opcionales y quitar nota', async () => {
+		const user = userEvent.setup()
+		function SimpleHarness() {
+			const [selection, setSelection] = useState<CaseNoteSelection | null>(null)
+			return (
+				<DiagnosisNotesPanel
+					notes={[observationNote, actionNote]}
+					selection={selection}
+					onChange={setSelection}
+					disabled={false}
+					maxChars={5000}
+					initialText=""
+					variant="biblioteca"
+				/>
+			)
+		}
+		render(<SimpleHarness />)
+		expect(
+			screen.getByLabelText('Diagnóstico', { selector: 'textarea' }),
+		).toBeTruthy()
+		expect(screen.getByText('Adjuntar notas')).toBeTruthy()
+		expect(screen.queryByText('Notas adjuntas')).toBeNull()
+		await user.click(
+			screen.getByRole('checkbox', { name: /Observación de PC Analista/ }),
+		)
+		expect(screen.getByText('Notas adjuntas')).toBeTruthy()
+		await user.click(screen.getByRole('button', { name: 'Quitar nota' }))
+		expect(screen.queryByText('Notas adjuntas')).toBeNull()
+	})
+
+	it('omite el selector de notas cuando no hay notas disponibles', () => {
+		render(
+			<DiagnosisNotesPanel
+				notes={[]}
+				selection={null}
+				onChange={() => {}}
+				disabled={false}
+				maxChars={5000}
+				initialText="Texto libre."
+				variant="biblioteca"
+			/>,
+		)
+		expect(screen.queryByText('Adjuntar notas')).toBeNull()
+		expect(
+			screen.getByLabelText('Diagnóstico', { selector: 'textarea' }),
+		).toHaveProperty('value', 'Texto libre.')
+	})
 })
 
 describe('DeliverableNotesPanel', () => {
@@ -266,5 +314,37 @@ describe('DeliverableNotesPanel', () => {
 		)
 
 		expect(screen.getByText(longText)).toBeTruthy()
+	})
+
+	it('usa el editor simple de informe final para BibliotecaViva con notas de ambos tipos', async () => {
+		const user = userEvent.setup()
+		function ReportHarness() {
+			const [selection, setSelection] = useState<CaseNoteSelection | null>(null)
+			return (
+				<DeliverableNotesPanel
+					kind="report"
+					variant="biblioteca"
+					allowedTypes={['observation', 'action']}
+					notes={[observationNote, actionNote]}
+					selection={selection}
+					onChange={setSelection}
+					disabled={false}
+					maxChars={5000}
+					initialText=""
+				/>
+			)
+		}
+		render(<ReportHarness />)
+		expect(
+			screen.getByLabelText('Informe final', { selector: 'textarea' }),
+		).toBeTruthy()
+		expect(screen.getByText('Adjuntar notas')).toBeTruthy()
+		expect(
+			screen.getByRole('checkbox', { name: /Observación de PC Analista/ }),
+		).toBeTruthy()
+		expect(screen.getByRole('checkbox', { name: /Rotar token/ })).toBeTruthy()
+		await user.click(screen.getByRole('checkbox', { name: /Rotar token/ }))
+		expect(screen.getByText('Notas adjuntas')).toBeTruthy()
+		expect(screen.getByRole('checkbox', { name: /Rotar token/ })).toBeTruthy()
 	})
 })

@@ -6,19 +6,23 @@ import {
 	type AndinaPayCaseSnapshot,
 	type AndinaPayObservation,
 	type AndinaPayReview,
+	andeanLogixStudentTests,
 	type BibliotecaVivaCaseSnapshot,
-	BV_REPORT_TITLE,
+	BV_FLOW_VERSION,
 	BV_SIMPLIFIED_FIXTURES,
 	BV_SIMPLIFIED_VERIFIER,
+	type BvReview,
 	NUBEANDINA_CASE_VERSIONS,
 	type NubeAndinaCaseSnapshot,
+	nubeAndinaStudentTests,
 	prepareAndeanLogixSnapshot,
 	prepareAndinaPaySnapshot,
 	prepareBibliotecaVivaSnapshot,
 	prepareNubeAndinaSnapshot,
 	prepareTalentoAndinoSnapshot,
-	type TaExecution,
+	TA_VERSIONS,
 	type TalentoAndinoCaseSnapshot,
+	talentoAndinoStudentTests,
 } from '@cybersim/exercises'
 import {
 	CASE_CHECKPOINTS,
@@ -43,6 +47,7 @@ interface CaseEvidenceHandler {
 		readonly serverRevision: number
 		readonly storedAt: string
 		readonly legacyDiagnosis?: string
+		readonly flow?: string
 	}) => Promise<{
 		readonly snapshot:
 			| AndinaPayCaseSnapshot
@@ -121,34 +126,63 @@ const CASES: Readonly<Record<string, CaseEvidenceHandler>> = {
 		fixtures: BV_SIMPLIFIED_FIXTURES,
 		verifier: BV_SIMPLIFIED_VERIFIER,
 		batteryId: 'bibliotecaviva-simple-server-bqc-1',
-		prepare: (input) =>
-			Promise.resolve(
+		prepare: (input) => {
+			const previous = input.previous as BibliotecaVivaCaseSnapshot | undefined
+			const effectiveFlow =
+				input.flow ??
+				(input.checkpoint === 'report' && !previous?.state.artifactSubmitted
+					? BV_FLOW_VERSION
+					: undefined)
+			return Promise.resolve(
 				prepareBibliotecaVivaSnapshot({
 					...input,
-					previous: input.previous as BibliotecaVivaCaseSnapshot | undefined,
+					previous,
 					createPort: createBibliotecaVivaPort,
+					flow: effectiveFlow,
 				}),
-			),
+			)
+		},
 		studentTests: (snapshot) => {
 			const value = snapshot as BibliotecaVivaCaseSnapshot
-			const selected = value.work.delivery?.executions ?? []
-			return selected.map((execution) => {
-				const isReport = execution.title.trim() === BV_REPORT_TITLE
-				const safeResult =
-					execution.status === 'ok' &&
-					(!isReport || execution.rows.length === 0)
-				return {
-					testId: `${execution.id}:${execution.title || 'historial completo'}`,
-					source: 'student' as const,
-					outcome: safeResult ? ('pass' as const) : ('fail' as const),
-					fixtureId: `${BV_SIMPLIFIED_FIXTURES}:${execution.revisionId}`,
-				}
-			})
+			const searchTests = value.work.closure
+				? value.state.executions
+						.filter((execution) => execution.origin === 'student')
+						.map((execution) => ({
+							testId: `${execution.id}:${execution.title || 'historial completo'}`,
+							source: 'student' as const,
+							outcome: bvSearchTestOutcome(execution),
+							fixtureId: `${BV_SIMPLIFIED_FIXTURES}:${execution.revisionId}`,
+							instrumentId: 'bibliotecaviva_search',
+							input: execution.title,
+							observedResult: execution.status,
+							observedAt: execution.at,
+							effectiveVersion: execution.revisionId,
+						}))
+				: (value.work.delivery?.executions ?? []).map((execution) => ({
+						testId: `${execution.id}:${execution.title || 'historial completo'}`,
+						source: 'student' as const,
+						outcome: bvSearchTestOutcome(execution),
+						fixtureId: `${BV_SIMPLIFIED_FIXTURES}:${execution.revisionId}`,
+					}))
+			const reviewTests = value.state.reviews.map((review) => ({
+				testId: `${review.reviewId}:automatic_intervention_review`,
+				source: 'student' as const,
+				outcome: bvReviewTestOutcome(review),
+				fixtureId: `${review.dataVersion}:intervention-review:${review.configurationSignature}`,
+				instrumentId: 'automatic_intervention_review',
+				input: review.appliedRevisionId,
+				observedResult: review.conditions
+					.map((condition) => `${condition.conditionId}:${condition.status}`)
+					.join(','),
+				observedAt: review.at,
+				effectiveVersion: review.configurationSignature,
+			}))
+			return [...searchTests, ...reviewTests]
 		},
 	},
 	'cwe-434-talentoandino': {
-		fixtures: 'talentoandino-fixtures-1',
-		verifier: 'talentoandino-verifier-2',
+		fixtures: TA_VERSIONS.fixtures,
+		verifier: TA_VERSIONS.verifier,
 		batteryId: 'talentoandino-server-bqc-1',
 		prepare: (input) =>
 			Promise.resolve(
@@ -157,18 +191,8 @@ const CASES: Readonly<Record<string, CaseEvidenceHandler>> = {
 					previous: input.previous as TalentoAndinoCaseSnapshot | undefined,
 				}),
 			),
-		studentTests: (snapshot) => {
-			const value = snapshot as TalentoAndinoCaseSnapshot
-			const selected = value.work.delivery?.executions ?? []
-			return selected.map((execution) => ({
-				testId: execution.id,
-				source: 'student' as const,
-				outcome: taExpectationMet(execution)
-					? ('pass' as const)
-					: ('fail' as const),
-				fixtureId: `talentoandino-fixtures-1:${execution.fixtureId ?? execution.id}`,
-			}))
-		},
+		studentTests: (snapshot) =>
+			talentoAndinoStudentTests(snapshot as TalentoAndinoCaseSnapshot),
 	},
 	'cwe-306-andeanlogix': {
 		fixtures: AL_CASE_VERSIONS.fixtures,
@@ -181,25 +205,8 @@ const CASES: Readonly<Record<string, CaseEvidenceHandler>> = {
 					previous: input.previous as AndeanLogixCaseSnapshot | undefined,
 				}),
 			),
-		studentTests: (snapshot) => {
-			const value = snapshot as AndeanLogixCaseSnapshot
-			const selected = value.work.delivery?.executions ?? []
-			return selected.map((execution) => {
-				const outcome = execution.outcome
-				const disciplined =
-					outcome.status === 200
-						? execution.action === 'tracking'
-							? outcome.changedFields.length === 0
-							: outcome.changedFields.length > 0
-						: outcome.changedFields.length === 0
-				return {
-					testId: execution.id,
-					source: 'student' as const,
-					outcome: disciplined ? ('pass' as const) : ('fail' as const),
-					fixtureId: `${AL_CASE_VERSIONS.fixtures}:${execution.revisionId}`,
-				}
-			})
-		},
+		studentTests: (snapshot) =>
+			andeanLogixStudentTests(snapshot as AndeanLogixCaseSnapshot),
 	},
 	'cwe-502-nubeandina': {
 		fixtures: NUBEANDINA_CASE_VERSIONS.fixtures,
@@ -210,30 +217,34 @@ const CASES: Readonly<Record<string, CaseEvidenceHandler>> = {
 				...input,
 				previous: input.previous as NubeAndinaCaseSnapshot | undefined,
 			}),
-		studentTests: (snapshot) => {
-			const value = snapshot as NubeAndinaCaseSnapshot
-			const selected = value.work.delivery?.executions ?? []
-			return selected.map((execution) => {
-				const legitimate =
-					execution.fixtureId === 'S01' ||
-					execution.fixtureId === 'S02' ||
-					execution.fixtureId.startsWith('SAVED-')
-				const safeResult = legitimate
-					? execution.status === 'ok' &&
-						execution.effects.length === 0 &&
-						execution.after.role === 'organizer'
-					: execution.status === 'rejected' &&
-						execution.hooksInvoked === 0 &&
-						execution.effects.length === 0
-				return {
-					testId: `${execution.id}:${execution.fixtureId}`,
-					source: 'student' as const,
-					outcome: safeResult ? ('pass' as const) : ('fail' as const),
-					fixtureId: `${NUBEANDINA_CASE_VERSIONS.fixtures}:${execution.fixtureId}`,
-				}
-			})
-		},
+		studentTests: (snapshot) =>
+			nubeAndinaStudentTests(snapshot as NubeAndinaCaseSnapshot),
 	},
+}
+
+function bvSearchTestOutcome(execution: {
+	readonly status: string
+	readonly session: string | null
+	readonly rows: readonly { readonly student_id: string }[]
+}): 'pass' | 'fail' | 'technical-error' {
+	if (execution.status === 'technical_error') return 'technical-error'
+	if (execution.status !== 'ok' || execution.session === null) return 'fail'
+	return execution.rows.every((row) => row.student_id === execution.session)
+		? 'pass'
+		: 'fail'
+}
+
+function bvReviewTestOutcome(
+	review: BvReview,
+): 'pass' | 'fail' | 'technical-error' {
+	if (
+		review.incidents.length > 0 ||
+		review.conditions.some((condition) => condition.status === 'incident')
+	)
+		return 'technical-error'
+	return review.conditions.every((condition) => condition.status === 'met')
+		? 'pass'
+		: 'fail'
 }
 
 function reviewTestOutcome(
@@ -275,23 +286,6 @@ function observationTestOutcome(
 	)
 		return 'fail'
 	return 'requires-review'
-}
-
-function taExpectationMet(execution: TaExecution): boolean {
-	const observed = execution.observed
-	if (observed.technicalError) return false
-	switch (execution.expected) {
-		case 'admit':
-			return observed.admitted === true && observed.rejected !== true
-		case 'reject':
-			return observed.rejected === true
-		case 'recover':
-			return Boolean(observed.body) && observed.denied !== true
-		case 'deny':
-			return observed.denied === true
-		default:
-			return true
-	}
 }
 
 export async function submitCaseEvidence(
@@ -363,6 +357,7 @@ export async function submitCaseEvidence(
 			serverRevision: (previous?.revision ?? 0) + 1,
 			storedAt: now,
 			legacyDiagnosis: record.diagnosis?.claim,
+			flow: record.versions.flow,
 		})
 	} catch (cause) {
 		throw new ServiceError(

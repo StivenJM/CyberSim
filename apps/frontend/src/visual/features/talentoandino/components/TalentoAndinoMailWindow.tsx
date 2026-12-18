@@ -14,7 +14,7 @@ export function TalentoAndinoMailWindow() {
 	return (
 		<CaseMailWindow
 			mailboxTitle="TalentoAndino · Reclutamiento"
-			account="equipo.tecnico@talentoandino.invalid"
+			account="equipo.tecnico@talentoandino.com"
 			mails={TA_MAIL}
 			incidentMailId={TA_INCIDENT_MAIL_ID}
 			readStorageKey="cybersim:talentoandino:mail-read"

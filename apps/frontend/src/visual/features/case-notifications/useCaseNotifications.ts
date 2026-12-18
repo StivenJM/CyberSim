@@ -23,6 +23,7 @@ import {
 	andinaPayNotificationFacts,
 } from './andinaPayNotifications'
 import {
+	BIBLIOTECAVIVA_MILESTONE_IDS,
 	BIBLIOTECAVIVA_RESOLVED_PREFIXES,
 	bibliotecaVivaNotificationFacts,
 } from './bibliotecaVivaNotifications'
@@ -35,6 +36,7 @@ import {
 	writeNotificationLedger,
 } from './ledger'
 import {
+	NUBEANDINA_RESOLVED_IDS,
 	NUBEANDINA_RESOLVED_PREFIXES,
 	nubeAndinaNotificationFacts,
 } from './nubeAndinaNotifications'
@@ -132,6 +134,7 @@ export function useCaseNotifications(
 	const explored = scope
 		? hasExploredCaseResources(registry?.activity ?? [], scope)
 		: false
+	const hasNotes = (registry?.notes?.length ?? 0) > 0
 	const [records, setRecords] = useState<readonly NotificationRecord[]>([])
 	const [announcements, setAnnouncements] = useState<
 		readonly NotificationRecord[]
@@ -172,6 +175,7 @@ export function useCaseNotifications(
 				? andinaPayNotificationFacts(latest.current.andinaPay, {
 						attemptId,
 						explored,
+						hasNotes,
 					})
 				: scope === 'bibliotecaviva'
 					? bibliotecaVivaNotificationFacts(latest.current.bibliotecaViva, {
@@ -212,22 +216,40 @@ export function useCaseNotifications(
 				scope === 'andinapay'
 					? ['ap:confirmation-pending', 'ap:notice', 'ap:initial-explanation']
 					: scope === 'bibliotecaviva'
-						? ['bv:confirmation-pending', 'bv:notice', 'bv:initial-explanation']
+						? [
+								'bv:confirmation-pending',
+								'bv:notice',
+								'bv:initial-explanation',
+								'bv:resources',
+								'bv:diagnosis-received',
+								'bv:intervention-requested',
+								'bv:technical-received',
+								'bv:report-requested',
+								'bv:closure-pending',
+								'bv:complete',
+							]
 						: scope === 'talentoandino'
 							? [
 									'ta:confirmation-pending',
 									'ta:notice',
 									'ta:initial-explanation',
+									'ta:resources',
+									'ta:exploration',
+									'ta:diagnosis-received',
+									'ta:intervention',
+									'ta:intervention-registered',
+									'ta:stale-evidence',
+									'ta:delivery-request',
+									'ta:incomplete-delivery',
+									'ta:technical-received',
+									'ta:report-requested',
+									'ta:report-received',
+									'ta:storage-error',
+									'ta:session-conflict',
 								]
 							: scope === 'andeanlogix'
 								? [...ANDEANLOGIX_RESOLVED_IDS]
-								: [
-										'nd:save-pending',
-										'nd:delivery-pending',
-										'nd:guidance:resources',
-										'nd:guidance:diagnosis',
-										'nd:report-requested',
-									],
+								: [...NUBEANDINA_RESOLVED_IDS],
 		})
 		if (!ledger || merged.changed) {
 			writeNotificationLedger(storage, caseKey, {
@@ -239,9 +261,17 @@ export function useCaseNotifications(
 		const previousIds = new Set(
 			(ledger?.records ?? []).map((record) => record.id),
 		)
+		// Evidence already present when an attempt is first observed belongs to
+		// its history in «Mensajes»; only later events raise a floating notice.
+		const historicalMilestones =
+			ledger === null && scope === 'bibliotecaviva'
+				? new Set<string>(BIBLIOTECAVIVA_MILESTONE_IDS)
+				: null
 		const newlyObserved = merged.records.filter(
 			(record) =>
-				!previousIds.has(record.id) && !announcedIdsRef.current.has(record.id),
+				!previousIds.has(record.id) &&
+				!announcedIdsRef.current.has(record.id) &&
+				historicalMilestones?.has(record.id) !== true,
 		)
 		if (newlyObserved.length > 0) {
 			for (const record of newlyObserved) {
@@ -264,6 +294,7 @@ export function useCaseNotifications(
 		attemptId,
 		caseKey,
 		explored,
+		hasNotes,
 		andinaPayState,
 		andinaPayWork,
 		andinaPayNoticeRead,

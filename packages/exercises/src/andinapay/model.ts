@@ -45,7 +45,7 @@ export const ANDINAPAY_CASE_VERSIONS = {
 	aids: 'andinapay-aids-1',
 	batteryId: 'andinapay-server-bqc-3',
 	instruments: 'andinapay-instruments-2',
-	review: 'andinapay-review-3',
+	review: 'andinapay-review-4',
 } as const
 
 export const ANDINAPAY_REVIEW_LIMIT = 100
@@ -66,14 +66,28 @@ export const ANDINAPAY_REVIEW_CONDITIONS = [
 	},
 	{
 		id: 'saved_configuration',
-		statement: 'El servicio utiliza la configuración guardada',
+		statement: 'El servicio usa las variables guardadas',
 	},
 ] as const
 
 const LEGACY_REVIEW_VERSION = 'andinapay-review-1'
-const PREVIOUS_REVIEW_VERSION = 'andinapay-review-2'
+const PREVIOUS_REVIEW_VERSIONS = ['andinapay-review-2', 'andinapay-review-3']
+const PREVIOUS_REVIEW_CONDITIONS = [
+	{
+		id: 'api_running',
+		statement: 'La API de AndinaPay está en ejecución',
+	},
+	{
+		id: 'service_credential',
+		statement: 'El servicio ya no utiliza la credencial expuesta',
+	},
+	{
+		id: 'saved_configuration',
+		statement: 'El servicio utiliza la configuración guardada',
+	},
+] as const
 const LEGACY_REVIEW_CONDITIONS = [
-	...ANDINAPAY_REVIEW_CONDITIONS,
+	...PREVIOUS_REVIEW_CONDITIONS,
 	{
 		id: 'usual_queries',
 		statement: 'Las consultas habituales siguen funcionando',
@@ -84,11 +98,10 @@ export type AndinaPayReviewConditionId =
 	(typeof LEGACY_REVIEW_CONDITIONS)[number]['id']
 
 export function andinaPayReviewConditions(version: string) {
-	if (
-		version === ANDINAPAY_CASE_VERSIONS.review ||
-		version === PREVIOUS_REVIEW_VERSION
-	)
+	if (version === ANDINAPAY_CASE_VERSIONS.review)
 		return ANDINAPAY_REVIEW_CONDITIONS
+	if (PREVIOUS_REVIEW_VERSIONS.includes(version))
+		return PREVIOUS_REVIEW_CONDITIONS
 	if (version === LEGACY_REVIEW_VERSION) return LEGACY_REVIEW_CONDITIONS
 	return undefined
 }
@@ -1371,39 +1384,52 @@ export async function evaluateAndinaPayReview(
 	await add('saved_configuration', () => {
 		const configured = appliedToken(effective)
 		const active = effective.serviceToken.trim()
+		const currentTexts = version === ANDINAPAY_CASE_VERSIONS.review
+		const comparesEnvironment =
+			version === ANDINAPAY_CASE_VERSIONS.review ||
+			version === 'andinapay-review-3'
 		if (effective.serviceStatus !== 'running') {
 			return {
 				status: 'not_met',
-				summary: 'El servicio no está aplicando la configuración guardada.',
+				summary: currentTexts
+					? 'El servicio está detenido.'
+					: 'El servicio no está aplicando la configuración guardada.',
 			}
 		}
 		if (!configured || !active) {
 			return {
 				status: 'not_met',
-				summary:
-					'El servicio no tiene activa la credencial de la configuración guardada.',
+				summary: currentTexts
+					? 'El servicio todavía no usa todos los valores que guardaste.'
+					: 'El servicio no tiene activa la credencial de la configuración guardada.',
 			}
 		}
 		const matches = andinaPayServiceEnvironmentMatches(effective)
 		if (
 			active !== configured ||
 			effective.serviceKey !== effective.writerKey ||
-			(version === ANDINAPAY_CASE_VERSIONS.review && matches === false)
+			(comparesEnvironment && matches === false)
 		) {
 			return {
 				status: 'not_met',
-				summary: 'El servicio usa una configuración distinta de la guardada.',
+				summary: currentTexts
+					? 'El servicio todavía no usa todos los valores que guardaste.'
+					: 'El servicio usa una configuración distinta de la guardada.',
 			}
 		}
-		if (version === ANDINAPAY_CASE_VERSIONS.review && matches === undefined) {
+		if (comparesEnvironment && matches === undefined) {
 			return {
 				status: 'incident',
-				summary: 'Reinicia el servicio para registrar las variables que usa.',
+				summary: currentTexts
+					? 'Todavía no se sabe qué valores está usando el servicio.'
+					: 'Reinicia el servicio para registrar las variables que usa.',
 			}
 		}
 		return {
 			status: 'met',
-			summary: 'El servicio usa la configuración guardada.',
+			summary: currentTexts
+				? 'El servicio usa todos los valores que guardaste.'
+				: 'El servicio usa la configuración guardada.',
 		}
 	})
 

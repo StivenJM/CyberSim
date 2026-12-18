@@ -1,17 +1,27 @@
 import {
 	AL_CASE_VERSIONS,
+	AL_FIXTURES_VERSION,
+	AL_FLOW_VERSION,
 	AL_INITIAL_REVISION,
+	AL_REVIEW_VERSION,
+	AL_VERIFIER_VERSION,
 	type AlCaseSnapshot,
 	type AlCaseWork,
 	type AlConfig,
 	type AlDecisionRecord,
 	type AlExecution,
+	type AlFinalClosure,
 	type AlFinalReceipt,
 	type AlReportFields,
+	type AlReview,
 	type AlRevision,
 	alReportDraft,
+	alReviewConfigurationSignature,
+	caseSelectionText,
 	createAndeanLogixCaseState,
 	emptyAndeanLogixWork,
+	evaluateAndeanLogixReview,
+	isAlReviewCurrent,
 } from '@cybersim/exercises'
 import {
 	type CaseCheckpoint,
@@ -83,6 +93,11 @@ export type AlCommand =
 			readonly evidencePending: boolean
 	  }
 	| { readonly kind: 'submit_artifact' }
+	| {
+			readonly kind: 'run_intervention_review'
+			readonly at?: string
+			readonly reviewId?: string
+	  }
 	| { readonly kind: 'submit_report'; readonly text: string }
 
 export function andeanLogixStorageKey(scenarioRevision = 'unknown'): string {
@@ -106,10 +121,15 @@ function normalizeSnapshot(
 	saved: Partial<AndeanLogixSnapshot> | null,
 ): AndeanLogixSnapshot {
 	return {
-		state: { ...createAndeanLogixCaseState(), ...(saved?.state ?? {}) },
+		state: {
+			...createAndeanLogixCaseState(),
+			...(saved?.state ?? {}),
+			reviews: Array.isArray(saved?.state?.reviews) ? saved.state.reviews : [],
+		},
 		work: {
 			...emptyAndeanLogixWork(),
 			...(saved?.work ?? {}),
+			closure: saved?.work?.closure ?? null,
 			decisionRecord: {
 				...emptyAndeanLogixWork().decisionRecord,
 				...(saved?.work?.decisionRecord ?? {}),
@@ -132,6 +152,32 @@ function normalizeSnapshot(
 	}
 }
 
+export function currentAndeanLogixReview(
+	snapshot: AndeanLogixSnapshot,
+): AlReview | null {
+	return (
+		[...snapshot.state.reviews]
+			.reverse()
+			.find((review) => isAlReviewCurrent(review, snapshot.state)) ?? null
+	)
+}
+
+function diagnosisTextOf(
+	work: AlCaseWork,
+	state: AndeanLogixSnapshot['state'],
+): string {
+	return (
+		work.diagnosisDraft.trim() ||
+		(work.deliverables.diagnosis
+			? caseSelectionText(work.deliverables.diagnosis).trim()
+			: '') ||
+		(work.deliverableDrafts.diagnosis
+			? caseSelectionText(work.deliverableDrafts.diagnosis).trim()
+			: '') ||
+		(state.sealedDiagnosis ?? '').trim()
+	)
+}
+
 function payload(source: AndeanLogixSnapshot): AlCaseSnapshot {
 	return {
 		state: source.state,
@@ -152,9 +198,13 @@ function reportText(fields: AlReportFields): string {
 export function createAndeanLogixStore(
 	key: string,
 	storage: Pick<Storage, 'getItem' | 'setItem'>,
-	options: { readonly requireServerConfirmation?: boolean } = {},
+	options: {
+		readonly requireServerConfirmation?: boolean
+		readonly evaluateReview?: typeof evaluateAndeanLogixReview
+	} = {},
 ) {
 	let snapshot: AndeanLogixSnapshot
+	const evaluateReview = options.evaluateReview ?? evaluateAndeanLogixReview
 	const listeners = new Set<() => void>()
 	let queue: Promise<unknown> = Promise.resolve()
 	let client: CaseSubmissionClient | null = null
@@ -229,8 +279,7 @@ export function createAndeanLogixStore(
 		} catch {
 			snapshot = {
 				...snapshot,
-				storageError:
-					'No se pudo guardar el trabajo. Mantén esta sesión abierta y exporta el expediente.',
+				storageError: 'No se pudo guardar tu trabajo en este equipo.',
 			}
 		}
 		emit()
@@ -617,6 +666,9 @@ export function createAndeanLogixStore(
 				break
 			}
 			case 'discard_draft':
+				if (frozen) throw new Error('La entrega técnica está congelada.')
+				if (!state.draftRevision)
+					throw new Error('No hay un borrador para descartar.')
 				nextState = { ...state, draftRevision: null }
 				break
 			case 'apply_revision': {
@@ -757,19 +809,121 @@ export function createAndeanLogixStore(
 					)
 				break
 			}
+			case 'run_intervention_review': {
+				if (state.artifactSubmitted)
+					throw new Error('La entrega técnica está congelada.')
+				const reviews = state.reviews
+				const appliedRevision = state.appliedRevision
+				const savedRevisionId = state.savedRevision?.id ?? null
+				const at =
+					typeof value.at === 'string' && Number.isFinite(Date.parse(value.at))
+						? new Date(value.at).toISOString()
+						: nowIso()
+				const evaluation = evaluateReview({
+					config: appliedRevision.config,
+					appliedRevisionId: appliedRevision.id,
+					savedRevisionId,
+					savedConfig: state.savedRevision?.config ?? null,
+					source: 'client',
+				})
+				const preferred =
+					typeof value.reviewId === 'string' &&
+					value.reviewId.trim() &&
+					value.reviewId.trim().length <= 100
+						? value.reviewId.trim()
+						: `review-${reviews.length + 1}`
+				const reviewId = reviews.some((review) => review.reviewId === preferred)
+					? `${preferred}-${reviews.length + 1}`
+					: preferred
+				const review: AlReview = {
+					reviewId,
+					at,
+					verifierVersion: AL_REVIEW_VERSION,
+					dataVersion: AL_FIXTURES_VERSION,
+					appliedRevisionId: appliedRevision.id,
+					appliedRevisionNumber: appliedRevision.number,
+					savedRevisionId,
+					configurationSignature: alReviewConfigurationSignature(
+						appliedRevision,
+						savedRevisionId,
+					),
+					conditions: evaluation.conditions,
+					incidents: evaluation.incidents,
+					revision: reviews.length + 1,
+				}
+				nextState = {
+					...state,
+					reviews: [...reviews, review],
+				}
+				break
+			}
 			case 'submit_report': {
-				if (!state.artifactSubmitted)
-					throw new Error('Primero entrega la versión técnica.')
 				const text = value.text.trim()
-				if (!text) throw new Error('Escribe el informe final.')
+				if (!text) throw new Error('Escribe el informe antes de entregar.')
+				const legacyFrozen = state.artifactSubmitted && !state.reportSubmitted
+				if (legacyFrozen) {
+					nextState = { ...state, reportSubmitted: true }
+					work = {
+						...work,
+						reportDraft: text,
+						reportAt: nowIso(),
+						deliverables: {
+							...work.deliverables,
+							report:
+								work.deliverables.report ??
+								work.deliverableDrafts.report ??
+								null,
+						},
+					}
+					break
+				}
+				const now = nowIso()
+				const deliverables = {
+					diagnosis:
+						work.deliverables.diagnosis ??
+						work.deliverableDrafts.diagnosis ??
+						null,
+					decision:
+						work.deliverables.decision ??
+						work.deliverableDrafts.decision ??
+						null,
+					interpretation:
+						work.deliverables.interpretation ??
+						work.deliverableDrafts.interpretation ??
+						null,
+					report:
+						work.deliverables.report ?? work.deliverableDrafts.report ?? null,
+				}
+				const closure: AlFinalClosure = {
+					revision: snapshot.revision + 1,
+					report: text,
+					diagnosis: diagnosisTextOf(work, state),
+					decision: work.decision.trim(),
+					appliedRevision: state.appliedRevision,
+					deliverables,
+					executions: state.executions,
+					reviews: state.reviews,
+					verification: work.verification ?? null,
+					presentedAt: now,
+					versions: {
+						flow: AL_FLOW_VERSION,
+						review: AL_REVIEW_VERSION,
+						fixtures: AL_FIXTURES_VERSION,
+						verifier: AL_VERIFIER_VERSION,
+					},
+				}
+				nextState = {
+					...state,
+					artifactSubmitted: true,
+					reportSubmitted: true,
+				}
 				work = {
 					...work,
 					reportDraft: text,
-					deliverables: {
-						...work.deliverables,
-						report:
-							work.deliverables.report ?? work.deliverableDrafts.report ?? null,
-					},
+					reportAt: now,
+					submittedAt: now,
+					closure,
+					deliverables,
 				}
 				break
 			}
@@ -843,6 +997,7 @@ export function createAndeanLogixStore(
 			save(command({ kind: 'mark_notice_shown' }))
 		},
 		updateWork: (patch: Partial<AlCaseWork>) => {
+			if (!writable) return
 			if (snapshot.state.reportSubmitted) return
 			if (snapshot.state.artifactSubmitted) {
 				if (
@@ -877,6 +1032,12 @@ export function createAndeanLogixStore(
 		},
 		run: (value: AlCommand) =>
 			serialize(async () => {
+				if (
+					!writable &&
+					value.kind !== 'mark_notice_read' &&
+					value.kind !== 'mark_notice_shown'
+				)
+					throw new Error('Este intento está en solo lectura.')
 				if (snapshot.state.reportSubmitted && value.kind !== 'mark_notice_read')
 					throw new Error(
 						'El expediente final está cerrado y no puede sobrescribirse.',

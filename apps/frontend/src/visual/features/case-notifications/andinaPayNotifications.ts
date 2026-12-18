@@ -7,6 +7,7 @@ import {
 	andinaPayConfigSignature,
 	andinaPayServiceEnvironmentMatches,
 	isAndinaPayObservationCurrent,
+	selectionText,
 } from '@cybersim/exercises'
 import type { CaseEvidenceReceipt } from '@cybersim/scenario-contract'
 import type {
@@ -20,6 +21,7 @@ export { andinaPayConfigSignature }
 /** Version-scoped pending families that a newer configuration supersedes. */
 export const ANDINAPAY_RESOLVED_PREFIXES = [
 	'ap:effects:',
+	'ap:applied:',
 	'ap:configuration-changed:',
 ] as const
 
@@ -288,15 +290,30 @@ function legacyTestFact(
  */
 export function andinaPayNotificationFacts(
 	snapshot: CaseSnapshot,
-	options: { readonly attemptId: string | null; readonly explored?: boolean },
+	options: {
+		readonly attemptId: string | null
+		readonly explored?: boolean
+		readonly hasNotes?: boolean
+	},
 ): readonly NotificationFact[] {
 	if (!options.attemptId) return []
 	const { state, work, noticeRead, persistence } = snapshot
 	const diagnosisReceipt = receiptOf(persistence, 'diagnosis')
 	const reportReceipt = receiptOf(persistence, 'report')
+	const diagnosisText =
+		work.diagnosisDraft.trim() ||
+		(work.deliverables.diagnosis
+			? selectionText(work.deliverables.diagnosis).trim()
+			: '') ||
+		(work.deliverableDrafts.diagnosis
+			? selectionText(work.deliverableDrafts.diagnosis).trim()
+			: '') ||
+		(state.sealedDiagnosis ?? '').trim()
 	const confirmedDiagnosis =
-		state.sealedDiagnosis !== null &&
-		(!persistence || diagnosisReceipt !== null)
+		diagnosisText.length > 0 &&
+		(state.sealedDiagnosis === null ||
+			!persistence ||
+			diagnosisReceipt !== null)
 	const confirmedReport =
 		state.reportSubmitted && (!persistence || reportReceipt !== null)
 	const legacyTechnical = state.artifactSubmitted && !state.reportSubmitted
@@ -351,7 +368,7 @@ export function andinaPayNotificationFacts(
 		pending: !confirmedDiagnosis,
 	})
 
-	if (work.briefingAcknowledged && (options.explored ?? true)) {
+	if (options.hasNotes ?? false) {
 		facts.push({
 			id: 'ap:initial-explanation',
 			order: ORDER.initialExplanation,
@@ -385,45 +402,6 @@ export function andinaPayNotificationFacts(
 			revision: null,
 			pending: !(configuredChanged && applied),
 		})
-	}
-
-	if (work.decision.trim()) {
-		facts.push({
-			id: `ap:intervention:${signature}`,
-			order: ORDER.interventionRegistered,
-			tone: 'confirmed',
-			title: 'Decisión guardada',
-			text: 'Tu decisión quedó registrada. La configuración guardada y la aplicación efectiva en el servicio se informan por separado.',
-			occurredAt: null,
-			revision: signature,
-			pending: false,
-		})
-		facts.push({
-			id: `ap:configuration:${signature}`,
-			order: ORDER.interventionRegistered + 1,
-			tone: 'confirmed',
-			title: 'Configuración guardada',
-			text: 'La configuración del expediente se guardó. Guardar no equivale a que el servicio en ejecución ya la use.',
-			occurredAt: null,
-			revision: signature,
-			pending: false,
-		})
-		if (configuredChanged || applied) {
-			facts.push({
-				id: `ap:applied:${signature}`,
-				order: ORDER.interventionRegistered + 2,
-				tone: applied ? 'confirmed' : 'pending',
-				title: applied
-					? 'Configuración aplicada en el servicio'
-					: 'Configuración pendiente en el servicio',
-				text: applied
-					? 'El servicio usa todas las variables guardadas, incluida una credencial distinta de la publicada en el aviso.'
-					: 'El servicio en ejecución no coincide todavía con la configuración guardada o no está disponible.',
-				occurredAt: null,
-				revision: signature,
-				pending: !applied,
-			})
-		}
 		facts.push({
 			id: `ap:verification:${signature}`,
 			order: ORDER.verification,

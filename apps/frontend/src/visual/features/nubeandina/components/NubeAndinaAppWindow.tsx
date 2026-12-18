@@ -6,6 +6,7 @@ import {
 	type NdExecution,
 	type NdSavedSession,
 	ndReasonLabel,
+	ndRevisionVersionLabel,
 	ND_DOCUMENTS as SAMPLES,
 } from '@cybersim/exercises'
 import { useState } from 'react'
@@ -23,25 +24,23 @@ import {
 } from '../activity'
 import { ND_LOG_PATH } from '../data/project'
 import {
-	dependencyLabel,
 	executeNdSample,
 	executeNdSavedSession,
 	issueNdSavedSession,
 	ND_BASE_SESSIONS,
 	ND_SAVED_FORM_DEFAULT,
 	nextExecutionId,
-	publicationLabel,
 } from '../engine'
 import { useNubeAndinaCase } from '../hooks/useNubeAndinaCase'
 import { useNubeAndinaSeeds } from '../hooks/useNubeAndinaSeeds'
 import styles from '../styles/NubeAndinaApp.module.css'
 import type { NdPortalView } from '../windowRequests'
-import { requestNdWindow } from '../windowRequests'
 import {
-	NdExecutionDetails,
+	NdExecutionDisclosure,
 	NdExecutionRow,
 	NdStateGrid,
 	ndDate,
+	ndExecutionResultLabel,
 } from './NdExecutionView'
 import { NubeAndinaIcon } from './NubeAndinaIcon'
 
@@ -78,16 +77,18 @@ export function NubeAndinaAppWindow({
 	const { escenario } = useEscenario()
 	const registry = useOptionalActivityRegistry()
 	const applied = state.appliedRevision
+	const appliedVersion = ndRevisionVersionLabel(applied)
+	const writable = registry ? registry.canWrite : true
+	const frozen = state.artifactSubmitted || state.reportSubmitted
+	const locked = !writable || frozen
 	const [selectedSampleId, setSelectedSampleId] = useState<string | null>(null)
 	const [showDecoded, setShowDecoded] = useState(false)
-	const [expected, setExpected] = useState('')
 	const [lastId, setLastId] = useState<string | null>(
 		work.lastSampleExecutionId,
 	)
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 	const [message, setMessage] = useState('')
-	const [interpretation, setInterpretation] = useState('')
 	const [recordFilter, setRecordFilter] = useState<
 		'all' | 'legit' | 'contrast'
 	>('all')
@@ -150,6 +151,10 @@ export function NubeAndinaAppWindow({
 
 	const perform = async (action: () => Promise<void>, success: string) => {
 		if (busy) return
+		if (locked) {
+			setError('Esta entrega es de solo lectura.')
+			return
+		}
 		setBusy(true)
 		setError('')
 		setMessage('')
@@ -173,7 +178,6 @@ export function NubeAndinaAppWindow({
 	) => {
 		await store.run({ kind: 'record_execution', execution })
 		setLastId(execution.id)
-		setInterpretation(execution.interpretation)
 		if (registry) {
 			const refs = escenario
 				? [
@@ -211,18 +215,18 @@ export function NubeAndinaAppWindow({
 		perform(async () => {
 			const document = documentById(id)
 			if (!document) throw new Error('No se encontró la muestra seleccionada.')
+			const current = store.getSnapshot().state
 			const execution = await executeNdSample({
-				id: nextExecutionId(state.executions),
+				id: nextExecutionId(current.executions),
 				at: new Date().toISOString(),
 				document,
-				revision: applied,
+				revision: current.appliedRevision,
 				origin: 'student',
-				savedSessions: state.savedSessions,
-				expected,
+				savedSessions: current.savedSessions,
 			})
 			await recordExecutionInState(execution, `sample:${id}`)
 			store.updateWork({ lastSampleExecutionId: execution.id })
-		}, 'Comprobación registrada en esta revisión.')
+		}, '')
 
 	const runBaseSession = (sessionId: 'S01' | 'S02') =>
 		perform(async () => {
@@ -230,49 +234,42 @@ export function NubeAndinaAppWindow({
 			const base = ND_BASE_SESSIONS.find((entry) => entry.id === sessionId)
 			if (!document || !base)
 				throw new Error('No se encontró la sesión seleccionada.')
+			const current = store.getSnapshot().state
 			const execution = await executeNdSample({
-				id: nextExecutionId(state.executions),
+				id: nextExecutionId(current.executions),
 				at: new Date().toISOString(),
 				document,
-				revision: applied,
+				revision: current.appliedRevision,
 				origin: 'student',
 				sessionRef: base.id,
-				savedSessions: state.savedSessions,
+				savedSessions: current.savedSessions,
 			})
 			await recordExecutionInState(execution, `session:${base.id}`)
-		}, 'Sesión retomada con la revisión aplicada.')
+		}, '')
 
 	const runSavedSession = (session: NdSavedSession) =>
 		perform(async () => {
+			const current = store.getSnapshot().state
 			const execution = await executeNdSavedSession({
-				id: nextExecutionId(state.executions),
+				id: nextExecutionId(current.executions),
 				at: new Date().toISOString(),
 				session,
-				revision: applied,
-				savedSessions: state.savedSessions,
+				revision: current.appliedRevision,
+				savedSessions: current.savedSessions,
 			})
 			await recordExecutionInState(execution, `session:${session.id}`)
-		}, 'Sesión guardada retomada con la revisión aplicada.')
+		}, '')
 
 	const saveSession = () =>
 		perform(async () => {
+			const current = store.getSnapshot().state
 			const session = await issueNdSavedSession({
 				form,
-				savedSessions: state.savedSessions,
+				savedSessions: current.savedSessions,
 				at: new Date().toISOString(),
 			})
 			await store.run({ kind: 'add_saved_session', session })
-		}, 'Sesión guardada por el emisor simulado. Puedes retomarla.')
-
-	const saveInterpretation = () =>
-		perform(async () => {
-			if (!lastExecution) return
-			await store.run({
-				kind: 'set_execution_interpretation',
-				executionId: lastExecution.id,
-				text: interpretation,
-			})
-		}, 'Interpretación asociada a esta ejecución.')
+		}, 'Sesión guardada. Puedes retomarla.')
 
 	const studentChecks = state.executions.filter(
 		(execution) => execution.origin === 'student',
@@ -333,7 +330,7 @@ export function NubeAndinaAppWindow({
 				{(
 					[
 						['sessions', 'Sesiones'],
-						['samples', 'Muestras'],
+						['samples', 'Muestras recibidas'],
 						['records', 'Registros'],
 						['service', 'Servicio'],
 					] as const
@@ -357,10 +354,13 @@ export function NubeAndinaAppWindow({
 						propias sesiones vigentes. Los permisos se determinan en el
 						servicio.
 					</p>
+					<p className={styles.muted}>Versión en uso: {appliedVersion}.</p>
 					<p className={styles.muted}>
-						Revisión aplicada: <strong>{applied.id}</strong> · {applied.label}.
 						Las sesiones se retoman con esta revisión.
 					</p>
+					{locked ? (
+						<p className={styles.notice}>Esta entrega es de solo lectura.</p>
+					) : null}
 					<div className={styles.split}>
 						<div className={styles.entries} {...sessionListTarget}>
 							<h2 style={{ fontSize: '1rem', margin: 0 }}>Sesiones propias</h2>
@@ -386,18 +386,10 @@ export function NubeAndinaAppWindow({
 											<button
 												type="button"
 												className={styles.primary}
-												disabled={busy}
+												disabled={busy || locked}
 												onClick={() => runBaseSession(session.id)}
 											>
 												Retomar sesión
-											</button>
-											<button
-												type="button"
-												className={styles.secondary}
-												disabled={!restoration}
-												onClick={() => restoration && setLastId(restoration.id)}
-											>
-												Ver última restauración
 											</button>
 										</div>
 									</div>
@@ -424,18 +416,10 @@ export function NubeAndinaAppWindow({
 											<button
 												type="button"
 												className={styles.primary}
-												disabled={busy}
+												disabled={busy || locked}
 												onClick={() => runSavedSession(session)}
 											>
 												Retomar sesión
-											</button>
-											<button
-												type="button"
-												className={styles.secondary}
-												disabled={!restoration}
-												onClick={() => restoration && setLastId(restoration.id)}
-											>
-												Ver última restauración
 											</button>
 										</div>
 									</div>
@@ -445,10 +429,10 @@ export function NubeAndinaAppWindow({
 						<div className={styles.card}>
 							<div className={styles.cardHead}>
 								<div>
-									<h2>Guardar sesión de trabajo</h2>
+									<h2>Guardar sesión</h2>
 									<p>
-										Combinaciones legítimas del contrato. El autenticador válido
-										lo emite el emisor simulado del laboratorio.
+										El emisor simulado emite una sesión válida para el
+										organizador de pruebas.
 									</p>
 								</div>
 							</div>
@@ -530,20 +514,14 @@ export function NubeAndinaAppWindow({
 									</select>
 								</label>
 							</div>
-							<p className={styles.muted}>
-								No se permite escoger rol, tipos activos ni un propietario
-								ajeno. Las referencias del laboratorio son públicas para
-								investigar; no demuestran impredecibilidad criptográfica.
-								Guardar no puntúa como corrección de seguridad.
-							</p>
 							<div className={styles.actions}>
 								<button
 									type="button"
 									className={styles.primary}
-									disabled={busy}
+									disabled={busy || locked}
 									onClick={() => void saveSession()}
 								>
-									Guardar sesión de trabajo
+									Guardar sesión
 								</button>
 							</div>
 						</div>
@@ -554,7 +532,17 @@ export function NubeAndinaAppWindow({
 							style={{ marginTop: '0.8rem' }}
 							{...executionTarget}
 						>
-							<NdExecutionDetails execution={lastExecution} />
+							<p
+								role="status"
+								className={
+									lastExecution.status === 'ok'
+										? styles.statusOk
+										: styles.statusRejected
+								}
+							>
+								{ndExecutionResultLabel(lastExecution.status)}
+							</p>
+							<NdExecutionDisclosure execution={lastExecution} />
 						</div>
 					) : null}
 				</section>
@@ -612,7 +600,6 @@ export function NubeAndinaAppWindow({
 														onClick={() => {
 															setSelectedSampleId(document.id)
 															setShowDecoded(false)
-															setExpected('')
 															setError('')
 															setMessage('')
 														}}
@@ -625,11 +612,6 @@ export function NubeAndinaAppWindow({
 									</tbody>
 								</table>
 							</div>
-							<p className={styles.muted}>
-								La lista puede consultarse antes del diagnóstico. Las
-								alternativas de intervención se habilitan después de
-								presentarlo.
-							</p>
 						</div>
 						<div className={styles.card} {...sampleTarget}>
 							{sample ? (
@@ -673,19 +655,11 @@ export function NubeAndinaAppWindow({
 											)}
 										</pre>
 									) : null}
-									<label className={styles.field}>
-										Resultado esperado (opcional)
-										<textarea
-											value={expected}
-											onChange={(event) => setExpected(event.target.value)}
-											placeholder="Describe qué esperas observar al ejecutar."
-										/>
-									</label>
 									<div className={styles.actions}>
 										<button
 											type="button"
 											className={styles.primary}
-											disabled={busy}
+											disabled={busy || locked}
 											onClick={() => void runSample(sample.id)}
 										>
 											Ejecutar comprobación
@@ -714,25 +688,17 @@ export function NubeAndinaAppWindow({
 							style={{ marginTop: '0.8rem' }}
 							{...executionTarget}
 						>
-							<NdExecutionDetails execution={lastExecution} />
-							<label className={styles.field}>
-								¿Qué te permite concluir este resultado?
-								<textarea
-									value={interpretation}
-									onChange={(event) => setInterpretation(event.target.value)}
-									disabled={state.artifactSubmitted}
-								/>
-							</label>
-							<div className={styles.actions}>
-								<button
-									type="button"
-									className={styles.secondary}
-									disabled={busy || state.artifactSubmitted}
-									onClick={() => void saveInterpretation()}
-								>
-									Guardar interpretación
-								</button>
-							</div>
+							<p
+								role="status"
+								className={
+									lastExecution.status === 'ok'
+										? styles.statusOk
+										: styles.statusRejected
+								}
+							>
+								{ndExecutionResultLabel(lastExecution.status)}
+							</p>
+							<NdExecutionDisclosure execution={lastExecution} />
 						</div>
 					) : null}
 				</section>
@@ -749,8 +715,8 @@ export function NubeAndinaAppWindow({
 					</p>
 					<div className={styles.entries} {...logTarget}>
 						{antecedents.map((execution) => (
-							<details key={execution.id} className={styles.entry}>
-								<summary className={styles.entrySummary}>
+							<div key={execution.id} className={styles.entry}>
+								<div className={styles.entrySummary}>
 									<span className={styles.entryTime}>
 										{ndDate(execution.at)}
 									</span>
@@ -765,16 +731,16 @@ export function NubeAndinaAppWindow({
 												: styles.statusRejected
 										}
 									>
-										{execution.status}
+										{ndExecutionResultLabel(execution.status)}
 									</span>
 									<span className={styles.badge}>
 										{ndReasonLabel(execution.reason)}
 									</span>
-								</summary>
-								<div className={styles.entryBody}>
-									<NdExecutionDetails execution={execution} />
 								</div>
-							</details>
+								<div className={styles.entryBody}>
+									<NdExecutionDisclosure execution={execution} />
+								</div>
+							</div>
 						))}
 					</div>
 
@@ -782,9 +748,8 @@ export function NubeAndinaAppWindow({
 						Comprobaciones de este intento
 					</h2>
 					<p className={styles.muted}>
-						Ejecuciones reales del modelo iniciadas por el estudiante. La
-						batería del corrector se conserva separada y no aparece aquí como
-						prueba propia.
+						Ejecuciones reales del modelo iniciadas por el estudiante en este
+						intento.
 					</p>
 					<div className={styles.filterRow}>
 						{(
@@ -862,7 +827,7 @@ export function NubeAndinaAppWindow({
 					)}
 					{recordExecution ? (
 						<div className={styles.card} style={{ marginTop: '0.8rem' }}>
-							<NdExecutionDetails execution={recordExecution} />
+							<NdExecutionDisclosure execution={recordExecution} />
 						</div>
 					) : null}
 				</section>
@@ -874,27 +839,14 @@ export function NubeAndinaAppWindow({
 						<div className={styles.card} {...dependencyTarget}>
 							<div className={styles.cardHead}>
 								<div>
-									<h2>Revisión y dependencia</h2>
+									<h2>Servicio</h2>
 									<p>Configuración operativa del servicio simulado.</p>
 								</div>
 							</div>
+							<p className={styles.policy}>
+								<strong>Versión en uso: {appliedVersion}.</strong>
+							</p>
 							<dl className={styles.meta}>
-								<dt>Revisión guardada más reciente</dt>
-								<dd>
-									{state.savedRevision
-										? `${state.savedRevision.id} · ${state.savedRevision.label}`
-										: 'No hay una revisión guardada distinta de la aplicada.'}
-								</dd>
-								<dt>Revisión aplicada</dt>
-								<dd>
-									{applied.id} · {applied.label}
-								</dd>
-								<dt>Estrategia de restauración</dt>
-								<dd>{applied.diff}</dd>
-								<dt>Dependencia del laboratorio</dt>
-								<dd>nubesession-lab {dependencyLabel(applied.dependency)}</dd>
-								<dt>Modalidad de publicación</dt>
-								<dd>{publicationLabel(applied.commit)}</dd>
 								<dt>Última operación</dt>
 								<dd>
 									{lastServiceExecution
@@ -915,25 +867,11 @@ export function NubeAndinaAppWindow({
 									Ver último resultado
 								</button>
 							</div>
-							<p className={styles.notice}>
-								Los cambios del servicio se preparan en Visual Studio Code.
-							</p>
-							<div className={styles.actions}>
-								<button
-									type="button"
-									className={styles.primary}
-									onClick={() =>
-										requestNdWindow({ window: 'nubeandinaVsCode' })
-									}
-								>
-									Abrir Visual Studio Code
-								</button>
-							</div>
 						</div>
 						<div className={styles.card}>
 							<div className={styles.cardHead}>
 								<div>
-									<h2>Estado del último espacio de trabajo</h2>
+									<h2>Estado efectivo del espacio</h2>
 									<p>
 										La identidad autenticada no cambia por el contenido
 										recibido.
@@ -962,7 +900,7 @@ export function NubeAndinaAppWindow({
 					</div>
 					{recordExecution ? (
 						<div className={styles.card} style={{ marginTop: '0.8rem' }}>
-							<NdExecutionDetails execution={recordExecution} />
+							<NdExecutionDisclosure execution={recordExecution} />
 						</div>
 					) : null}
 				</section>

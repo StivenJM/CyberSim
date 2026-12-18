@@ -1,22 +1,131 @@
 import { AttemptService, InMemoryAttemptStore } from '@cybersim/attempt-ledger'
 import {
+	base64,
 	createNubeAndinaCaseState,
+	createNubeAndinaState,
+	documentById,
 	emptyNubeAndinaWork,
+	evaluateNubeAndinaReview,
+	ND_FIXTURES_VERSION,
+	ND_FLOW_VERSION,
+	ND_INITIAL_REVISION,
+	ND_REVIEW_VERSION,
+	type NdExecution,
+	type NdReview,
+	type NdRevision,
 	NUBEANDINA_CASE_VERSIONS,
 	type NubeAndinaCaseSnapshot,
+	ndReviewConfigurationSignature,
+	restoreSession,
 } from '@cybersim/exercises'
+import { validateAttemptRecord } from '@cybersim/scenario-contract'
 import { describe, expect, it } from 'vitest'
 import { submitCaseEvidence } from '../../../src/attempt/infrastructure/CaseEvidenceController.js'
 
 const serverTime = '2026-12-14T12:00:00.000Z'
 
+const REVISION: NdRevision = {
+	...ND_INITIAL_REVISION,
+	id: 'R1',
+	number: 1,
+	diff: 'N3',
+	commit: 'staged',
+	dependency: '1.4.0',
+	label: 'Campos definidos',
+	savedAt: serverTime,
+	appliedAt: serverTime,
+}
+
+async function execution(
+	id: string,
+	fixtureId: string,
+	revision: NdRevision = REVISION,
+): Promise<NdExecution> {
+	const document = documentById(fixtureId)
+	if (!document) throw new Error(`missing ${fixtureId}`)
+	const outcome = await restoreSession(
+		createNubeAndinaState(revision.diff, revision.commit, revision.dependency),
+		{ kind: 'blob', payload: base64(document.json), tag: document.tag },
+	)
+	return {
+		id,
+		at: serverTime,
+		fixtureId,
+		fixtureVersion: ND_FIXTURES_VERSION,
+		protocol: 'blob',
+		input: base64(document.json),
+		tag: document.tag,
+		sessionRef: null,
+		revisionId: revision.id,
+		revisionNumber: revision.number,
+		origin: 'student',
+		status: outcome.status,
+		reason: outcome.reason,
+		trace: outcome.trace,
+		before: outcome.before,
+		after: outcome.after,
+		effects: outcome.effects,
+		partial: outcome.partial,
+		hooksInvoked: outcome.hooksInvoked,
+		interpretation: '',
+		expected: '',
+	}
+}
+
+async function automaticReview(
+	applied: NdRevision = REVISION,
+): Promise<NdReview> {
+	const evaluation = await evaluateNubeAndinaReview(
+		applied,
+		applied.id,
+		null,
+		'client',
+	)
+	return {
+		reviewId: 'review-1',
+		at: serverTime,
+		verifierVersion: ND_REVIEW_VERSION,
+		dataVersion: ND_FIXTURES_VERSION,
+		appliedRevisionId: applied.id,
+		appliedRevisionNumber: applied.number,
+		savedRevisionId: null,
+		configurationSignature: ndReviewConfigurationSignature(applied, null),
+		conditions: evaluation.conditions,
+		incidents: evaluation.incidents,
+		revision: 1,
+	}
+}
+
+function snapshot(
+	overrides: {
+		readonly state?: Partial<ReturnType<typeof createNubeAndinaCaseState>>
+		readonly work?: Partial<ReturnType<typeof emptyNubeAndinaWork>>
+	} = {},
+): NubeAndinaCaseSnapshot {
+	return {
+		state: {
+			...createNubeAndinaCaseState(),
+			noticeRead: true,
+			...(overrides.state ?? {}),
+		},
+		work: {
+			...emptyNubeAndinaWork(),
+			...(overrides.work ?? {}),
+		},
+		revision: 0,
+		storageError: null,
+	}
+}
+
 async function harness(
 	overrides: Partial<typeof NUBEANDINA_CASE_VERSIONS> = {},
+	options: { readonly flow?: boolean; readonly attemptId?: string } = {},
 ) {
+	const attemptId = options.attemptId ?? 'nd-ledger'
 	const store = new InMemoryAttemptStore()
 	const service = new AttemptService(store, () => serverTime)
 	const created = await service.create({
-		attemptId: 'nd-ledger',
+		attemptId,
 		caseId: 'cwe-502-nubeandina',
 		actorPseudonym: 'actor-nd',
 		versions: {
@@ -27,19 +136,36 @@ async function harness(
 			verifier: NUBEANDINA_CASE_VERSIONS.verifier,
 			rubric: NUBEANDINA_CASE_VERSIONS.rubric,
 			aids: NUBEANDINA_CASE_VERSIONS.aids,
+			...(options.flow ? { flow: ND_FLOW_VERSION } : {}),
 			...overrides,
 		},
 	})
 	expect(created.status).toBe('applied')
 	let operation = 0
 	return {
-		submit: async (body: Record<string, unknown>, operationId?: string) =>
-			submitCaseEvidence(
+		store,
+		service,
+		submit: async (body: Record<string, unknown>, operationId?: string) => {
+			const record = await store.load(attemptId)
+			return submitCaseEvidence(
 				service,
-				'nd-ledger',
+				attemptId,
 				'actor-nd',
 				{
 					operationId: operationId ?? `nd-operation-${++operation}`,
+					expectedCaseRevision: record?.caseEvidence?.revision ?? 0,
+					...body,
+				},
+				serverTime,
+			)
+		},
+		replay: async (body: Record<string, unknown>, operationId: string) =>
+			submitCaseEvidence(
+				service,
+				attemptId,
+				'actor-nd',
+				{
+					operationId,
 					expectedCaseRevision: 0,
 					...body,
 				},
@@ -49,6 +175,178 @@ async function harness(
 }
 
 describe('NubeAndina case evidence', () => {
+	it('closes a new attempt directly with the initial version and its teacher battery', async () => {
+		expect(ND_FLOW_VERSION).toBe('nubeandina-flow-2')
+		const h = await harness({}, { flow: true, attemptId: 'nd-new' })
+		const request = {
+			checkpoint: 'report',
+			snapshot: snapshot({
+				work: {
+					reportDraft: 'No alcancé a cambiar el restaurador; queda pendiente.',
+				},
+			}),
+		}
+		const first = await h.submit(request, 'nd-new-report')
+		if (first.status === 'rejected') throw new Error(first.errors.join(' | '))
+		expect(first.status).toBe('applied')
+		const record = await h.store.load('nd-new')
+		expect(record?.status).toBe('delivered')
+		expect(record?.diagnosis).toBeUndefined()
+		expect(record?.delivery?.teacherBatteryId).toBe('nubeandina-server-bqc-1')
+		expect(
+			record?.tests.filter((test) => test.source === 'teacher'),
+		).toHaveLength(10)
+		expect(record?.explanations.at(-1)?.promptId).toBe(
+			'cwe-502-nubeandina-report',
+		)
+		const closed = record?.caseEvidence
+			?.snapshot as unknown as NubeAndinaCaseSnapshot
+		expect(closed.state.artifactSubmitted).toBe(true)
+		expect(closed.state.reportSubmitted).toBe(true)
+		expect(closed.work.closure?.appliedRevision.id).toBe('R0')
+		expect(closed.work.closure?.report).toContain('queda pendiente')
+		expect(validateAttemptRecord(record as never)).toEqual({
+			ok: true,
+			errors: [],
+		})
+		const replay = await submitCaseEvidence(
+			h.service,
+			'nd-new',
+			'actor-nd',
+			{
+				operationId: 'nd-new-report',
+				expectedCaseRevision: 0,
+				checkpoint: 'report',
+				snapshot: request.snapshot,
+			},
+			serverTime,
+		)
+		expect(replay.status).toBe('replayed')
+	})
+
+	it('keeps the applied revision, saved session operation and automatic review in one closure', async () => {
+		const h = await harness({}, { flow: true, attemptId: 'nd-valid' })
+		const run = await execution('NA-EX-001', 'S01')
+		const review = await automaticReview()
+		const first = await h.submit({
+			checkpoint: 'report',
+			snapshot: snapshot({
+				state: {
+					...createNubeAndinaCaseState(),
+					noticeRead: true,
+					appliedRevision: REVISION,
+					revisions: [REVISION],
+					executions: [run],
+					reviews: [review],
+				},
+				work: {
+					diagnosisDraft:
+						'La restauración reconstruye tipos desde datos del cliente antes de validar.',
+					decision:
+						'Usé campos definidos y publicación completa al terminar la restauración.',
+					reportDraft:
+						'La sesión legítima se retomó sin concesión de permisos.',
+				},
+			}),
+		})
+		if (first.status === 'rejected') throw new Error(first.errors.join(' | '))
+		expect(first.status).toBe('applied')
+		const record = await h.store.load('nd-valid')
+		const studentTests =
+			record?.tests.filter((test) => test.source === 'student') ?? []
+		expect(studentTests).toHaveLength(2)
+		expect(studentTests.map((test) => test.instrumentId)).toEqual([
+			'nubeandina_restore_session',
+			'automatic_intervention_review',
+		])
+		expect(studentTests[1]).toMatchObject({ input: 'R1', outcome: 'pass' })
+		const closed = record?.caseEvidence
+			?.snapshot as unknown as NubeAndinaCaseSnapshot
+		expect(closed.work.closure).toMatchObject({
+			diagnosis:
+				'La restauración reconstruye tipos desde datos del cliente antes de validar.',
+			decision:
+				'Usé campos definidos y publicación completa al terminar la restauración.',
+			report: 'La sesión legítima se retomó sin concesión de permisos.',
+			appliedRevision: REVISION,
+		})
+		expect(closed.work.closure?.reviews).toEqual([review])
+		expect(closed.work.closure?.executions).toEqual([run])
+		expect(
+			record?.tests.filter((test) => test.source === 'teacher'),
+		).toHaveLength(10)
+		expect(validateAttemptRecord(record as never)).toEqual({
+			ok: true,
+			errors: [],
+		})
+	})
+
+	it('rejects tampered reviews and executions from unknown revisions', async () => {
+		const h = await harness({}, { flow: true, attemptId: 'nd-bad' })
+		const run = await execution('NA-EX-001', 'S01')
+		const review = await automaticReview()
+		const tampered: NdReview = {
+			...review,
+			conditions: review.conditions.map((condition, index) =>
+				index === 1
+					? {
+							...condition,
+							status: 'not_met' as const,
+							summary: 'Resultado inventado.',
+						}
+					: condition,
+			),
+		}
+		const base = snapshot({
+			state: {
+				...createNubeAndinaCaseState(),
+				noticeRead: true,
+				appliedRevision: REVISION,
+				revisions: [REVISION],
+				executions: [run],
+				reviews: [tampered],
+			},
+			work: { reportDraft: 'Informe.' },
+		})
+		await expect(
+			h.submit({ checkpoint: 'report', snapshot: base }),
+		).rejects.toMatchObject({ status: 422 })
+		const foreign = { ...run, revisionId: 'R9', revisionNumber: 9 }
+		await expect(
+			h.submit({
+				checkpoint: 'report',
+				snapshot: {
+					...base,
+					state: { ...base.state, executions: [foreign], reviews: [review] },
+				},
+			}),
+		).rejects.toMatchObject({ status: 422 })
+	})
+
+	it('lets an old open attempt close directly without fabricating a diagnosis', async () => {
+		const h = await harness({}, { attemptId: 'nd-open' })
+		const first = await h.submit({
+			checkpoint: 'report',
+			snapshot: snapshot({
+				work: {
+					diagnosisDraft: 'Diagnóstico tardío.',
+					reportDraft: 'Informe de un intento anterior.',
+				},
+			}),
+		})
+		if (first.status === 'rejected') throw new Error(first.errors.join(' | '))
+		expect(first.status).toBe('applied')
+		const record = await h.store.load('nd-open')
+		expect(record?.diagnosis).toBeUndefined()
+		const closed = record?.caseEvidence
+			?.snapshot as unknown as NubeAndinaCaseSnapshot
+		expect(closed.work.closure?.diagnosis).toBe('Diagnóstico tardío.')
+		expect(validateAttemptRecord(record as never)).toEqual({
+			ok: true,
+			errors: [],
+		})
+	})
+
 	it('sella el diagnóstico, persiste el snapshot y reproduce la operación', async () => {
 		const h = await harness()
 		const diagnosis =
@@ -85,7 +383,7 @@ describe('NubeAndina case evidence', () => {
 			?.snapshot as unknown as NubeAndinaCaseSnapshot
 		expect(stored.state.sealedDiagnosis).toBe(diagnosis)
 
-		const replay = await h.submit(
+		const replay = await h.replay(
 			{ checkpoint: 'diagnosis', snapshot },
 			'nd-operation-diagnosis',
 		)

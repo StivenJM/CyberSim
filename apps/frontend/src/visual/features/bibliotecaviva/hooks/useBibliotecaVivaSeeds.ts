@@ -24,20 +24,24 @@ export function useBibliotecaVivaSeeds() {
 		if (state.seedReady || state.executions.length > 0) return
 		let cancelled = false
 		void (async () => {
-			const executions = []
-			for (const seed of SEEDS) {
-				executions.push(
-					await executeBvSearch({
-						id: seed.id,
-						at: seed.at,
-						config: BV_INITIAL_CONFIG,
-						title: seed.title,
-						sessionId: 'S101',
-						revisionId: BV_INITIAL_REVISION.id,
-						revisionNumber: BV_INITIAL_REVISION.number,
-						origin: 'seed',
-					}),
-				)
+			let executions = []
+			try {
+				for (const seed of SEEDS) {
+					executions.push(
+						await executeBvSearch({
+							id: seed.id,
+							at: seed.at,
+							config: BV_INITIAL_CONFIG,
+							title: seed.title,
+							sessionId: 'S101',
+							revisionId: BV_INITIAL_REVISION.id,
+							revisionNumber: BV_INITIAL_REVISION.number,
+							origin: 'seed',
+						}),
+					)
+				}
+			} catch {
+				executions = []
 			}
 			if (cancelled) return
 			await store

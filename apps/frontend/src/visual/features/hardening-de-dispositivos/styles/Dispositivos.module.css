@@ -359,7 +359,6 @@
 
 .escritorio[data-annotation-mode="true"] [data-app-id]:hover {
 	outline: 2px solid #7aa7d9;
-	background: rgb(122 167 217 / 14%);
 }
 
 .escritorio[data-annotation-mode="true"] [data-annotation-window] {

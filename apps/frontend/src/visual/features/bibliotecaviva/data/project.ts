@@ -1,16 +1,10 @@
-import { BV_SCHEMA } from '@cybersim/exercises'
+import { BV_SCHEMA_DDL } from '@cybersim/exercises'
 
 export const BV_PROJECT_NAME = 'BIBLIOTECAVIVA'
 
-export const BV_README = `BibliotecaViva
+export const BV_README = `El buscador muestra los préstamos de la persona que inició sesión. Filtra por el texto del título. Con el campo vacío, muestra todos los préstamos de esa persona.
 
-El servicio permite consultar el historial de préstamos de la sesión iniciada.
-
-El buscador recibe un título y devuelve los préstamos que coinciden con ese texto. Una búsqueda vacía muestra todo el historial del estudiante.
-
-El archivo src/historial.py contiene la consulta del historial. El archivo src/catalogo.py contiene una consulta del catálogo.
-
-Las consultas ejecutadas pueden revisarse en BibliotecaViva, en Registro de consultas.`
+\`src/historial.py\` contiene el buscador. \`src/catalogo.py\` contiene la consulta del catálogo.`
 
 export const BV_CATALOGO_CODE = `def buscar_libro(db, book_id):
     sql = "SELECT book_id, title, author FROM books WHERE book_id = ?"
@@ -28,7 +22,7 @@ export const BV_PROJECT_FILES = [
 	BV_SCHEMA_PATH,
 ] as const
 
-export const BV_SCHEMA_LINES = BV_SCHEMA.trim().split('\n')
+export const BV_SCHEMA_LINES = BV_SCHEMA_DDL.trim().split('\n')
 
 export const BV_FILE_CONTENTS: Readonly<Record<string, readonly string[]>> = {
 	[BV_README_PATH]: BV_README.split('\n'),
@@ -37,4 +31,4 @@ export const BV_FILE_CONTENTS: Readonly<Record<string, readonly string[]>> = {
 }
 
 export const BV_EDIT_SCOPE =
-	'Puedes modificar el bloque de consulta de historial.py. Los demás archivos están disponibles para consulta.'
+	'Puedes editar el archivo historial.py. Los demás archivos son de solo lectura.'

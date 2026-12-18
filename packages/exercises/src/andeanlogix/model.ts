@@ -566,6 +566,328 @@ export function alEffectMatches(
 	return JSON.stringify(alBusiness(decision.state)) === JSON.stringify(expected)
 }
 
+export const AL_FLOW_VERSION = 'andeanlogix-flow-2'
+export const AL_REVIEW_VERSION = 'andeanlogix-review-1'
+
+export const AL_REVIEW_CONDITIONS = [
+	{
+		id: 'saved_configuration',
+		statement: 'El servicio usa la configuración guardada',
+	},
+	{
+		id: 'panel_permissions',
+		statement: 'El panel respeta los permisos del personal',
+	},
+	{
+		id: 'panel_network',
+		statement: 'El panel queda dentro de Operaciones',
+	},
+	{
+		id: 'authorized_work',
+		statement: 'El personal autorizado puede seguir trabajando',
+	},
+	{
+		id: 'public_tracking',
+		statement: 'El seguimiento público sigue disponible',
+	},
+] as const
+
+export type AlReviewConditionId = (typeof AL_REVIEW_CONDITIONS)[number]['id']
+export type AlReviewConditionStatus = 'met' | 'not_met' | 'incident'
+
+export interface AlReviewConditionResult {
+	readonly conditionId: AlReviewConditionId
+	readonly status: AlReviewConditionStatus
+	readonly summary: string
+}
+
+export interface AlReviewIncident {
+	readonly conditionId: AlReviewConditionId
+	readonly source: 'client' | 'server'
+	readonly detail: string
+}
+
+export interface AlReviewEvaluation {
+	readonly conditions: readonly AlReviewConditionResult[]
+	readonly incidents: readonly AlReviewIncident[]
+}
+
+export const AL_REVIEW_INCIDENT_SUMMARY =
+	'No se pudo comprobar esta condición por un fallo del simulador.'
+
+export function alConfigEqual(left: AlConfig, right: AlConfig): boolean {
+	return (
+		left.guard === right.guard &&
+		left.maintenanceBypass === right.maintenanceBypass &&
+		left.adminIngress === right.adminIngress &&
+		left.adminService === right.adminService &&
+		left.publicTracking === right.publicTracking
+	)
+}
+
+export interface AlReviewEvaluationOptions {
+	readonly config: AlConfig
+	readonly appliedRevisionId: string
+	readonly savedRevisionId: string | null
+	readonly savedConfig?: AlConfig | null
+	readonly source?: 'client' | 'server'
+	readonly dispatch?: typeof dispatchAndeanLogix
+}
+
+/**
+ * Evaluate the five visible conditions of the intervention over isolated
+ * copies. The expected behavior comes from the case policy, never from a
+ * value derived from a deficient configuration.
+ */
+export function evaluateAndeanLogixReview(
+	options: AlReviewEvaluationOptions,
+): AlReviewEvaluation {
+	const source = options.source ?? 'client'
+	const dispatch = options.dispatch ?? dispatchAndeanLogix
+	const conditions: AlReviewConditionResult[] = []
+
+	const add = (
+		conditionId: AlReviewConditionId,
+		evaluate: () => {
+			readonly status: AlReviewConditionStatus
+			readonly summary: string
+		},
+	) => {
+		try {
+			const result = evaluate()
+			conditions.push({
+				conditionId,
+				status: result.status,
+				summary: result.summary,
+			})
+		} catch {
+			conditions.push({
+				conditionId,
+				status: 'incident',
+				summary: AL_REVIEW_INCIDENT_SUMMARY,
+			})
+		}
+	}
+
+	const adminActions = ['cancel', 'reassign', 'reset'] as const
+	const stateWith = (config: AlConfig, maintenance: boolean): AlState => ({
+		...createAndeanLogixState(config),
+		maintenance,
+	})
+	const requestFor = (
+		action: 'cancel' | 'reassign' | 'reset',
+		actor: AlActor,
+		overrides: Partial<AlRequest> = {},
+	): AlRequest => ({
+		action,
+		method: 'POST',
+		network: 'ops',
+		actor,
+		target: AL_OPERATION_TARGET[action],
+		payload:
+			action === 'reassign' ? { route: 'R3' } : { reason: 'Prueba autorizada' },
+		...overrides,
+	})
+	const trackingRequest = (network: AlNetwork): AlRequest => ({
+		action: 'tracking',
+		method: 'GET',
+		network,
+		actor: 'anonymous',
+		target: 'SH-301',
+	})
+
+	add('saved_configuration', () => {
+		const matches =
+			options.savedRevisionId === null ||
+			(options.savedConfig
+				? alConfigEqual(options.config, options.savedConfig)
+				: options.savedRevisionId === options.appliedRevisionId)
+		return matches
+			? {
+					status: 'met',
+					summary: 'El servicio usa la revisión guardada.',
+				}
+			: {
+					status: 'not_met',
+					summary:
+						'Hay una configuración guardada que el servicio todavía no usa.',
+				}
+	})
+
+	add('panel_permissions', () => {
+		const invalidActors: readonly AlActor[] = [
+			'anonymous',
+			'expired',
+			'tampered',
+		]
+		const wrongRoles: Readonly<
+			Record<'cancel' | 'reassign' | 'reset', readonly AlActor[]>
+		> = {
+			cancel: ['customer', 'support'],
+			reassign: ['customer', 'support'],
+			reset: ['customer', 'dispatcher'],
+		}
+		let ok = true
+		for (const action of adminActions) {
+			for (const maintenance of [false, true]) {
+				for (const actor of [...invalidActors, ...wrongRoles[action]]) {
+					const base = stateWith(options.config, maintenance)
+					const decision = dispatch(base, requestFor(action, actor))
+					const expectedStatus = invalidActors.includes(actor) ? 401 : 403
+					if (
+						decision.status !== expectedStatus ||
+						decision.changed ||
+						!alBusinessEqual(base, decision.state)
+					)
+						ok = false
+				}
+				const role = action === 'reset' ? 'support' : 'dispatcher'
+				const forgedBase = stateWith(options.config, maintenance)
+				const forged = dispatch(
+					forgedBase,
+					requestFor(action, 'customer', {
+						headers: { 'X-Role': role, 'x-role': role },
+					}),
+				)
+				if (
+					forged.status !== 403 ||
+					forged.changed ||
+					!alBusinessEqual(forgedBase, forged.state)
+				)
+					ok = false
+				const authorized = AL_REQUIRED_ROLE[action]
+				const getBase = stateWith(options.config, maintenance)
+				const getDecision = dispatch(
+					getBase,
+					requestFor(action, authorized, { method: 'GET' }),
+				)
+				if (
+					getDecision.status !== 405 ||
+					getDecision.changed ||
+					!alBusinessEqual(getBase, getDecision.state)
+				)
+					ok = false
+			}
+		}
+		return ok
+			? {
+					status: 'met',
+					summary: 'El panel respetó los permisos comprobados.',
+				}
+			: {
+					status: 'not_met',
+					summary:
+						'Alguna operación quedó disponible para una sesión sin permiso.',
+				}
+	})
+
+	add('panel_network', () => {
+		let ok = true
+		for (const action of adminActions) {
+			const authorized = AL_REQUIRED_ROLE[action]
+			for (const maintenance of [false, true]) {
+				const opsBase = stateWith(options.config, maintenance)
+				const opsDecision = dispatch(
+					opsBase,
+					requestFor(action, authorized, { network: 'ops' }),
+				)
+				if (!opsDecision.reachedHandler || opsDecision.status === 503)
+					ok = false
+				const publicBase = stateWith(options.config, maintenance)
+				const publicDecision = dispatch(
+					publicBase,
+					requestFor(action, authorized, { network: 'public' }),
+				)
+				if (
+					publicDecision.status !== 503 ||
+					publicDecision.reason !== 'connection_blocked' ||
+					publicDecision.reachedHandler ||
+					publicDecision.changed ||
+					!alBusinessEqual(publicBase, publicDecision.state)
+				)
+					ok = false
+			}
+		}
+		return ok
+			? {
+					status: 'met',
+					summary: 'El panel quedó disponible solo en la red de Operaciones.',
+				}
+			: {
+					status: 'not_met',
+					summary:
+						'El panel sigue accesible desde la red pública o dejó de estar disponible en Operaciones.',
+				}
+	})
+
+	add('authorized_work', () => {
+		let ok = true
+		for (const action of adminActions) {
+			const authorized = AL_REQUIRED_ROLE[action]
+			for (const maintenance of [false, true]) {
+				const base = stateWith(options.config, maintenance)
+				const decision = dispatch(
+					base,
+					requestFor(action, authorized, { network: 'ops' }),
+				)
+				if (
+					decision.status !== 200 ||
+					!decision.changed ||
+					!alEffectMatches(action, decision)
+				)
+					ok = false
+			}
+		}
+		return ok
+			? {
+					status: 'met',
+					summary:
+						'Las operaciones autorizadas produjeron el resultado esperado.',
+				}
+			: {
+					status: 'not_met',
+					summary:
+						'Alguna operación autorizada dejó de funcionar o produjo un resultado distinto.',
+				}
+	})
+
+	add('public_tracking', () => {
+		let ok = true
+		for (const network of ['public', 'ops'] as const) {
+			const base = stateWith(options.config, false)
+			const decision = dispatch(base, trackingRequest(network))
+			if (
+				decision.status !== 200 ||
+				decision.reason !== 'tracking:in_transit' ||
+				decision.changed ||
+				decision.identityChecked ||
+				!alBusinessEqual(base, decision.state)
+			)
+				ok = false
+		}
+		return ok
+			? {
+					status: 'met',
+					summary: 'El seguimiento público mostró el estado esperado.',
+				}
+			: {
+					status: 'not_met',
+					summary:
+						'El seguimiento público dejó de devolver el estado esperado.',
+				}
+	})
+
+	const incidents: AlReviewIncident[] = conditions
+		.filter((condition) => condition.status === 'incident')
+		.map((condition) => ({
+			conditionId: condition.conditionId,
+			source,
+			detail: AL_REVIEW_INCIDENT_SUMMARY,
+		}))
+
+	return { conditions, incidents }
+}
+
 export type AlCommand =
 	| {
 			readonly kind: 'configure'

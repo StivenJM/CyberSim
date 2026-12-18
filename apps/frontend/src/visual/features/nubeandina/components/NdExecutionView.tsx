@@ -34,6 +34,12 @@ function value(value: unknown): string {
 	return String(value)
 }
 
+export function ndExecutionResultLabel(status: NdExecution['status']): string {
+	if (status === 'ok') return 'Sesión retomada'
+	if (status === 'rejected') return 'La sesión fue rechazada.'
+	return 'No se pudo retomar la sesión por un fallo del simulador.'
+}
+
 export function NdStateGrid({
 	published,
 	label,
@@ -87,12 +93,7 @@ export function NdExecutionDetails({
 	readonly execution: NdExecution
 	readonly annotation?: Record<string, string>
 }) {
-	const statusLabel =
-		execution.status === 'ok'
-			? 'Aceptada'
-			: execution.status === 'rejected'
-				? 'Rechazada'
-				: 'Incidencia técnica'
+	const statusLabel = ndExecutionResultLabel(execution.status)
 	return (
 		<div {...annotation}>
 			<div className={styles.cardHead}>
@@ -228,9 +229,26 @@ export function NdExecutionRow({
 					execution.status === 'ok' ? styles.statusOk : styles.statusRejected
 				}
 			>
-				{execution.status}
+				{ndExecutionResultLabel(execution.status)}
 			</span>
 			<span className={styles.badge}>revisión {execution.revisionId}</span>
 		</button>
+	)
+}
+
+export function NdExecutionDisclosure({
+	execution,
+	annotation,
+}: {
+	readonly execution: NdExecution
+	readonly annotation?: Record<string, string>
+}) {
+	return (
+		<details className={styles.entry} {...annotation}>
+			<summary className={styles.entrySummary}>Ver detalles</summary>
+			<div className={styles.entryBody}>
+				<NdExecutionDetails execution={execution} />
+			</div>
+		</details>
 	)
 }

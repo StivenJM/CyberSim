@@ -1,13 +1,22 @@
 import {
 	type BibliotecaVivaCaseSnapshot,
 	type BibliotecaVivaCaseWork,
+	BV_FLOW_VERSION,
+	BV_REVIEW_VERSION,
+	BV_SIMPLIFIED_FIXTURES,
+	BV_SIMPLIFIED_VERIFIER,
 	type BvExecution,
+	type BvFinalClosure,
 	type BvFinalReceipt,
 	type BvQueryConfig,
+	type BvReview,
 	type BvRevision,
 	bvCodeFor,
+	bvReviewConfigurationSignature,
+	caseSelectionText,
 	createBibliotecaVivaCaseState,
 	emptyBibliotecaVivaWork,
+	isBvReviewCurrent,
 } from '@cybersim/exercises'
 import {
 	type CaseCheckpoint,
@@ -21,6 +30,7 @@ import {
 	CaseSubmissionError,
 	type PendingCaseSubmission,
 } from '../../andinapay/state/CaseSubmissionClient'
+import { evaluateBvReviewInBrowser } from '../engine'
 
 export interface BvPersistence {
 	readonly activityAttemptId: string | null
@@ -61,10 +71,17 @@ export type BvCommand =
 	  }
 	| { readonly kind: 'save_revision' }
 	| { readonly kind: 'discard_draft' }
-	| { readonly kind: 'apply_revision' }
+	| { readonly kind: 'start_service' }
+	| { readonly kind: 'stop_service' }
+	| { readonly kind: 'restart_service' }
 	| { readonly kind: 'submit_diagnosis'; readonly text: string }
 	| { readonly kind: 'confirm_intervention' }
 	| { readonly kind: 'submit_artifact' }
+	| {
+			readonly kind: 'run_intervention_review'
+			readonly at?: string
+			readonly reviewId?: string
+	  }
 	| { readonly kind: 'submit_report'; readonly text: string }
 
 export function bibliotecaVivaStorageKey(scenarioRevision = 'unknown'): string {
@@ -88,10 +105,15 @@ function normalizeSnapshot(
 	saved: Partial<BibliotecaVivaSnapshot> | null,
 ): BibliotecaVivaSnapshot {
 	return {
-		state: { ...createBibliotecaVivaCaseState(), ...(saved?.state ?? {}) },
+		state: {
+			...createBibliotecaVivaCaseState(),
+			...(saved?.state ?? {}),
+			reviews: Array.isArray(saved?.state?.reviews) ? saved.state.reviews : [],
+		},
 		work: {
 			...emptyBibliotecaVivaWork(),
 			...(saved?.work ?? {}),
+			closure: saved?.work?.closure ?? null,
 			deliverableDrafts: {
 				...emptyBibliotecaVivaWork().deliverableDrafts,
 				...(saved?.work?.deliverableDrafts ?? {}),
@@ -104,6 +126,32 @@ function normalizeSnapshot(
 		revision: saved?.revision ?? 0,
 		storageError: null,
 	}
+}
+
+export function currentBibliotecaVivaReview(
+	snapshot: BibliotecaVivaSnapshot,
+): BvReview | null {
+	return (
+		[...snapshot.state.reviews]
+			.reverse()
+			.find((review) => isBvReviewCurrent(review, snapshot.state)) ?? null
+	)
+}
+
+function diagnosisTextOf(
+	work: BibliotecaVivaCaseWork,
+	state: BibliotecaVivaSnapshot['state'],
+): string {
+	return (
+		work.diagnosisDraft.trim() ||
+		(work.deliverableDrafts.diagnosis
+			? caseSelectionText(work.deliverableDrafts.diagnosis).trim()
+			: '') ||
+		(work.deliverables.diagnosis
+			? caseSelectionText(work.deliverables.diagnosis).trim()
+			: '') ||
+		(state.sealedDiagnosis ?? '').trim()
+	)
 }
 
 function payload(source: BibliotecaVivaSnapshot): BibliotecaVivaCaseSnapshot {
@@ -122,9 +170,13 @@ function fingerprint(source: BibliotecaVivaCaseSnapshot): string {
 export function createBibliotecaVivaStore(
 	key: string,
 	storage: Pick<Storage, 'getItem' | 'setItem'>,
-	options: { readonly requireServerConfirmation?: boolean } = {},
+	options: {
+		readonly requireServerConfirmation?: boolean
+		readonly evaluateReview?: typeof evaluateBvReviewInBrowser
+	} = {},
 ) {
 	let snapshot: BibliotecaVivaSnapshot
+	const evaluateReview = options.evaluateReview ?? evaluateBvReviewInBrowser
 	const listeners = new Set<() => void>()
 	let queue: Promise<unknown> = Promise.resolve()
 	let client: CaseSubmissionClient | null = null
@@ -178,8 +230,12 @@ export function createBibliotecaVivaStore(
 	const emit = () => {
 		for (const listener of listeners) listener()
 	}
-	const save = (next: BibliotecaVivaSnapshot, metadataOnly = false) => {
-		snapshot = {
+	const save = (
+		next: BibliotecaVivaSnapshot,
+		metadataOnly = false,
+		rejectOnStorageError = false,
+	) => {
+		const updated: BibliotecaVivaSnapshot = {
 			...next,
 			revision: metadataOnly ? next.revision : snapshot.revision + 1,
 			storageError: null,
@@ -195,14 +251,18 @@ export function createBibliotecaVivaStore(
 		}
 		try {
 			if (!options.requireServerConfirmation || writable)
-				storage.setItem(key, JSON.stringify(snapshot))
+				storage.setItem(key, JSON.stringify(updated))
 		} catch {
+			if (rejectOnStorageError)
+				throw new Error('No se pudo guardar tu trabajo en este equipo.')
 			snapshot = {
-				...snapshot,
-				storageError:
-					'No se pudo guardar el trabajo. Mantén esta sesión abierta y exporta el expediente.',
+				...updated,
+				storageError: 'No se pudo guardar tu trabajo en este equipo.',
 			}
+			emit()
+			return
 		}
+		snapshot = updated
 		emit()
 	}
 	const serialize = <T>(operation: () => Promise<T>): Promise<T> => {
@@ -584,16 +644,31 @@ export function createBibliotecaVivaStore(
 				break
 			}
 			case 'discard_draft':
+				if (frozen) throw new Error('La entrega técnica está congelada.')
+				if (!state.draftRevision)
+					throw new Error('No hay un borrador para descartar.')
 				nextState = { ...state, draftRevision: null }
 				break
-			case 'apply_revision': {
+			case 'stop_service':
 				if (frozen) throw new Error('La entrega técnica está congelada.')
-				if (state.draftRevision) throw new Error('Hay cambios sin guardar.')
+				if (state.serviceStatus === 'stopped') return snapshot
+				nextState = { ...state, serviceStatus: 'stopped' }
+				break
+			case 'start_service':
+			case 'restart_service': {
+				if (frozen) throw new Error('La entrega técnica está congelada.')
+				const running = state.serviceStatus === 'running'
+				if (running && value.kind === 'start_service') return snapshot
 				const saved = state.savedRevision
-				if (!saved) throw new Error('Guarda una revisión antes de aplicarla.')
+				if (!saved) {
+					if (running) return snapshot
+					nextState = { ...state, serviceStatus: 'running' }
+					break
+				}
 				const applied: BvRevision = { ...saved, appliedAt: nowIso() }
 				nextState = {
 					...state,
+					serviceStatus: 'running',
 					savedRevision: null,
 					appliedRevision: applied,
 					revisions: state.revisions.map((entry) =>
@@ -633,9 +708,7 @@ export function createBibliotecaVivaStore(
 				if (!work.decision.trim())
 					throw new Error('Registra la decisión que justifica tu intervención.')
 				if (state.appliedRevision.number < 1)
-					throw new Error(
-						'Aplica una revisión del bloque de consulta antes de verificar.',
-					)
+					throw new Error('Aplica un cambio en la consulta antes de verificar.')
 				work = {
 					...work,
 					interventionReady: true,
@@ -653,7 +726,7 @@ export function createBibliotecaVivaStore(
 				if (state.sealedDiagnosis === null)
 					throw new Error('Primero debes presentar el diagnóstico.')
 				if (state.appliedRevision.number < 1)
-					throw new Error('Aplica una revisión del bloque de consulta.')
+					throw new Error('Aplica un cambio en la consulta.')
 				if (!work.interventionReady || !work.decision.trim())
 					throw new Error(
 						'Registra la decisión y confirma el paso a verificación.',
@@ -671,24 +744,78 @@ export function createBibliotecaVivaStore(
 					const execution = state.executions.find((entry) => entry.id === id)
 					if (!execution || execution.revisionId !== state.appliedRevision.id)
 						throw new Error(
-							'Las pruebas deben corresponder a la revisión aplicada.',
+							'Las pruebas deben corresponder a los cambios aplicados.',
 						)
 				}
 				break
 			}
 			case 'submit_report': {
-				if (!state.artifactSubmitted)
-					throw new Error('Primero entrega la versión técnica.')
 				const text = value.text.trim()
-				if (!text) throw new Error('Escribe el informe final.')
+				if (!text) throw new Error('Escribe el informe antes de entregar.')
+				const now = nowIso()
+				const legacyFrozen = state.artifactSubmitted && !state.reportSubmitted
+				if (legacyFrozen) {
+					nextState = { ...state, reportSubmitted: true }
+					work = {
+						...work,
+						reportDraft: text,
+						reportAt: now,
+						deliverables: {
+							...work.deliverables,
+							report:
+								work.deliverables.report ??
+								work.deliverableDrafts.report ??
+								null,
+						},
+					}
+					break
+				}
+				const deliverables = {
+					diagnosis:
+						work.deliverables.diagnosis ??
+						work.deliverableDrafts.diagnosis ??
+						null,
+					decision:
+						work.deliverables.decision ??
+						work.deliverableDrafts.decision ??
+						null,
+					interpretation:
+						work.deliverables.interpretation ??
+						work.deliverableDrafts.interpretation ??
+						null,
+					report:
+						work.deliverables.report ?? work.deliverableDrafts.report ?? null,
+				}
+				const closure: BvFinalClosure = {
+					revision: snapshot.revision + 1,
+					report: text,
+					diagnosis: diagnosisTextOf(work, state),
+					decision: work.decision.trim(),
+					appliedRevision: state.appliedRevision,
+					deliverables,
+					executions: state.executions,
+					reviews: state.reviews,
+					verification: work.verification,
+					presentedAt: now,
+					versions: {
+						flow: BV_FLOW_VERSION,
+						review: BV_REVIEW_VERSION,
+						fixtures: BV_SIMPLIFIED_FIXTURES,
+						verifier: BV_SIMPLIFIED_VERIFIER,
+					},
+				}
+				nextState = {
+					...state,
+					artifactSubmitted: true,
+					reportSubmitted: true,
+				}
 				work = {
 					...work,
 					reportDraft: text,
-					deliverables: {
-						...work.deliverables,
-						report:
-							work.deliverables.report ?? work.deliverableDrafts.report ?? null,
-					},
+					reportAt: now,
+					submittedAt: now,
+					closure,
+					deliverables,
 				}
 				break
 			}
@@ -762,6 +889,7 @@ export function createBibliotecaVivaStore(
 			save(command({ kind: 'mark_notice_shown' }))
 		},
 		updateWork: (patch: Partial<BibliotecaVivaCaseWork>) => {
+			if (!writable) return
 			if (snapshot.state.reportSubmitted) return
 			if (snapshot.state.artifactSubmitted) {
 				if (
@@ -792,10 +920,75 @@ export function createBibliotecaVivaStore(
 		},
 		run: (value: BvCommand) =>
 			serialize(async () => {
+				if (
+					!writable &&
+					value.kind !== 'mark_notice_read' &&
+					value.kind !== 'mark_notice_shown'
+				)
+					throw new Error('Este intento está en solo lectura.')
 				if (snapshot.state.reportSubmitted && value.kind !== 'mark_notice_read')
 					throw new Error(
 						'El expediente final está cerrado y no puede sobrescribirse.',
 					)
+				if (value.kind === 'run_intervention_review') {
+					if (snapshot.state.artifactSubmitted)
+						throw new Error('La entrega técnica está congelada.')
+					const capturedState = snapshot.state
+					if (capturedState.serviceStatus === 'stopped')
+						throw new Error('El servicio web de BibliotecaViva está detenido.')
+					const applied = capturedState.appliedRevision
+					const savedRevisionId = capturedState.savedRevision?.id ?? null
+					const at = value.at
+					const validAt =
+						typeof at === 'string' && Number.isFinite(Date.parse(at))
+							? new Date(at).toISOString()
+							: nowIso()
+					const evaluation = await evaluateReview(
+						applied.config,
+						applied.id,
+						savedRevisionId,
+					)
+					const latest = snapshot
+					if (latest.state.artifactSubmitted || latest.state.reportSubmitted)
+						return latest.state
+					const reviews = latest.state.reviews ?? []
+					const preferredId =
+						typeof value.reviewId === 'string' &&
+						value.reviewId.trim() &&
+						value.reviewId.length <= 100
+							? value.reviewId.trim()
+							: `review-${reviews.length + 1}`
+					const reviewId = reviews.some(
+						(review) => review.reviewId === preferredId,
+					)
+						? `${preferredId}-${reviews.length + 1}`
+						: preferredId
+					const review: BvReview = {
+						reviewId,
+						at: validAt,
+						verifierVersion: BV_REVIEW_VERSION,
+						dataVersion: BV_SIMPLIFIED_FIXTURES,
+						appliedRevisionId: applied.id,
+						appliedRevisionNumber: applied.number,
+						savedRevisionId,
+						configurationSignature: bvReviewConfigurationSignature(
+							applied,
+							savedRevisionId,
+						),
+						conditions: evaluation.conditions,
+						incidents: evaluation.incidents,
+						revision: reviews.length + 1,
+					}
+					const next = {
+						...latest,
+						state: {
+							...latest.state,
+							reviews: [...reviews, review],
+						},
+					}
+					save(next)
+					return next.state
+				}
 				const next = command(value)
 				const checkpoint: CaseCheckpoint | null =
 					value.kind === 'submit_diagnosis'
@@ -809,7 +1002,15 @@ export function createBibliotecaVivaStore(
 					await submit(checkpoint, next)
 					return snapshot.state
 				}
-				save(next)
+				if (next === snapshot) return snapshot.state
+				save(
+					next,
+					false,
+					value.kind === 'start_service' ||
+						value.kind === 'stop_service' ||
+						value.kind === 'restart_service' ||
+						value.kind === 'save_revision',
+				)
 				return next.state
 			}),
 	}

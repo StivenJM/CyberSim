@@ -14,11 +14,18 @@ import type { ExerciseReport } from '../core.js'
 import {
 	applyTalentoAndino,
 	createTalentoAndinoState,
+	evaluateTalentoAndinoReview,
 	TA_ANALYZER_SCOPE,
 	TA_FIXTURES,
+	TA_FIXTURES_VERSION,
+	TA_FLOW_VERSION,
 	TA_LEGACY,
 	TA_LIMITS,
 	TA_POLICY_INITIAL,
+	TA_REVIEW_CONDITIONS,
+	TA_REVIEW_INCIDENT_SUMMARY,
+	TA_REVIEW_VERSION,
+	TA_VERIFIER_VERSION,
 	type TaActor,
 	type TaChannel,
 	type TaField,
@@ -27,6 +34,8 @@ import {
 	type TaObject,
 	type TaPolicy,
 	type TaProfile,
+	type TaReviewConditionResult,
+	type TaReviewIncident,
 	type TaState,
 	talentoAndinoStateFor,
 	verifyTalentoAndino,
@@ -153,6 +162,39 @@ export interface TaFinalReceipt {
 	readonly contentHash: string
 }
 
+export interface TaReview {
+	readonly reviewId: string
+	readonly at: string
+	readonly verifierVersion: string
+	readonly dataVersion: string
+	readonly appliedRevisionId: string
+	readonly appliedRevisionNumber: number
+	readonly savedRevisionId: string | null
+	readonly configurationSignature: string
+	readonly conditions: readonly TaReviewConditionResult[]
+	readonly incidents: readonly TaReviewIncident[]
+	readonly revision: number
+}
+
+export interface TaFinalClosure {
+	readonly revision: number
+	readonly report: string
+	readonly diagnosis: string
+	readonly decision: string
+	readonly appliedRevision: TaRevision
+	readonly deliverables: CaseDeliverables
+	readonly executions: readonly TaExecution[]
+	readonly reviews: readonly TaReview[]
+	readonly verification: ExerciseReport | null
+	readonly presentedAt: string
+	readonly versions: {
+		readonly flow: string
+		readonly review: string
+		readonly fixtures: string
+		readonly verifier: string
+	}
+}
+
 export interface TalentoAndinoCaseState {
 	readonly noticeRead: boolean
 	readonly noticeShown: boolean
@@ -167,6 +209,7 @@ export interface TalentoAndinoCaseState {
 	readonly savedRevision: TaRevision | null
 	readonly appliedRevision: TaRevision
 	readonly revisions: readonly TaRevision[]
+	readonly reviews: readonly TaReview[]
 	readonly executions: readonly TaExecution[]
 	readonly testDraft: TaTestDraft | null
 	readonly analysisDraft: TaAnalysisDraft | null
@@ -195,6 +238,7 @@ export interface TalentoAndinoCaseWork {
 	readonly submittedAt: string | null
 	readonly reportAt: string | null
 	readonly closureReceipt: TaFinalReceipt | null
+	readonly closure: TaFinalClosure | null
 }
 
 export interface TalentoAndinoCaseSnapshot {
@@ -217,11 +261,18 @@ export const TA_INITIAL_REVISION: TaRevision = {
 export const TA_VERSIONS = {
 	task: 'cybersim-2.0-talentoandino',
 	form: 'A',
-	fixtures: 'talentoandino-fixtures-1',
+	fixtures: TA_FIXTURES_VERSION,
 	engine: 'talentoandino-engine-2',
-	verifier: 'talentoandino-verifier-2',
+	verifier: TA_VERIFIER_VERSION,
 	rubric: 'talentoandino-rubric-1',
 	aids: 'A0-A3',
+	flow: TA_FLOW_VERSION,
+} as const
+
+/** Profile identifiers including the visible review version, never sent in the closed version set. */
+export const TA_CASE_VERSIONS = {
+	...TA_VERSIONS,
+	review: TA_REVIEW_VERSION,
 } as const
 
 export function createTalentoAndinoCaseState(): TalentoAndinoCaseState {
@@ -235,6 +286,7 @@ export function createTalentoAndinoCaseState(): TalentoAndinoCaseState {
 		savedRevision: null,
 		appliedRevision: TA_INITIAL_REVISION,
 		revisions: [],
+		reviews: [],
 		executions: [],
 		testDraft: null,
 		analysisDraft: null,
@@ -263,7 +315,45 @@ export function emptyTalentoAndinoCaseWork(): TalentoAndinoCaseWork {
 		submittedAt: null,
 		reportAt: null,
 		closureReceipt: null,
+		closure: null,
 	}
+}
+
+export function taRevisionLabel(revision: Pick<TaRevision, 'number'>): string {
+	return revision.number === 0
+		? 'Versión inicial'
+		: `Versión ${revision.number}`
+}
+
+export function taReviewConfigurationSignature(
+	appliedRevision: Pick<TaRevision, 'id' | 'number' | 'policy' | 'inventory'>,
+	savedRevisionId: string | null,
+): string {
+	return computeAttemptContentHash({
+		appliedRevisionId: appliedRevision.id,
+		appliedRevisionNumber: appliedRevision.number,
+		appliedPolicy: appliedRevision.policy,
+		appliedInventory: appliedRevision.inventory,
+		savedRevisionId,
+	})
+		.replace('sha256:', '')
+		.slice(0, 16)
+}
+
+export function isTaReviewCurrent(
+	review: TaReview,
+	state: TalentoAndinoCaseState,
+): boolean {
+	const savedRevisionId = state.savedRevision?.id ?? null
+	return (
+		review.verifierVersion === TA_REVIEW_VERSION &&
+		review.dataVersion === TA_FIXTURES_VERSION &&
+		review.appliedRevisionId === state.appliedRevision.id &&
+		review.appliedRevisionNumber === state.appliedRevision.number &&
+		review.savedRevisionId === savedRevisionId &&
+		review.configurationSignature ===
+			taReviewConfigurationSignature(state.appliedRevision, savedRevisionId)
+	)
 }
 
 export function taDomainState(
@@ -630,6 +720,31 @@ export function inspectTalentoAndinoFixture(fixtureId: string): {
 	}
 }
 
+/** Deterministic catalog inspection observation used by the portal and validation. */
+export function inspectTalentoAndinoObserved(fixtureId: string): TaObserved {
+	const info = inspectTalentoAndinoFixture(fixtureId)
+	return {
+		kind: 'inspect',
+		admitted: info?.eligible ?? null,
+		rejected: null,
+		reason: null,
+		objectReference: null,
+		reference: null,
+		originalName: info?.originalName ?? null,
+		field: info?.field ?? null,
+		channel: null,
+		body: null,
+		interpreted: null,
+		denied: null,
+		technicalError: !info,
+		handle: null,
+		steps: [],
+		detail: info
+			? `${info.integrity} · ${info.active ? 'componente activo representado' : 'sin componente activo'} · ${info.size} bytes`
+			: 'El archivo no pertenece al catálogo del caso.',
+	}
+}
+
 export function taObservedResultLabel(observed: TaObserved): string {
 	if (observed.technicalError) return 'Fallo técnico'
 	if (observed.kind === 'inspect') return 'Inspección'
@@ -680,7 +795,12 @@ export function taExecutionMatches(
 	execution: TaExecution,
 	revision: TaRevision,
 ): boolean {
-	if (execution.operation === 'inspect') return true
+	if (execution.operation === 'inspect') {
+		return (
+			stable(inspectTalentoAndinoObserved(execution.fixtureId ?? '')) ===
+			stable(execution.observed)
+		)
+	}
 	if (execution.operation === 'analysis') {
 		const observed = runTalentoAndinoAnalysis({
 			revision,
@@ -928,6 +1048,159 @@ function validReport(value: unknown): value is ExerciseReport {
 	)
 }
 
+const REVIEW_CONDITION_IDS = TA_REVIEW_CONDITIONS.map(
+	(condition) => condition.id,
+)
+const REVIEW_STATUSES = ['met', 'not_met', 'incident']
+
+function validReview(value: unknown): value is TaReview {
+	if (!isCaseObject(value)) return false
+	const fields = [
+		'reviewId',
+		'at',
+		'verifierVersion',
+		'dataVersion',
+		'appliedRevisionId',
+		'appliedRevisionNumber',
+		'savedRevisionId',
+		'configurationSignature',
+		'conditions',
+		'incidents',
+		'revision',
+	]
+	if (
+		Object.keys(value).length !== fields.length ||
+		!Object.keys(value).every((key) => fields.includes(key))
+	)
+		return false
+	if (
+		typeof value.reviewId !== 'string' ||
+		!value.reviewId.trim() ||
+		value.reviewId.length > 100 ||
+		typeof value.at !== 'string' ||
+		!Number.isFinite(Date.parse(value.at)) ||
+		value.verifierVersion !== TA_REVIEW_VERSION ||
+		value.dataVersion !== TA_FIXTURES_VERSION ||
+		typeof value.appliedRevisionId !== 'string' ||
+		value.appliedRevisionId.length > 20 ||
+		!Number.isSafeInteger(value.appliedRevisionNumber) ||
+		Number(value.appliedRevisionNumber) < 0 ||
+		(value.savedRevisionId !== null &&
+			(typeof value.savedRevisionId !== 'string' ||
+				value.savedRevisionId.length > 20)) ||
+		typeof value.configurationSignature !== 'string' ||
+		!value.configurationSignature ||
+		value.configurationSignature.length > 128 ||
+		!Number.isSafeInteger(value.revision) ||
+		Number(value.revision) < 1
+	)
+		return false
+	if (
+		!Array.isArray(value.conditions) ||
+		value.conditions.length !== REVIEW_CONDITION_IDS.length ||
+		!value.conditions.every(
+			(condition, index) =>
+				isCaseObject(condition) &&
+				Object.keys(condition).length === 3 &&
+				condition.conditionId === REVIEW_CONDITION_IDS[index] &&
+				typeof condition.status === 'string' &&
+				REVIEW_STATUSES.includes(condition.status) &&
+				typeof condition.summary === 'string' &&
+				condition.summary.length > 0 &&
+				condition.summary.length <= 300 &&
+				(condition.status !== 'incident' ||
+					condition.summary === TA_REVIEW_INCIDENT_SUMMARY),
+		)
+	)
+		return false
+	const incidentConditions = new Set(
+		value.conditions
+			.filter((condition) => condition.status === 'incident')
+			.map((condition) => condition.conditionId),
+	)
+	if (
+		!Array.isArray(value.incidents) ||
+		value.incidents.length > REVIEW_CONDITION_IDS.length ||
+		!value.incidents.every(
+			(incident) =>
+				isCaseObject(incident) &&
+				Object.keys(incident).length === 3 &&
+				REVIEW_CONDITION_IDS.includes(
+					incident.conditionId as TaReviewConditionResult['conditionId'],
+				) &&
+				(incident.source === 'client' || incident.source === 'server') &&
+				typeof incident.detail === 'string' &&
+				incident.detail.length > 0 &&
+				incident.detail.length <= 300 &&
+				incidentConditions.has(
+					incident.conditionId as TaReviewConditionResult['conditionId'],
+				),
+		)
+	)
+		return false
+	const covered = new Set(
+		value.incidents.map(
+			(incident) => (incident as TaReviewIncident).conditionId,
+		),
+	)
+	return [...incidentConditions].every((id) => covered.has(id))
+}
+
+function validClosure(value: unknown): value is TaFinalClosure {
+	if (!isCaseObject(value)) return false
+	const fields = [
+		'revision',
+		'report',
+		'diagnosis',
+		'decision',
+		'appliedRevision',
+		'deliverables',
+		'executions',
+		'reviews',
+		'verification',
+		'presentedAt',
+		'versions',
+	]
+	if (
+		Object.keys(value).length !== fields.length ||
+		!Object.keys(value).every((key) => fields.includes(key))
+	)
+		return false
+	if (
+		!Number.isSafeInteger(value.revision) ||
+		Number(value.revision) < 1 ||
+		typeof value.report !== 'string' ||
+		value.report.length > 5000 ||
+		typeof value.diagnosis !== 'string' ||
+		value.diagnosis.length > 5000 ||
+		typeof value.decision !== 'string' ||
+		value.decision.length > 5000 ||
+		!validRevision(value.appliedRevision) ||
+		!Array.isArray(value.executions) ||
+		value.executions.length > 500 ||
+		!value.executions.every(validExecution) ||
+		!Array.isArray(value.reviews) ||
+		value.reviews.length > 100 ||
+		!value.reviews.every(validReview) ||
+		(value.verification !== null && !validReport(value.verification)) ||
+		typeof value.presentedAt !== 'string' ||
+		!Number.isFinite(Date.parse(value.presentedAt)) ||
+		!isCaseObject(value.versions) ||
+		Object.keys(value.versions).sort().join(',') !==
+			'fixtures,flow,review,verifier' ||
+		!Object.values(value.versions).every(
+			(entry) => typeof entry === 'string' && entry.length > 0,
+		)
+	)
+		return false
+	try {
+		assertCaseDeliverables(value.deliverables, 'closure.deliverables')
+	} catch {
+		return false
+	}
+	return true
+}
+
 export function validateTalentoAndinoState(
 	value: unknown,
 ): TalentoAndinoCaseState {
@@ -978,6 +1251,15 @@ export function validateTalentoAndinoState(
 			state.revisions.length <= 100 &&
 			state.revisions.every(validRevision),
 		'Historial de revisiones inválido.',
+	)
+	assert(
+		Array.isArray(state.reviews) &&
+			state.reviews.length <= 100 &&
+			state.reviews.every(validReview) &&
+			new Set(state.reviews.map((review) => review.reviewId)).size ===
+				state.reviews.length &&
+			state.reviews.every((review, index) => review.revision === index + 1),
+		'Revisiones automáticas inválidas.',
 	)
 	assert(
 		Array.isArray(state.executions) &&
@@ -1095,6 +1377,10 @@ export function validateTalentoAndinoWork(
 				typeof work.closureReceipt.contentHash === 'string'),
 		'Recibo de cierre inválido.',
 	)
+	assert(
+		work.closure === null || validClosure(work.closure),
+		'Cierre final inválido.',
+	)
 	return work
 }
 
@@ -1129,18 +1415,150 @@ export function parseTalentoAndinoSnapshot(
  * server verifier, never from the browser payload, and the selected student
  * executions are replayed against the frozen revision before accepting them.
  */
+function knownRevision(
+	state: TalentoAndinoCaseState,
+	id: string,
+	number?: number,
+): TaRevision | undefined {
+	return [
+		state.appliedRevision,
+		...(state.savedRevision ? [state.savedRevision] : []),
+		...state.revisions,
+		TA_INITIAL_REVISION,
+	].find(
+		(revision) =>
+			revision.id === id &&
+			(number === undefined || revision.number === number),
+	)
+}
+
+function validateTaReviews(
+	reviews: readonly TaReview[],
+	state: TalentoAndinoCaseState,
+): void {
+	for (const review of reviews) {
+		const applied = knownRevision(
+			state,
+			review.appliedRevisionId,
+			review.appliedRevisionNumber,
+		)
+		assert(
+			applied,
+			'La revisión automática referencia una revisión conocida inexistente.',
+		)
+		let saved: TaRevision | null = null
+		if (review.savedRevisionId !== null) {
+			const found = knownRevision(state, review.savedRevisionId)
+			assert(
+				found,
+				'La revisión automática referencia un cambio guardado inexistente.',
+			)
+			saved = found
+		}
+		assert(
+			review.configurationSignature ===
+				taReviewConfigurationSignature(applied, review.savedRevisionId),
+			'La identidad de la configuración revisada no coincide.',
+		)
+		const expected = evaluateTalentoAndinoReview(applied, saved, {
+			source: 'server',
+		})
+		expected.conditions.forEach((expectedCondition, index) => {
+			const stored = review.conditions[index]
+			if (stored.status === 'incident') return
+			assert(
+				expectedCondition.status !== 'incident',
+				'No se pudo verificar el resultado declarado por la revisión automática.',
+			)
+			assert(
+				stored.status === expectedCondition.status &&
+					stored.summary === expectedCondition.summary,
+				'Los resultados de la revisión no coinciden con la configuración comprobada.',
+			)
+		})
+	}
+}
+
+function validateTaExecutions(state: TalentoAndinoCaseState): void {
+	for (const execution of state.executions) {
+		const revision = knownRevision(
+			state,
+			execution.revisionId,
+			execution.revisionNumber,
+		)
+		assert(
+			revision,
+			'Una comprobación conservada referencia una revisión conocida inexistente.',
+		)
+		assert(
+			taExecutionMatches(execution, revision),
+			'Una comprobación conservada no coincide con la revisión usada.',
+		)
+	}
+}
+
+function diagnosisTextFor(
+	work: TalentoAndinoCaseWork,
+	state: TalentoAndinoCaseState,
+): string {
+	return (
+		work.diagnosisDraft.trim() ||
+		(work.deliverables.diagnosis
+			? caseSelectionText(work.deliverables.diagnosis).trim()
+			: '') ||
+		(work.deliverableDrafts.diagnosis
+			? caseSelectionText(work.deliverableDrafts.diagnosis).trim()
+			: '') ||
+		(state.sealedDiagnosis ?? '').trim()
+	)
+}
+
+/**
+ * Server-side normalization for the TalentoAndino case.
+ *
+ * The new flow closes once with the final report: it validates automatic
+ * reviews and saved executions against known revisions and generates the
+ * teacher battery from the applied revision. The legacy diagnosis, technical
+ * delivery and report sequence remains frozen and can still complete its
+ * report.
+ */
 export function prepareTalentoAndinoSnapshot(input: {
 	readonly snapshot: unknown
 	readonly previous?: TalentoAndinoCaseSnapshot
 	readonly checkpoint: CaseCheckpoint
 	readonly serverRevision: number
 	readonly storedAt: string
+	readonly flow?: string
 }): {
 	readonly snapshot: TalentoAndinoCaseSnapshot
 	readonly report: ExerciseReport | null
 } {
 	const candidate = parseTalentoAndinoSnapshot(input.snapshot)
 	const previous = input.previous
+	assert(
+		!previous?.state.reportSubmitted,
+		'El expediente final está cerrado y no puede modificarse.',
+	)
+	assert(
+		previous === undefined ||
+			(candidate.state.reviews.length >= previous.state.reviews.length &&
+				previous.state.reviews.every(
+					(review, index) =>
+						stable(review) === stable(candidate.state.reviews[index]),
+				)),
+		'Las revisiones automáticas anteriores deben conservarse.',
+	)
+	const legacyTechnical =
+		previous?.state.artifactSubmitted === true && previous.work.closure === null
+	const newFlow =
+		!legacyTechnical &&
+		(input.flow === TA_FLOW_VERSION ||
+			(input.flow === undefined &&
+				input.checkpoint === 'report' &&
+				!previous?.state.artifactSubmitted &&
+				!previous?.work.delivery))
+	validateTaReviews(candidate.state.reviews, candidate.state)
+	if (newFlow) validateTaExecutions(candidate.state)
 	const diagnosis =
 		previous?.state.sealedDiagnosis ?? candidate.state.sealedDiagnosis
 	if (
@@ -1176,6 +1594,7 @@ export function prepareTalentoAndinoSnapshot(input: {
 			report: previous?.work.deliverables.report ?? null,
 		},
 		closureReceipt: previous?.work.closureReceipt ?? null,
+		closure: previous?.work.closure ?? null,
 	}
 
 	for (const kind of [
@@ -1201,129 +1620,200 @@ export function prepareTalentoAndinoSnapshot(input: {
 	}
 
 	let report: ExerciseReport | null = null
-	if (input.checkpoint === 'technical') {
-		const applied = state.appliedRevision
-		const allowedWithoutApply = work.continuedWithInitial
-		assert(
-			diagnosis !== null && work.decision.trim() && work.interpretation.trim(),
-			'Conserva diagnóstico, decisión e interpretación antes de entregar.',
-		)
-		assert(
-			applied.number >= 1 || allowedWithoutApply,
-			'Aplica una revisión o confirma explícitamente que continúas con la revisión actual.',
-		)
-		assert(
-			work.selectedExecutionIds.length > 0 || work.declaredOmissions.length > 0,
-			'Selecciona al menos una comprobación o declara una omisión.',
-		)
-		const selected = work.selectedExecutionIds.map((id) => {
-			const execution = state.executions.find((entry) => entry.id === id)
-			assert(execution, `La comprobación ${id} no existe.`)
-			assert(
-				execution.revisionId === applied.id,
-				'Las comprobaciones seleccionadas deben corresponder a la revisión aplicada.',
-			)
-			assert(
-				taExecutionMatches(execution, applied),
-				`La comprobación ${id} no coincide con la revisión aplicada.`,
-			)
-			return execution
-		})
-		report = verifyTalentoAndino(taDomainState(applied))
-		state = { ...state, artifactSubmitted: true }
-		const delivery: TaTechnicalDelivery = {
-			revision: input.serverRevision,
-			appliedRevision: applied,
-			decision: work.decision,
-			interpretation: work.interpretation,
-			verification: report,
-			executions: selected,
-			omissions: work.declaredOmissions,
-		}
-		work = {
-			...work,
-			verification: report,
-			submittedAt: input.storedAt,
-			delivery,
-			deliveryHash: stable(delivery),
-			deliverables: {
-				...work.deliverables,
+	if (newFlow) {
+		if (input.checkpoint === 'diagnosis' || input.checkpoint === 'technical')
+			throw new Error('El flujo nuevo entrega el informe final directamente.')
+		if (input.checkpoint === 'report') {
+			const reportText = work.reportDraft.trim()
+			assert(reportText, 'Escribe el informe antes de entregar.')
+			const deliverables: CaseDeliverables = {
+				diagnosis:
+					work.deliverables.diagnosis ??
+					work.deliverableDrafts.diagnosis ??
+					null,
 				decision:
 					work.deliverables.decision ?? work.deliverableDrafts.decision ?? null,
 				interpretation:
 					work.deliverables.interpretation ??
 					work.deliverableDrafts.interpretation ??
 					null,
-			},
-		}
-	} else if (input.checkpoint === 'diagnosis') {
-		assert(
-			candidate.state.noticeRead && work.diagnosisDraft.trim(),
-			'Consulta el aviso y presenta una explicación o declara que no lo sabes.',
-		)
-		assert(
-			diagnosis === null || diagnosis === work.diagnosisDraft.trim(),
-			'El diagnóstico inicial anterior debe conservarse.',
-		)
-		state = { ...state, sealedDiagnosis: work.diagnosisDraft.trim() }
-		work = {
-			...work,
-			diagnosisDraft: work.diagnosisDraft.trim(),
-			deliverables: {
-				...work.deliverables,
-				diagnosis:
-					work.deliverables.diagnosis ??
-					work.deliverableDrafts.diagnosis ??
-					null,
-			},
-		}
-	} else if (input.checkpoint === 'report') {
-		assert(
-			previous?.state.artifactSubmitted && work.reportDraft.trim(),
-			'Primero entrega la versión técnica y después el informe.',
-		)
-		state = { ...state, reportSubmitted: true }
-		work = {
-			...work,
-			reportDraft: work.reportDraft.trim(),
-			reportAt: input.storedAt,
-			deliverables: {
-				...work.deliverables,
 				report:
 					work.deliverables.report ?? work.deliverableDrafts.report ?? null,
-			},
+			}
+			report = verifyTalentoAndino(taDomainState(state.appliedRevision))
+			const closure: TaFinalClosure = {
+				revision: input.serverRevision,
+				report: reportText,
+				diagnosis: diagnosisTextFor(work, state),
+				decision: work.decision.trim(),
+				appliedRevision: state.appliedRevision,
+				deliverables,
+				executions: state.executions,
+				reviews: state.reviews,
+				verification: report,
+				presentedAt: input.storedAt,
+				versions: {
+					flow: TA_FLOW_VERSION,
+					review: TA_REVIEW_VERSION,
+					fixtures: TA_FIXTURES_VERSION,
+					verifier: TA_VERIFIER_VERSION,
+				},
+			}
+			state = { ...state, artifactSubmitted: true, reportSubmitted: true }
+			work = {
+				...work,
+				reportDraft: reportText,
+				reportAt: input.storedAt,
+				submittedAt: input.storedAt,
+				verification: report,
+				closure,
+				deliverables,
+			}
 		}
-	}
+	} else {
+		if (input.checkpoint === 'technical') {
+			const applied = state.appliedRevision
+			const allowedWithoutApply = work.continuedWithInitial
+			assert(
+				diagnosis !== null &&
+					work.decision.trim() &&
+					work.interpretation.trim(),
+				'Conserva diagnóstico, decisión e interpretación antes de entregar.',
+			)
+			assert(
+				applied.number >= 1 || allowedWithoutApply,
+				'Aplica una revisión o confirma explícitamente que continúas con la revisión actual.',
+			)
+			assert(
+				work.selectedExecutionIds.length > 0 ||
+					work.declaredOmissions.length > 0,
+				'Selecciona al menos una comprobación o declara una omisión.',
+			)
+			const selected = work.selectedExecutionIds.map((id) => {
+				const execution = state.executions.find((entry) => entry.id === id)
+				assert(execution, `La comprobación ${id} no existe.`)
+				assert(
+					execution.revisionId === applied.id,
+					'Las comprobaciones seleccionadas deben corresponder a la revisión aplicada.',
+				)
+				assert(
+					taExecutionMatches(execution, applied),
+					`La comprobación ${id} no coincide con la revisión aplicada.`,
+				)
+				return execution
+			})
+			report = verifyTalentoAndino(taDomainState(applied))
+			state = { ...state, artifactSubmitted: true }
+			const delivery: TaTechnicalDelivery = {
+				revision: input.serverRevision,
+				appliedRevision: applied,
+				decision: work.decision,
+				interpretation: work.interpretation,
+				verification: report,
+				executions: selected,
+				omissions: work.declaredOmissions,
+			}
+			work = {
+				...work,
+				verification: report,
+				submittedAt: input.storedAt,
+				delivery,
+				deliveryHash: stable(delivery),
+				deliverables: {
+					...work.deliverables,
+					decision:
+						work.deliverables.decision ??
+						work.deliverableDrafts.decision ??
+						null,
+					interpretation:
+						work.deliverables.interpretation ??
+						work.deliverableDrafts.interpretation ??
+						null,
+				},
+			}
+		} else if (input.checkpoint === 'diagnosis') {
+			assert(
+				candidate.state.noticeRead && work.diagnosisDraft.trim(),
+				'Consulta el aviso y presenta una explicación o declara que no lo sabes.',
+			)
+			assert(
+				diagnosis === null || diagnosis === work.diagnosisDraft.trim(),
+				'El diagnóstico inicial anterior debe conservarse.',
+			)
+			state = { ...state, sealedDiagnosis: work.diagnosisDraft.trim() }
+			work = {
+				...work,
+				diagnosisDraft: work.diagnosisDraft.trim(),
+				deliverables: {
+					...work.deliverables,
+					diagnosis:
+						work.deliverables.diagnosis ??
+						work.deliverableDrafts.diagnosis ??
+						null,
+				},
+			}
+		} else if (input.checkpoint === 'report') {
+			assert(
+				previous?.state.artifactSubmitted && work.reportDraft.trim(),
+				'Primero entrega la versión técnica y después el informe.',
+			)
+			state = { ...state, reportSubmitted: true }
+			work = {
+				...work,
+				reportDraft: work.reportDraft.trim(),
+				reportAt: input.storedAt,
+				deliverables: {
+					...work.deliverables,
+					report:
+						work.deliverables.report ?? work.deliverableDrafts.report ?? null,
+				},
+			}
+		}
 
-	if (previous?.state.artifactSubmitted && input.checkpoint !== 'technical') {
-		assert(
-			stable({
-				revision: candidate.state.appliedRevision,
-				decision: candidate.work.decision,
-				interpretation: candidate.work.interpretation,
-				selected: candidate.work.selectedExecutionIds,
-				omissions: candidate.work.declaredOmissions,
-			}) ===
+		if (previous?.state.artifactSubmitted && input.checkpoint !== 'technical') {
+			assert(
 				stable({
-					revision: previous.state.appliedRevision,
-					decision: previous.work.decision,
-					interpretation: previous.work.interpretation,
-					selected: previous.work.selectedExecutionIds,
-					omissions: previous.work.declaredOmissions,
-				}),
-			'La entrega técnica está congelada.',
-		)
-		state = previous.state
-		work = {
-			...previous.work,
-			reportDraft: candidate.work.reportDraft,
-			deliverableDrafts: {
-				...previous.work.deliverableDrafts,
-				report: candidate.work.deliverableDrafts.report,
-			},
-			...(input.checkpoint === 'report'
-				? { reportSubmitted: true, reportAt: input.storedAt }
-				: {}),
+					revision: candidate.state.appliedRevision,
+					decision: candidate.work.decision,
+					interpretation: candidate.work.interpretation,
+					selected: candidate.work.selectedExecutionIds,
+					omissions: candidate.work.declaredOmissions,
+				}) ===
+					stable({
+						revision: previous.state.appliedRevision,
+						decision: previous.work.decision,
+						interpretation: previous.work.interpretation,
+						selected: previous.work.selectedExecutionIds,
+						omissions: previous.work.declaredOmissions,
+					}),
+				'La entrega técnica está congelada.',
+			)
+			const legacyReport = input.checkpoint === 'report'
+			const reportDraft = candidate.work.reportDraft.trim()
+			state = {
+				...previous.state,
+				...(legacyReport ? { reportSubmitted: true } : {}),
+			}
+			work = {
+				...previous.work,
+				reportDraft: reportDraft || previous.work.reportDraft,
+				deliverableDrafts: {
+					...previous.work.deliverableDrafts,
+					report: candidate.work.deliverableDrafts.report,
+				},
+				...(legacyReport
+					? {
+							reportAt: input.storedAt,
+							deliverables: {
+								...previous.work.deliverables,
+								report:
+									previous.work.deliverables.report ??
+									candidate.work.deliverableDrafts.report ??
+									null,
+							},
+						}
+					: {}),
+			}
 		}
 	}
 
@@ -1367,6 +1857,111 @@ export function taClosureMessages(
 
 export function objectSummary(object: TaObject): string {
 	return `${object.reference} · ${object.originalName} · ${object.field === 'cv' ? 'Hoja de vida' : 'Fotografía'}`
+}
+
+function taExpectationMet(execution: TaExecution): boolean {
+	const observed = execution.observed
+	if (observed.technicalError) return false
+	switch (execution.expected) {
+		case 'admit':
+			return observed.admitted === true && observed.rejected !== true
+		case 'reject':
+			return observed.rejected === true
+		case 'recover':
+			return Boolean(observed.body) && observed.denied !== true
+		case 'deny':
+			return observed.denied === true
+		default:
+			return true
+	}
+}
+
+function taExecutionOutcome(
+	execution: TaExecution,
+): 'pass' | 'fail' | 'technical-error' {
+	if (execution.observed.technicalError) return 'technical-error'
+	return taExpectationMet(execution) ? 'pass' : 'fail'
+}
+
+function taReviewOutcome(
+	review: TaReview,
+): 'pass' | 'fail' | 'technical-error' {
+	if (
+		review.incidents.length > 0 ||
+		review.conditions.some((condition) => condition.status === 'incident')
+	)
+		return 'technical-error'
+	return review.conditions.every((condition) => condition.status === 'met')
+		? 'pass'
+		: 'fail'
+}
+
+export interface TaStudentTest {
+	readonly testId: string
+	readonly source: 'student'
+	readonly outcome: 'pass' | 'fail' | 'technical-error'
+	readonly fixtureId: string
+	readonly instrumentId?: string
+	readonly input?: string
+	readonly observedResult?: string
+	readonly observedAt?: string
+	readonly effectiveVersion?: string
+}
+
+/**
+ * Student operations and automatic intervention reviews for the attempt
+ * record. The teacher battery is produced separately by the server verifier
+ * and is never exported here.
+ */
+export function talentoAndinoStudentTests(
+	snapshot: TalentoAndinoCaseSnapshot,
+): readonly TaStudentTest[] {
+	if (snapshot.work.closure === null) {
+		return (snapshot.work.delivery?.executions ?? []).map((execution) => ({
+			testId: execution.id,
+			source: 'student' as const,
+			outcome: taExpectationMet(execution)
+				? ('pass' as const)
+				: ('fail' as const),
+			fixtureId: `${TA_FIXTURES_VERSION}:${execution.fixtureId ?? execution.id}`,
+		}))
+	}
+	const executions: readonly TaStudentTest[] = snapshot.state.executions.map(
+		(execution) => ({
+			testId: execution.id,
+			source: 'student' as const,
+			outcome: taExecutionOutcome(execution),
+			fixtureId: `${TA_FIXTURES_VERSION}:${execution.revisionId}:${execution.origin}`,
+			instrumentId: `talentoandino_${execution.operation}`,
+			input: [
+				execution.fixtureId ??
+					execution.observed.reference ??
+					execution.observed.handle ??
+					'none',
+				execution.actor,
+				execution.channel ?? 'default',
+			].join(':'),
+			observedResult: `${taObservedResultLabel(execution.observed)}${execution.observed.reason ? `:${execution.observed.reason}` : ''}`,
+			observedAt: execution.at,
+			effectiveVersion: execution.revisionId,
+		}),
+	)
+	const reviews: readonly TaStudentTest[] = snapshot.state.reviews.map(
+		(review) => ({
+			testId: `${review.reviewId}:automatic_intervention_review`,
+			source: 'student' as const,
+			outcome: taReviewOutcome(review),
+			fixtureId: `${review.dataVersion}:intervention-review:${review.configurationSignature}`,
+			instrumentId: 'automatic_intervention_review',
+			input: review.appliedRevisionId,
+			observedResult: review.conditions
+				.map((condition) => `${condition.conditionId}:${condition.status}`)
+				.join(','),
+			observedAt: review.at,
+			effectiveVersion: review.configurationSignature,
+		}),
+	)
+	return [...executions, ...reviews]
 }
 
 export { TA_ANALYZER_SCOPE, TA_FIXTURES, TA_LEGACY, TA_LIMITS }

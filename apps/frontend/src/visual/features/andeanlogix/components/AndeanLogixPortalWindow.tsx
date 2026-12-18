@@ -12,21 +12,16 @@ import { useOptionalActivityRegistry } from '../../activity-registry/ActivityReg
 import { useAnnotationTarget } from '../../activity-registry/annotationTarget'
 import {
 	alLogLineRef,
-	alNetworkRef,
 	alPolicyRef,
 	alSessionRef,
 	alShipmentRef,
 	alToolRef,
 } from '../activity'
-import {
-	AL_FIXTURE_MAP,
-	AL_HISTORICAL_SHIPMENTS,
-	AL_NETWORK_TOPOLOGY,
-	AL_POLICY_ROWS,
-} from '../data/project'
+import { AL_HISTORICAL_SHIPMENTS, AL_POLICY_ROWS } from '../data/project'
 import {
 	AL_ACTOR_LABELS,
 	AL_NETWORK_LABELS,
+	AL_OPERATION_LABELS,
 	alResultReason,
 	alResultTitle,
 } from '../engine'
@@ -123,36 +118,6 @@ function HistoricalShipment({
 	)
 }
 
-function NetworkNode({
-	node,
-}: {
-	readonly node: (typeof AL_NETWORK_TOPOLOGY.nodes)[number]
-}) {
-	const { escenario } = useEscenario()
-	const target = useAnnotationTarget(
-		escenario ? [alNetworkRef(escenario, node.id, node.label)] : [],
-		`Anotación · red ${node.label}`,
-	)
-	return (
-		<li {...target}>
-			<strong>{node.label}</strong>
-		</li>
-	)
-}
-
-function NetworkLink({
-	link,
-}: {
-	readonly link: (typeof AL_NETWORK_TOPOLOGY.links)[number]
-}) {
-	const { escenario } = useEscenario()
-	const target = useAnnotationTarget(
-		escenario ? [alNetworkRef(escenario, link.id, link.label)] : [],
-		`Anotación · enlace ${link.id}`,
-	)
-	return <li {...target}>{link.label}</li>
-}
-
 export function AndeanLogixPortalWindow({
 	view,
 	onViewChange,
@@ -194,7 +159,7 @@ export function AndeanLogixPortalWindow({
 			const execution = runAndeanLogixExecution({
 				at: new Date().toISOString(),
 				id: shortId(),
-				origin: 'student',
+				origin: 'panel',
 				revision: state.appliedRevision,
 				request: {
 					action: 'tracking',
@@ -277,7 +242,7 @@ export function AndeanLogixPortalWindow({
 
 			{view === 'tracking' ? (
 				<section className={styles.section} aria-label="Seguimiento público">
-					<h2>Seguimiento público · puerto 8080</h2>
+					<h2>Seguimiento público</h2>
 					<p className={styles.configHint}>
 						La consulta usa una copia independiente de los datos y no muestra
 						información administrativa.
@@ -320,7 +285,7 @@ export function AndeanLogixPortalWindow({
 
 			{view === 'panel' ? (
 				<section className={styles.section} aria-label="Panel interno">
-					<h2>Panel interno · puerto 9090</h2>
+					<h2>Panel interno</h2>
 					<div className={styles.loginCard}>
 						<label className={styles.field}>
 							<span>Cuenta de prueba</span>
@@ -367,14 +332,14 @@ export function AndeanLogixPortalWindow({
 									onClick={() => void runPanel('cancel')}
 									disabled={frozen}
 								>
-									Cancelar envío SH-301
+									{AL_OPERATION_LABELS.cancel}
 								</button>
 								<button
 									type="button"
 									onClick={() => void runPanel('reassign')}
 									disabled={frozen}
 								>
-									Reasignar ruta de SH-302
+									{AL_OPERATION_LABELS.reassign}
 								</button>
 							</>
 						) : null}
@@ -384,7 +349,7 @@ export function AndeanLogixPortalWindow({
 								onClick={() => void runPanel('reset')}
 								disabled={frozen}
 							>
-								Restablecer credencial de DR-7
+								{AL_OPERATION_LABELS.reset}
 							</button>
 						) : null}
 						{panelActor === 'customer' ? (
@@ -400,8 +365,9 @@ export function AndeanLogixPortalWindow({
 						) : null}
 					</div>
 					<p className={styles.configHint}>
-						Cada ejecución usa una copia independiente de los datos. Los
-						resultados anteriores no modifican la siguiente prueba.
+						Cada ejecución usa una copia independiente de los datos y la versión
+						aplicada. Los resultados anteriores no modifican la siguiente
+						prueba.
 					</p>
 					{panelExecution ? (
 						<ExecutionResult
@@ -416,7 +382,7 @@ export function AndeanLogixPortalWindow({
 			{view === 'expediente' ? (
 				<section className={styles.section} aria-label="Expediente">
 					<h2>Expediente</h2>
-					<h3>Política de roles</h3>
+					<h3>Política de acceso</h3>
 					<div className={styles.tableScroll}>
 						<table className={styles.table}>
 							<thead>
@@ -435,7 +401,7 @@ export function AndeanLogixPortalWindow({
 							</tbody>
 						</table>
 					</div>
-					<h3>Identidades y sesiones</h3>
+					<h3>Sesiones</h3>
 					<div className={styles.tableScroll}>
 						<table className={styles.table}>
 							<thead>
@@ -456,11 +422,6 @@ export function AndeanLogixPortalWindow({
 							</tbody>
 						</table>
 					</div>
-					<p className={styles.configHint}>
-						Los identificadores son datos públicos del laboratorio. El rol solo
-						tiene autoridad cuando procede del registro de una sesión válida. El
-						reloj de seguridad fijo es 2026-03-02T09:00:00Z.
-					</p>
 					<h3>Registros del incidente</h3>
 					<ul className={styles.logList}>
 						<LogLine line="2026-03-02T08:10:00Z request=h1 network=public method=POST action=cancel shipment=SH-299 session=absent response=200 state=cancelled" />
@@ -469,9 +430,10 @@ export function AndeanLogixPortalWindow({
 					</ul>
 					<p className={styles.configHint}>
 						Horas locales de Ecuador (UTC−5): 03:10, 03:11 y 03:12. Las líneas
-						ISO anteriores están en UTC.
+						ISO anteriores están en UTC y describen el estado anterior al
+						cambio.
 					</p>
-					<h3>Envíos históricos</h3>
+					<h3>Envíos del incidente</h3>
 					<table className={styles.table}>
 						<thead>
 							<tr>
@@ -482,48 +444,8 @@ export function AndeanLogixPortalWindow({
 							</tr>
 						</thead>
 						<tbody>
-							{AL_HISTORICAL_SHIPMENTS.map((shipment) => (
-								<HistoricalShipment key={shipment.id} shipment={shipment} />
-							))}
-						</tbody>
-					</table>
-					<h3>Instrucciones de operación del laboratorio</h3>
-					<p>
-						El seguimiento público usa el puerto 8080. El panel administrativo
-						usa el puerto 9090. La red de procedencia se elige en el Inspector.
-						Las pruebas usan copias independientes de los datos.
-					</p>
-					<h3>Topología lógica</h3>
-					<ul className={styles.networkList}>
-						{AL_NETWORK_TOPOLOGY.nodes.map((node) => (
-							<NetworkNode key={node.id} node={node} />
-						))}
-					</ul>
-					<ul className={styles.networkLinks}>
-						{AL_NETWORK_TOPOLOGY.links.map((link) => (
-							<NetworkLink key={link.id} link={link} />
-						))}
-					</ul>
-					<h3>Equivalencias de fixtures</h3>
-					<table className={styles.table}>
-						<thead>
-							<tr>
-								<th>Fixture canónico</th>
-								<th>Vista del proyecto</th>
-								<th>Contenido</th>
-							</tr>
-						</thead>
-						<tbody>
-							{AL_FIXTURE_MAP.map(([fixture, path, purpose]) => (
-								<tr key={fixture}>
-									<td>
-										<code>{fixture}</code>
-									</td>
-									<td>
-										<code>{path}</code>
-									</td>
-									<td>{purpose}</td>
-								</tr>
+							{AL_HISTORICAL_SHIPMENTS.map((entry) => (
+								<HistoricalShipment key={entry.id} shipment={entry} />
 							))}
 						</tbody>
 					</table>
@@ -535,9 +457,7 @@ export function AndeanLogixPortalWindow({
 					className={styles.section}
 					aria-label="Configuración del servicio"
 				>
-					<ServiceConfigEditor
-						beforeDiagnosis={state.sealedDiagnosis === null}
-					/>
+					<ServiceConfigEditor />
 				</section>
 			) : null}
 

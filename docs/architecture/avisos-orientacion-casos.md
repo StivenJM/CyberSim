@@ -41,8 +41,8 @@ inactividad, pistas progresivas, puntuaciones ni ayudas técnicas nuevas.
 3. **Materiales del caso** (naranja): orienta hacia Visual Studio Code, el
    Repositorio y el Banco criptográfico; el estudiante decide por dónde
    comenzar.
-4. **Explicación inicial** (naranja): aparece después de que el estudiante
-   abandona la briefing y abre al menos uno de esos recursos. No se activa por
+4. **Explicación inicial** (naranja): aparece cuando el estudiante guarda su
+   primera nota, sin esperar a que abra el panel de mensajes. No se activa por
    inactividad ni por abrir solo el correo.
 5. **Explicación registrada** (verde): el diagnóstico sellado tiene recibo del
    servidor. No califica su corrección.

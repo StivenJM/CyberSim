@@ -1,12 +1,16 @@
 import {
 	base64,
 	createNubeAndinaState,
+	evaluateNubeAndinaReview,
 	hmacHex,
+	initialPublished,
+	ND_FIXTURES_VERSION,
 	type NdCommit,
 	type NdDependency,
 	type NdDiff,
 	type NdDocument,
 	type NdExecution,
+	type NdReviewEvaluation,
 	type NdRevision,
 	type NdSavedSession,
 	type NdStoredSession,
@@ -14,7 +18,7 @@ import {
 	restoreSession,
 } from '@cybersim/exercises'
 
-const FIXTURE_VERSION = 'nubeandina-fixtures-1'
+const FIXTURE_VERSION = ND_FIXTURES_VERSION
 
 function pad(value: number): string {
 	return String(value).padStart(3, '0')
@@ -65,10 +69,7 @@ export async function executeNdCheck(
 		input.protocol === 'handle'
 			? { kind: 'handle', handle: input.input }
 			: { kind: 'blob', payload: input.input, tag: input.tag }
-	const outcome = await restoreSession(stateOf(input.revision), transport, {
-		sessionStore: storeOf(input.savedSessions),
-	})
-	return {
+	const base = {
 		id: input.id,
 		at: input.at,
 		fixtureId: input.fixtureId,
@@ -80,17 +81,59 @@ export async function executeNdCheck(
 		revisionId: input.revision.id,
 		revisionNumber: input.revision.number,
 		origin: input.origin,
-		status: outcome.status,
-		reason: outcome.reason,
-		trace: outcome.trace,
-		before: outcome.before,
-		after: outcome.after,
-		effects: outcome.effects,
-		partial: outcome.partial,
-		hooksInvoked: outcome.hooksInvoked,
 		interpretation: input.interpretation ?? '',
 		expected: input.expected ?? '',
 	}
+	try {
+		const outcome = await restoreSession(stateOf(input.revision), transport, {
+			sessionStore: storeOf(input.savedSessions),
+		})
+		return {
+			...base,
+			status: outcome.status,
+			reason: outcome.reason,
+			trace: outcome.trace,
+			before: outcome.before,
+			after: outcome.after,
+			effects: outcome.effects,
+			partial: outcome.partial,
+			hooksInvoked: outcome.hooksInvoked,
+		}
+	} catch (cause) {
+		const initial = initialPublished()
+		return {
+			...base,
+			status: 'technical_error',
+			reason: 'technical_error',
+			trace: [
+				{
+					step: 'simulador',
+					detail:
+						cause instanceof Error
+							? cause.message.slice(0, 300)
+							: 'Fallo del simulador.',
+				},
+			],
+			before: initial,
+			after: initial,
+			effects: [],
+			partial: false,
+			hooksInvoked: 0,
+		}
+	}
+}
+
+export function evaluateNdReviewInBrowser(
+	revision: NdRevision,
+	appliedRevisionId: string,
+	savedRevisionId: string | null,
+): Promise<NdReviewEvaluation> {
+	return evaluateNubeAndinaReview(
+		revision,
+		appliedRevisionId,
+		savedRevisionId,
+		'client',
+	)
 }
 
 export async function executeNdSample(options: {
@@ -235,8 +278,8 @@ export function protocolOf(diff: NdDiff): 'blob' | 'handle' {
 
 export function publicationLabel(commit: NdCommit): string {
 	return commit === 'eager'
-		? 'Publicar cada campo al procesarlo'
-		: 'Preparar el conjunto y publicarlo al terminar'
+		? 'A medida que se recuperan'
+		: 'Al terminar la restauración'
 }
 
 export function dependencyLabel(dependency: NdDependency): string {

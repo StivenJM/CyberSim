@@ -4,10 +4,12 @@ import { useEscenario } from '../../../common/contexts'
 import { useAnnotationTarget } from '../../activity-registry/annotationTarget'
 import { alBusinessDiffRef, alExecutionRef, alResultRef } from '../activity'
 import {
+	AL_OPERATION_LABELS,
 	alMutationNote,
 	alRequestSummary,
 	alResultReason,
 	alResultTitle,
+	alVersionLabel,
 } from '../engine'
 import styles from '../styles/AndeanLogix.module.css'
 
@@ -50,9 +52,11 @@ export function ExecutionResult({
 				<p className={styles.resultOtherRevision}>Resultado de otra revisión</p>
 			) : null}
 			<header className={styles.resultHeader} {...executionTarget}>
-				<strong>{alRequestSummary(execution)}</strong>
+				<strong>{AL_OPERATION_LABELS[execution.action]}</strong>
+				<span>{alRequestSummary(execution)}</span>
 				<span>
-					{execution.id} · Revisión {execution.revisionNumber} ·{' '}
+					{execution.id} ·{' '}
+					{alVersionLabel({ number: execution.revisionNumber })} ·{' '}
 					{execution.origin === 'panel' ? 'Panel interno' : 'Inspector'}
 				</span>
 			</header>

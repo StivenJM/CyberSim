@@ -1,4 +1,16 @@
 import { BV_CASE_VERSIONS } from '@cybersim/exercises'
+
+const VERSIONS = {
+	task: BV_CASE_VERSIONS.task,
+	form: BV_CASE_VERSIONS.form,
+	fixtures: BV_CASE_VERSIONS.fixtures,
+	engine: BV_CASE_VERSIONS.engine,
+	verifier: BV_CASE_VERSIONS.verifier,
+	rubric: BV_CASE_VERSIONS.rubric,
+	aids: BV_CASE_VERSIONS.aids,
+	flow: BV_CASE_VERSIONS.flow,
+} as const
+
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 
 import { useEscenario } from '../../../common/contexts/EscenarioContext'
@@ -31,7 +43,7 @@ function CaseConnection() {
 					? initialToken
 					: null,
 			caseId: 'cwe-89-bibliotecaviva',
-			versions: BV_CASE_VERSIONS,
+			versions: VERSIONS,
 			ledgerStoragePrefix: 'cybersim:bibliotecaviva',
 		})
 	}, [activityId, modality, requireSignIn])

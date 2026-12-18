@@ -17,6 +17,7 @@ import {
 	type AndinaPayReviewConditionResult,
 	type AndinaPayState,
 	andinaPayConfigSignature,
+	andinaPayEffectiveState,
 	applyAndinaPay,
 	createAndinaPayState,
 	evaluateAndinaPayReview,
@@ -857,6 +858,88 @@ describe('andinaPay revisión automática de la intervención', () => {
 			saved_configuration: 'met',
 		})
 		expect(evaluation.incidents).toEqual([])
+	})
+
+	it('uses the saved variables wording in current reviews and preserves older version wording for replay', async () => {
+		expect(
+			ANDINAPAY_REVIEW_CONDITIONS.find(
+				(condition) => condition.id === 'saved_configuration',
+			)?.statement,
+		).toBe('El servicio usa las variables guardadas')
+		const initial = await evaluateAndinaPayReview(createAndinaPayState())
+		expect(
+			initial.conditions.find(
+				(condition) => condition.conditionId === 'saved_configuration',
+			),
+		).toMatchObject({
+			status: 'met',
+			summary: 'El servicio usa todos los valores que guardaste.',
+		})
+		const pendingState = unwrap(
+			await applyAndinaPay(createAndinaPayState(), {
+				kind: 'save_environment',
+				environment: { APP_NAME: 'andinapay2' },
+			}),
+		)
+		expect(
+			(await evaluateAndinaPayReview(pendingState)).conditions.find(
+				(condition) => condition.conditionId === 'saved_configuration',
+			),
+		).toMatchObject({
+			status: 'not_met',
+			summary: 'El servicio todavía no usa todos los valores que guardaste.',
+		})
+		const stopped = unwrap(
+			await applyAndinaPay(await rotated(), { kind: 'stop_service' }),
+		)
+		expect(
+			(await evaluateAndinaPayReview(stopped)).conditions.find(
+				(condition) => condition.conditionId === 'saved_configuration',
+			),
+		).toMatchObject({
+			status: 'not_met',
+			summary: 'El servicio está detenido.',
+		})
+		const withoutLoadedValues = { ...createAndinaPayState() }
+		delete withoutLoadedValues.serviceEnvironment
+		expect(
+			(await evaluateAndinaPayReview(withoutLoadedValues)).conditions.find(
+				(condition) => condition.conditionId === 'saved_configuration',
+			),
+		).toMatchObject({
+			status: 'incident',
+			summary: 'Todavía no se sabe qué valores está usando el servicio.',
+		})
+
+		const state = await rotated()
+		const previousVersion = await evaluateAndinaPayReview(state, {
+			verifierVersion: 'andinapay-review-3',
+		})
+		expect(
+			previousVersion.conditions.find(
+				(condition) => condition.conditionId === 'saved_configuration',
+			)?.summary,
+		).toBe('El servicio usa la configuración guardada.')
+		const previousReview: AndinaPayReview = {
+			reviewId: 'review-previous',
+			kind: 'automatic',
+			requestedBy: 'student',
+			at: '2026-12-16T10:00:00.000Z',
+			verifierVersion: 'andinapay-review-3',
+			dataVersion: ANDINAPAY_CASE_VERSIONS.fixtures,
+			effectiveVersion: andinaPayConfigSignature(state),
+			effective: andinaPayEffectiveState(state),
+			conditions: previousVersion.conditions,
+			incidents: previousVersion.incidents,
+			revision: 1,
+		}
+		expect(await replayAndinaPayReview(previousReview)).toEqual(previousVersion)
+		const currentVersion = await evaluateAndinaPayReview(state)
+		expect(
+			currentVersion.conditions.find(
+				(condition) => condition.conditionId === 'saved_configuration',
+			)?.summary,
+		).toBe('El servicio usa todos los valores que guardaste.')
 	})
 
 	it('reports all conditions met after rotating the credential and restarting', async () => {

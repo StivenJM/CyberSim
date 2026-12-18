@@ -54,7 +54,7 @@ const SEEDS: readonly ExerciseSeed[] = [
 		slug: 'bibliotecaviva-consultas-seguras',
 		titulo: 'BibliotecaViva: un historial inesperado',
 		descripcion:
-			'La biblioteca recibió un reporte sobre resultados inesperados en el historial de préstamos. Investiga lo ocurrido, realiza una intervención y comprueba sus efectos.',
+			'Una estudiante encontró préstamos de otras personas en su historial. Investiga qué ocurrió y comprueba los efectos de tu cambio.',
 		zona: 'BibliotecaViva · Biblioteca universitaria',
 		dispositivo: 'PC de BibliotecaViva',
 		fases: BIBLIOTECAVIVA_PHASES.map((phase) => phase.name),
@@ -65,7 +65,7 @@ const SEEDS: readonly ExerciseSeed[] = [
 		slug: 'talentoandino-cargas-seguras',
 		titulo: 'TalentoAndino: archivos inesperados',
 		descripcion:
-			'Reclutamiento reportó páginas inesperadas y archivos que no reconoce. Investiga la carga de documentos, realiza una intervención y comprueba que las postulaciones legítimas sigan funcionando.',
+			'Reclutamiento encontró archivos que no reconoce. Investiga qué ocurrió y comprueba que las postulaciones válidas sigan funcionando.',
 		zona: 'TalentoAndino · Estación de Análisis',
 		dispositivo: 'PC de TalentoAndino',
 		fases: TA_PHASES.map((phase) => phase.name),
@@ -76,7 +76,7 @@ const SEEDS: readonly ExerciseSeed[] = [
 		slug: 'andeanlogix-funciones-criticas',
 		titulo: 'AndeanLogix: cancelaciones sin explicación',
 		descripcion:
-			'Soporte reportó cancelaciones que ningún operador reconoce. Investiga el servicio, prepara una intervención y comprueba sus efectos sin impedir el trabajo autorizado',
+			'Soporte encontró envíos cancelados que Operaciones no reconoce. Investiga qué ocurrió y comprueba que el personal autorizado pueda seguir trabajando.',
 		zona: 'AndeanLogix · Estación de Análisis',
 		dispositivo: 'PC de AndeanLogix',
 		fases: ANDEANLOGIX_PHASES.map((phase) => phase.name),
@@ -85,9 +85,9 @@ const SEEDS: readonly ExerciseSeed[] = [
 		id: 105,
 		caseId: 'cwe-502-nubeandina',
 		slug: 'nubeandina-sesiones-no-confiables',
-		titulo: 'NubeAndina: un reporte sobre sesiones',
+		titulo: 'NubeAndina: cambios al retomar sesiones',
 		descripcion:
-			'Operaciones reportó cambios inesperados al retomar sesiones de trabajo. Investiga los materiales disponibles, prepara una intervención y comprueba sus efectos.',
+			'Operaciones reportó cambios inesperados al retomar sesiones. Investiga qué ocurrió y comprueba que las sesiones legítimas se puedan retomar.',
 		zona: 'NubeAndina · Gestión de eventos',
 		dispositivo: 'PC de NubeAndina',
 		fases: NUBEANDINA_PHASES.map((phase) => phase.name),
@@ -199,7 +199,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 					seed.id * 100,
 					TipoDispositivo.WORKSTATION,
 					'PC de BibliotecaViva',
-					'Correo, BibliotecaViva y Visual Studio Code',
+					'Correo, BibliotecaViva, Visual Studio Code y Despliegue',
 					{ x: 0, y: 0, z: 0, rotacionY: 0 },
 					[redDeCaso],
 				),
@@ -704,35 +704,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 						descripcion,
 						completado: false,
 					}))
-				: isBibliotecaViva
-					? [
-							{
-								descripcion: BIBLIOTECAVIVA_PHASES[index]?.product ?? nombre,
-								completado: false,
-							},
-						]
-					: isTalentoAndino
-						? [
-								{
-									descripcion: TA_PHASES[index]?.product ?? nombre,
-									completado: false,
-								},
-							]
-						: isAndeanLogix
-							? [
-									{
-										descripcion: ANDEANLOGIX_PHASES[index]?.product ?? nombre,
-										completado: false,
-									},
-								]
-							: isNubeAndina
-								? [
-										{
-											descripcion: NUBEANDINA_PHASES[index]?.product ?? nombre,
-											completado: false,
-										},
-									]
-								: [],
+				: [],
 		})),
 		zonas: [
 			{

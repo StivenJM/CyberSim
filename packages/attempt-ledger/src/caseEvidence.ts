@@ -42,6 +42,20 @@ export function planCaseEvidence(
 		['andinapay-fixtures-2', 'andinapay-fixtures-3'].includes(
 			record.versions.fixtures,
 		)
+	const directClosureFlows: Readonly<Record<string, string>> = {
+		'cwe-89-bibliotecaviva': 'bibliotecaviva-flow-2',
+		'cwe-434-talentoandino': 'talentoandino-flow-2',
+		'cwe-306-andeanlogix': 'andeanlogix-flow-2',
+		'cwe-502-nubeandina': 'nubeandina-flow-2',
+	}
+	const directClosureFlow = directClosureFlows[record.caseId]
+	const newDirectClosureFlow =
+		directClosureFlow !== undefined &&
+		(record.versions.flow === directClosureFlow ||
+			(record.versions.flow === undefined &&
+				command.checkpoint === 'report' &&
+				!kinds.includes('technical') &&
+				!record.delivery))
 	if (command.checkpoint !== 'draft') {
 		if (newAndinaPay) {
 			const allowed = kinds.includes('report')
@@ -59,12 +73,20 @@ export function planCaseEvidence(
 							: []
 			if (!(allowed as readonly string[]).includes(command.checkpoint))
 				return fail('El producto no corresponde a la siguiente entrega.')
+		} else if (newDirectClosureFlow) {
+			if (command.checkpoint !== 'report')
+				return fail('El producto no corresponde a la siguiente entrega.')
 		} else if (
 			command.checkpoint !== ['diagnosis', 'technical', 'report'][kinds.length]
 		)
 			return fail('El producto no corresponde a la siguiente entrega.')
 	}
-	if (record.delivery && !kinds.includes('technical') && !newAndinaPay)
+	if (
+		record.delivery &&
+		!kinds.includes('technical') &&
+		!newAndinaPay &&
+		!newDirectClosureFlow
+	)
 		return fail('La entrega anterior debe conservarse; no puede reemplazarse.')
 	const snapshot = command.snapshot
 	if (
@@ -179,7 +201,53 @@ export function planCaseEvidence(
 		}
 	}
 	if (command.checkpoint === 'report') {
-		if (newAndinaPay) {
+		if (newDirectClosureFlow) {
+			const reportText =
+				isCaseObject(work) && typeof work.reportDraft === 'string'
+					? work.reportDraft.trim()
+					: ''
+			if (
+				!command.teacherBattery?.tests.length ||
+				command.teacherBattery.tests.some((test) => test.source !== 'teacher')
+			)
+				return fail('Se requiere la batería independiente del servidor.')
+			if (!reportText) return fail('Se requiere el informe final del trabajo.')
+			revisionAfter += 1
+			Object.assign(patch, {
+				status: record.status === 'practice' ? 'practice' : 'delivered',
+				revisions: [
+					...record.revisions,
+					{ revision: revisionAfter, savedAt: now, diffHash: contentHash },
+				],
+				tests: [
+					...record.tests,
+					...(command.studentTests ?? []).map((test) => ({
+						...test,
+						source: 'student',
+						expectedRevision: revisionAfter,
+					})),
+					...command.teacherBattery.tests.map((test) => ({
+						...test,
+						source: 'teacher',
+						expectedRevision: revisionAfter,
+					})),
+				],
+				delivery: {
+					deliveredAt: now,
+					revision: revisionAfter,
+					evidenceHash: contentHash,
+					teacherBatteryId: command.teacherBattery.batteryId,
+				},
+				explanations: [
+					...record.explanations,
+					{
+						promptId: `${record.caseId}-report`,
+						recordedAt: now,
+						text: reportText,
+					},
+				],
+			})
+		} else if (newAndinaPay) {
 			const reportText =
 				isCaseObject(work) && typeof work.reportDraft === 'string'
 					? work.reportDraft.trim()

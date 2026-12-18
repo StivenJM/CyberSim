@@ -37,13 +37,13 @@ import {
 } from '../../andinapay/components/AndinaPayCaseWorkspace'
 import { AndinaPayMailWindow } from '../../andinapay/components/AndinaPayMailWindow'
 import { BibliotecaVivaAppWindow } from '../../bibliotecaviva/components/BibliotecaVivaAppWindow'
+import { BibliotecaVivaDespliegueWindow } from '../../bibliotecaviva/components/BibliotecaVivaDespliegueWindow'
 import { BibliotecaVivaMailWindow } from '../../bibliotecaviva/components/BibliotecaVivaMailWindow'
 import { BibliotecaVivaVsCodeWindow } from '../../bibliotecaviva/components/BibliotecaVivaVsCodeWindow'
 import { BibliotecaVivaIcon } from '../../bibliotecaviva/components/icons/BibliotecaVivaIcon'
 import {
 	type BvPortalView,
 	consumeBvWindowRequest,
-	requestBvWindow,
 	subscribeBvWindowRequests,
 } from '../../bibliotecaviva/windowRequests'
 import { useECSSceneContext } from '../../escenarios-simulados/context/ECSSceneContext'
@@ -133,6 +133,7 @@ type VentanaId =
 	| 'bibliotecavivaCorreo'
 	| 'bibliotecavivaPortal'
 	| 'bibliotecavivaVsCode'
+	| 'bibliotecavivaDespliegue'
 	| 'talentoandinoCorreo'
 	| 'talentoandinoPortal'
 	| 'talentoandinoVsCode'
@@ -346,25 +347,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				id: 'bibliotecavivaCorreo',
 				titulo: 'Correo',
 				icono: <Mail size={14} />,
-				contenido: (
-					<BibliotecaVivaMailWindow
-						onOpenApp={(app) => {
-							if (app === 'portal') {
-								requestBvWindow({
-									window: 'bibliotecavivaPortal',
-									view: 'loans',
-								})
-							} else if (app === 'registry') {
-								requestBvWindow({
-									window: 'bibliotecavivaPortal',
-									view: 'registry',
-								})
-							} else {
-								requestBvWindow({ window: 'bibliotecavivaVsCode' })
-							}
-						}}
-					/>
-				),
+				contenido: <BibliotecaVivaMailWindow />,
 				posicionInicial: { x: 40, y: 25 },
 			},
 			{
@@ -392,6 +375,13 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				),
 				contenido: <BibliotecaVivaVsCodeWindow />,
 				posicionInicial: { x: 60, y: 40 },
+			},
+			{
+				id: 'bibliotecavivaDespliegue',
+				titulo: 'Despliegue',
+				icono: <Server size={14} />,
+				contenido: <BibliotecaVivaDespliegueWindow />,
+				posicionInicial: { x: 70, y: 50 },
 			},
 		)
 	}
@@ -1059,6 +1049,19 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											<span className={styles.iconoAppNombre}>
 												Visual Studio Code
 											</span>
+										</button>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'bibliotecavivaDespliegue' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="bibliotecavivaDespliegue"
+											onClick={(e) =>
+												handleClickIcono(e, 'bibliotecavivaDespliegue')
+											}
+										>
+											<div className={styles.iconoAppImagen}>
+												<Server size={48} color="#c4d0df" />
+											</div>
+											<span className={styles.iconoAppNombre}>Despliegue</span>
 										</button>
 									</>
 								) : null}

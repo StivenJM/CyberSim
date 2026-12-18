@@ -1,142 +1,220 @@
 # TalentoAndino — alcance implementado
 
-> **Nota de estrategia vigente:** las menciones a recorridos E2E en este documento son evidencia histórica de la implementación; la estrategia actual no usa E2E ni Playwright. La cobertura se reparte entre dominio, componentes aislados e integración headless/PostgreSQL.
+> **Evidencia local de esta iteración.** Este documento describe el rediseño de
+> TalentoAndino con el patrón AndinaPay (revisión automática por condiciones,
+> entrega única con informe, edición directa y compatibilidad histórica). No
+> constituye validación con estudiantes ni calificación de competencia.
 
-**Estado:** implementado en la oficina 3D con investigación, intervención,
-comprobaciones propias, entrega técnica e informe. Esta página describe la
-versión implementada y la distingue de la especificación completa de
-[`cwe-434-talentoandino.md`](./cwe-434-talentoandino.md).
+**Estado:** implementado localmente en dominio, tienda e interfaz aislada; la
+integración del controlador/ledger del backend y las pruebas compartidas se
+delegan al orquestador de la tarea común. La especificación de diseño permanece
+en [`cwe-434-talentoandino.md`](./cwe-434-talentoandino.md).
 
-## Identidad
+## Identidad y textos
 
 - Catálogo: id `103`, slug `talentoandino-cargas-seguras`, caso
-  `cwe-434-talentoandino`, forma `A`.
-- Título visible: «TalentoAndino: archivos inesperados».
-- Tercer ejercicio investigado, después de AndinaPay y BibliotecaViva.
-- La tarjeta no revela «implantar admisión, cuarentena y entrega mediada».
+  `cwe-434-talentoandino`, forma `A`, línea corta `Archivos inesperados en el
+  portal`.
+- Título visible: `TalentoAndino: archivos inesperados`.
+- Introducción visible: `TalentoAndino recibe hojas de vida y fotografías por su
+  portal. Reclutamiento encontró una página inesperada y archivos que no
+  reconoce. Te encargaron investigar qué ocurrió y proteger los documentos sin
+  interrumpir las postulaciones.`
+- Recursos del caso: `En el PC de TalentoAndino encontrarás el aviso en Correo,
+  los archivos y registros en el portal y el código del sevicio web de Talento
+  Andino en Visual Studio Code.`
 
-## Recorrido del estudiante
+Los textos literales del caso se concentran en
+[`talentoandino/phases.ts`](../../../apps/frontend/src/visual/features/talentoandino/state/phases.ts),
+[`TalentoAndinoPartida.tsx`](../../../apps/frontend/src/visual/features/talentoandino/components/TalentoAndinoPartida.tsx),
+[`mailbox.ts`](../../../apps/frontend/src/visual/features/talentoandino/data/mailbox.ts)
+y [`talentoAndinoNotifications.ts`](../../../apps/frontend/src/visual/features/case-notifications/talentoAndinoNotifications.ts).
 
-1. **Conocer el caso.** Partida abre el encargo, los recursos y las condiciones.
-   No existe un botón «Ir a la oficina»; la barra lateral permite ir a Oficina y
-   volver a Partida. El intento se reanuda sobre el estado persistido.
-2. **Diagnóstico inicial.** Se prepara con notas de Observaciones o se declara
-   «No lo sé». El diagnóstico queda sellado y las ampliaciones posteriores se
-   conservan por separado.
-3. **Intervención.** Visual Studio Code muestra `README.md`,
-   `requisitos/lanzamiento.md`, `requisitos/servicio.md`,
-   `web/postulacion.html`, `servicio/recepcion.policy`,
-   `servicio/almacenamiento.policy` y `servicio/entrega.policy`. Los seis grupos
-   de política (validación, tamaño, nombre, ubicación, entrega, publicación) se
-   editan con alternativas neutrales y fragmentos del DSL de laboratorio.
-   Guardar conserva una revisión inmutable; Aplicar cambia la revisión operativa;
-   Descartar solo elimina el borrador.
-4. **Verificación y entrega.** El portal permite preparar pruebas propias con
-   archivo, operación, actor, canal y expectativa; conserva resultado observado e
-   interpretación. La herramienta «Comprobar durante el análisis» conserva la
-   secuencia recibir → recuperar → concluir sin depender de milisegundos reales.
-   La entrega fija la revisión aplicada, el inventario efectivo y las pruebas
-   seleccionadas.
-5. **Informe y cierre.** El informe se prepara desde notas. El cierre usa los
-   hechos del verificador del servidor y el recibo de persistencia.
+## Recorrido implementado del estudiante
 
-## Oficina y Redes
+Partida abre siempre en `Encargo` y ofrece las cinco actividades sin bloqueos,
+sin índice derivado y sin salto automático de pestaña. La pestaña elegida se
+respeta ante respuestas del servidor y guardados. Los estados literales de las
+actividades son:
 
-La oficina representa una estación de análisis dentro de una red de empresa:
+| Actividad | Descripción visible | Estados |
+| --- | --- | --- |
+| Encargo | Lee el aviso para conocer el incidente y los recursos disponibles. | Aviso sin consultar / Aviso consultado |
+| Investigación | Explica qué crees que ocurrió y en qué observaciones te apoyas. Puedes cambiar tu diagnóstico si encuentras algo nuevo. | Sin diagnóstico registrado / Diagnóstico guardado |
+| Intervención | Explica qué decidiste cambiar y por qué. | Decisión sin registrar / Decisión registrada |
+| Comprobación | Pulsa Comprobar intervención para revisar la versión en uso. | Sin comprobar / Comprobación desactualizada / `{n} de 5 condiciones cumplen` / Comprobación incompleta |
+| Entrega | Explica qué ocurrió, qué cambiaste, qué pudiste comprobar y qué quedó pendiente. | Trabajo abierto / Confirmación pendiente / Entrega recibida |
 
-- `PC de TalentoAndino` (workstation), con Correo, Portal TalentoAndino y Visual
-  Studio Code. No expone las aplicaciones genéricas de otros escenarios.
-- `Servidor Talento` (server). Al seleccionarlo muestra que recibe y
-  entrega documentos, y que su configuración y registros se consultan desde las
-  dos aplicaciones del PC. No abre una consola adicional.
-- `Datos Talento`, `Respaldo Talento`,
-  `Switch Talento` y `Router Talento` completan la red local.
-  El router también pertenece a Internet.
-- `Soporte Talento` es una estación adicional de la oficina.
+1. **Encargo.** Lee el aviso directamente en Correo, sin botón de acceso en
+   Partida. Los recursos se explican una sola vez bajo «Recursos del caso».
+2. **Investigación.** Escribe directamente en el editor `Diagnóstico` con notas
+   opcionales de Observaciones. No existe confirmación de diagnóstico, «No lo
+   sé» como desbloqueo ni requisito previo para las demás herramientas.
+3. **Intervención.** Escribe directamente en `Decisión de intervención` con
+   notas opcionales de Acciones y el pie `Puedes cambiar las reglas en Visual
+   Studio Code y revisar los archivos anteriores en el portal.`.
+4. **Comprobación.** El botón `Comprobar intervención` ejecuta la revisión
+   automática sobre la revisión aplicada y el cambio guardado pendiente. El
+   resultado conserva las cinco condiciones, su estado `Cumple` / `No cumple` /
+   `Sin comprobar` y el resumen literal.
+5. **Entrega.** El editor `Informe final` admite notas opcionales, muestra el
+   texto fijo de cierre, `Versión en uso: {versión}.` y el aviso de cambio
+   guardado pendiente. `Entregar` cierra una sola vez; `Enviando entrega…`,
+   `Tu informe está guardado. Falta confirmar la recepción.`,
+   `Reintentar confirmación` y `Entrega recibida.` reflejan el recibo del
+   servidor. Un envío fallido conserva el trabajo con `No se pudo enviar la
+   entrega. Tu trabajo se conserva.`.
 
-Todos los dispositivos pertenecen a la red local derivada del ECS y se muestran
-tanto en la oficina 3D como en la vista Redes. La vista Redes conserva su
-funcionamiento y permite anotar los dispositivos sin añadir objetivos.
+Los estados de sesión conservan los textos `Este intento está en solo
+lectura.`, `Sin conexión. Tu trabajo se conserva en este equipo.`,
+`No se pudo guardar tu trabajo en este equipo.` y `No se pudo sincronizar tu
+trabajo. Revisa la conexión y vuelve a intentarlo.`.
 
-## Portal TalentoAndino
+## Condiciones visibles
 
-Cinco pestañas:
+La evaluación se implementa en
+[`packages/exercises/src/talentoandino/model.ts`](../../../packages/exercises/src/talentoandino/model.ts)
+con `applyTalentoAndino` sobre copias aisladas de la revisión aplicada. Lee las
+acciones de inventario ya aplicadas y nunca aplica medidas por su cuenta.
 
-- **Postulaciones.** Muestra «Hoja de vida», «Fotografía», «Solo PDF o JPG» y el
-  flujo inicial. Conserva las solicitudes del incidente. Después del diagnóstico
-  permite enviar archivos del catálogo por formulario o por solicitud directa.
-  Nunca abre el selector de archivos del equipo anfitrión.
-- **Archivos.** Inventario LG01–LG03 y cargas nuevas. «Inspeccionar» revela el
-  perfil observado y el alcance del analizador. «Clasificar» registra un juicio;
-  preparar cuarentena o migración modifica el borrador. Una acción puede
-  retirarse antes de aplicar. El estado efectivo se consulta por objeto.
-- **Registros.** Separa «Antecedentes del incidente» y «Actividad de este
-  intento». Filtra por objeto, solicitud, revisión y operación. Los antecedentes
-  no cambian al corregir el servicio.
-- **Comprobaciones.** Formulario de pruebas propias, herramienta de análisis por
-  pasos, selección de comprobaciones para la entrega y declaración de omisiones.
-  No ejecuta automáticamente la batería docente.
-- **Servicio.** Muestra la revisión aplicada, la última guardada y el estado del
-  inventario. Aplicar desde aquí realiza la misma operación de dominio que en
-  Visual Studio Code.
+1. `El portal usa las reglas y los cambios de archivos guardados` — compara la
+   política e inventario de la revisión aplicada con la revisión guardada
+   pendiente. `El portal usa la revisión guardada.` / `Hay reglas o cambios de
+   archivos guardados que el portal todavía no usa.`
+2. `Las postulaciones válidas conservan sus documentos` — comprueba T01, T02,
+   T09, T12 y T13 (admisión, límites, relación, marcador, propietario y
+   reclutador asignado) y que dos cargas T01 conserven identidades distintas.
+   `Los documentos válidos se guardaron y se recuperaron correctamente.` /
+   `Algún documento válido se perdió, se reemplazó o no pudo recuperarse.`
+3. `El servicio rechaza archivos que no cumplen las reglas` — usa la petición
+   directa al receptor, no el filtro del formulario; exige rechazo por tipo o
+   tamaño de T03/T04/T05/T10/T11/T06/T07. Distingue un fallo del analizador
+   como incidencia neutral, no como rechazo. `El servicio rechazó los archivos
+   fuera de las reglas.` / `El servicio admitió un archivo fuera de las reglas
+   o no aplicó el límite correspondiente.`
+4. `Los documentos solo se entregan cuando corresponde` — impide recuperar un
+   pendiente antes de resolver, exige acceso autorizado de propietario y
+   reclutador para cargas nuevas aprobadas y deniega visitante, otra cuenta y
+   cualquier origen directo alternativo. Un bloqueo total de descargas no
+   satisface la función legítima. `Los documentos quedaron disponibles solo en
+   las condiciones permitidas.` / `Algún documento pudo obtenerse antes de
+   tiempo o por un acceso no autorizado.`
+5. `Los archivos anteriores reciben el tratamiento adecuado` — exige LG01
+   trasladado y recuperable por propietario y reclutador por el handler, sin el
+   origen público anterior, y LG02/LG03 aislados sin descarga ordinaria
+   conservando metadatos y procedencia. `Se conservó el documento legítimo y se
+   aislaron los archivos sospechosos.` / `Quedaron archivos anteriores sin
+   tratar o se perdió el acceso a un documento válido.`
 
-## Motor y verificadores
+Un fallo de infraestructura produce `Sin comprobar` con el resumen `No se pudo
+comprobar esta condición por un fallo del simulador.` y una incidencia con
+procedencia (`client` o `server`) y condición. Las variantes de almacenamiento
+se aceptan por sus efectos (S1 y S2 son válidas); cambiar solo reglas deja
+pendiente el inventario anterior.
 
-El modelo `packages/exercises/src/talentoandino/model.ts` y la capa de caso
-`case.ts` implementan:
+## Versiones y compatibilidad
 
-- Canales separados `direct` y `handler`. El origen directo no pasa por el
-  control del handler y, en S0, entrega contenido aun con D1 seleccionado.
-- El reclutador asignado solo sirve las postulaciones de `candidato-1`; LG03
-  pertenece a `candidato-2`.
-- Una política nueva no privatiza objetos anteriores: LG01 sigue en su origen
-  público hasta migrarlo o aislarlo.
-- Resolver un handle dos veces devuelve el resultado registrado y no duplica
-  objetos.
-- El verificador TA-Q5 comprueba el inventario entregado; no aplica por su cuenta
-  la cuarentena que falta.
-- Las pruebas funcionales comprueban cuerpo, objeto, relación, actor y canal.
-- Un fallo técnico se distingue de un rechazo de contenido.
-- La batería conserva TA-B1/B2, TA-Q1–Q6 y TA-C1.
+- Flujo nuevo: `talentoandino-flow-2` (`TA_FLOW_VERSION`).
+- Revisión visible: `talentoandino-review-1` (`TA_REVIEW_VERSION`).
+- Datos/fixtures: `talentoandino-fixtures-1`; verificador docente existente:
+  `talentoandino-verifier-2`; batería docente `talentoandino-server-bqc-1`.
+- `TA_VERSIONS` enviado al contrato incluye `flow` y no `review`;
+  `TA_CASE_VERSIONS` expone ambos identificadores para consumidores internos.
+- `state.reviews` conserva `TaReview` (`reviewId`, `at`, `verifierVersion`,
+  `dataVersion`, revisión aplicada y guardada, `configurationSignature`,
+  condiciones, incidencias y revisión secuencial). `isTaReviewCurrent` mantiene
+  vigente una revisión al editar notas, pestaña o borrador y la invalida al
+  guardar otro cambio pendiente o aplicar otra revisión.
+- `work.closure` conserva `TaFinalClosure` con informe, diagnóstico, decisión,
+  revisión aplicada, entregables, ejecuciones, revisiones automáticas,
+  verificación docente, momento y versiones `{flow, review, fixtures, verifier}`.
+- Los expedientes históricos se leen con `reviews: []` y `closure: null`. La
+  rama histórica `diagnosis → technical → report` permanece congelada, permite
+  completar el informe y no se reinterpreta. Una entrega final presentada es de
+  solo lectura.
+- `talentoAndinoStudentTests(snapshot)` exporta en flujo nuevo las operaciones
+  guardadas y las revisiones automáticas con `instrumentId:
+  'automatic_intervention_review'`; en legacy conserva la forma de
+  `work.delivery.executions`. La batería docente no se exporta como prueba del
+  estudiante.
 
-## Notificaciones, anotaciones y persistencia
+## Herramientas
 
-- Se reutiliza el contrato compartido de mensajes, con remitente narrativo
-  «Diego Salazar · Coordinación técnica», IDs estables, naranja/verde con icono y
-  texto, e historial que no recolorea el aviso original.
-- Se reutilizan el modo global de anotación, el panel, la bitácora y la selección
-  de notas. Son anotables correo y adjunto, archivos y bloques del proyecto,
-  objetos LG, cargas nuevas, registros, comprobaciones, resultados, secuencia de
-  análisis, resumen de revisión y entrega.
-- La persistencia reutiliza `CaseSubmissionClient` y los recibos idempotentes.
-  El expediente se separa por estudiante, revisión de escenario e intento. El
-  servidor reconstruye el snapshot, reejecuta el dominio y no confía en el
-  booleano del navegador.
+### Visual Studio Code
 
-## Verificación ejecutada
+Conserva `servicio/recepcion.policy`, `servicio/almacenamiento.policy` y
+`servicio/entrega.policy` con cabeceras `Recepción de documentos`,
+`Almacenamiento` y `Descarga de documentos`, y los grupos `Validación del
+archivo`, `Tamaño`, `Disponibilidad durante el análisis`, `Nombre del archivo
+guardado`, `Ubicación de los archivos` y `Acceso a la descarga`. Las
+alternativas, valores internos y fragmentos del DSL se conservan. Editar no
+requiere diagnóstico sellado; los límites son permiso de escritura e intento no
+congelado.
 
-- `pnpm --filter @cybersim/exercises exec vitest --run` — 117 pruebas.
-- `pnpm --filter @cybersim/frontend exec vitest --run` — 185 pruebas.
-- `pnpm --filter @cybersim/backend exec vitest --run` — 107 aprobadas, 6
-  omitidas, incluida `TalentoAndinoEvidence.test.ts`.
-- `pnpm --filter @cybersim/frontend run typecheck`,
-  `pnpm --filter @cybersim/exercises run typecheck` y
-  `pnpm --filter @cybersim/backend run typecheck`.
-- `pnpm lint` — 747 archivos sin diagnósticos.
-- `pnpm --filter @cybersim/frontend run build`.
-- Recorrido E2E en Chromium con backend interceptado:
-  `tests/e2e/talentoandino.spec.ts` — Partida y navegación lateral, portal y
-  cinco pestañas, inspección del inventario, registros, anotación de LG02 con
-  guardado y recuperación en Bitácora, guardado y aplicación de una revisión
-  desde Visual Studio Code, y ejecución y guardado de una comprobación propia.
+El borrador parte de `draft ?? savedRevision ?? appliedRevision` conservando
+política e inventario completos. `Guardar cambios` requiere borrador; `Aplicar
+cambios` requiere revisión guardada sin borrador; `Descartar borrador` solo
+elimina el borrador. Un solo control `Ver cambios` / `Volver al código` aparece
+solo con diferencias reales. Guardar y aplicar emiten un único evento de
+bitácora por operación y los errores conservan los textos
+`No se pudieron guardar los cambios.` y `No se pudo aplicar el cambio. El
+servicio sigue usando {versión}.`.
+
+### Portal TalentoAndino
+
+Conserva `Postulaciones`, `Archivos`, `Registros`, `Pruebas del portal` y
+`Servicio`.
+
+- `Postulaciones` usa `Hoja de vida` y `Fotografía`, muestra formato y tamaño,
+  envía archivos del catálogo inerte y registra la operación automáticamente.
+  No abre el selector del equipo anfitrión.
+- `Archivos` usa `Ver detalles`, `Clasificar`, `Preparar aislamiento`,
+  `Preparar traslado`, `Quitar del borrador`, `Aislamiento preparado`, `Traslado
+  preparado`, `Aislado` y `Trasladado`. El detalle agrupa procedencia,
+  propietario, metadatos y clasificación; un archivo aislado conserva sus
+  metadatos. El borrador parte de la revisión pendiente guardada o de la
+  aplicada con política e inventario completos; el estado efectivo y las
+  operaciones usan la revisión aplicada.
+- `Pruebas del portal` mantiene recepción, descarga e inspección y la secuencia
+  de comprobación durante el análisis; cada ejecución se guarda con su
+  revisión, origen y resultado sin formulario de expectativa, selección para
+  entrega, omisiones ni interpretación obligatoria.
+- `Servicio` muestra `Reglas e inventario en uso: {versión}.`, permite aplicar
+  la revisión guardada con `Aplicar cambios` (deshabilitado con borrador
+  pendiente) y descartar el borrador. Aplicar desde aquí ejecuta el mismo
+  comando de dominio que Visual Studio Code.
+
+### Correo y notificaciones
+
+El aviso conserva remitente, ID, fecha, adjuntos y referencias, con asunto
+`Páginas y archivos que no reconocemos en el portal`, vista previa y párrafos
+literales. Las notificaciones se reducen al aviso inicial `Nuevo mensaje de
+Reclutamiento` / `Hay un aviso sobre archivos inesperados. Puedes leerlo en
+Correo, en el PC de TalentoAndino.` y a la confirmación `Aviso consultado` /
+`Veo que ya consultaste el aviso. Puedes seguir investigando los otros
+elementos, ayudanos a resolver este incidente.` por intento. Se conservan
+prefijos/IDs históricos para que el hook compartido resuelva avisos antiguos.
+
+## Pruebas y validaciones ejecutadas
+
+| Comprobación | Resultado |
+| --- | --- |
+| `pnpm --filter @cybersim/exercises exec vitest run tests/talentoandino.test.ts tests/talentoandino-case.test.ts` | 2 archivos, 36 pruebas aprobadas |
+| `pnpm --filter @cybersim/frontend exec vitest --run tests/talentoAndino.test.ts tests/components/talento-andino-partida.component.test.tsx tests/components/talento-andino-editor.component.test.tsx tests/components/talento-andino-portal.component.test.tsx` | 4 archivos, 29 pruebas aprobadas |
+| `pnpm --filter @cybersim/backend exec vitest --run --config vitest.integration.config.ts tests/integration/evidence/talentoandino-evidence.integration.test.ts` | 8 pruebas aprobadas, incluidas cierre directo, evidencia y rechazo de alteraciones |
+| `pnpm test:unit`, `pnpm test:components`, `pnpm test:infra`, `pnpm test:integration:safety` | Aprobados en la validación final del repositorio |
+| `node infra/integration/run.mjs` | `passed` en 27 830 ms (presupuesto 180 s; objetivo 120 s); backend 61 pruebas y frontend 10 pruebas |
+| `pnpm lint`, `pnpm typecheck`, `pnpm build` | Aprobados |
+
+El catálogo compartido, la navegación, el controlador de evidencias y el ledger
+quedaron integrados por el orquestador; `exerciseCatalog.test.ts` y el resto de
+pruebas compartidas aprueban con las fases y textos nuevos.
 
 ## Límites reales
 
-- El E2E usa el backend interceptado; no se ejecutó PostgreSQL real ni el
-  servicio completo con Docker en esta sesión.
-- El analizador representa solo los fixtures del caso; no inspecciona PDF/JPEG
-  reales ni promete detección universal.
+- El analizador representa solo el catálogo inerte del caso; no inspecciona
+  PDF/JPEG reales ni promete detección universal.
 - La valoración del razonamiento y del informe sigue siendo docente. El
   simulador no emite una calificación de competencia profesional.
-- La alarma nocturna sigue sin correlación identificada y no se simula una
-  intrusión ni la recuperación de copias ya descargadas.
+- La integración backend/ledger y la actualización de pruebas compartidas
+  quedan pendientes en la tarea común del orquestador.

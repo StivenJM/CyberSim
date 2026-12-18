@@ -1,16 +1,24 @@
 import {
 	applyTalentoAndino,
+	caseSelectionText,
 	createTalentoAndinoCaseState,
 	emptyTalentoAndinoCaseWork,
-	inspectTalentoAndinoFixture,
+	evaluateTalentoAndinoReview,
+	inspectTalentoAndinoObserved,
+	isTaReviewCurrent,
 	runTalentoAndinoRetrieval,
 	runTalentoAndinoUpload,
 	TA_FIXTURES,
+	TA_FIXTURES_VERSION,
+	TA_FLOW_VERSION,
+	TA_REVIEW_VERSION,
+	TA_VERIFIER_VERSION,
 	type TaActor,
 	type TaAnalysisDraft,
 	type TaAnalysisStep,
 	type TaChannel,
 	type TaExecution,
+	type TaFinalClosure,
 	type TaFinalReceipt,
 	type TaInventoryAction,
 	type TalentoAndinoCaseSnapshot,
@@ -18,10 +26,12 @@ import {
 	type TaObserved,
 	type TaOperation,
 	type TaPolicy,
+	type TaReview,
 	type TaRevision,
 	type TaTestDraft,
 	taDomainState,
 	taInventoryVersion,
+	taReviewConfigurationSignature,
 	taSyntheticPendingState,
 	verifyTalentoAndino,
 } from '@cybersim/exercises'
@@ -74,6 +84,11 @@ export type TaCommand =
 			readonly field: keyof TaPolicy
 			readonly value: string
 	  }
+	| {
+			readonly kind: 'select_draft'
+			readonly policy: TaPolicy
+			readonly inventory: readonly TaInventoryAction[]
+	  }
 	| { readonly kind: 'toggle_inventory'; readonly action: TaInventoryAction }
 	| { readonly kind: 'save_revision' }
 	| { readonly kind: 'discard_draft' }
@@ -117,6 +132,19 @@ export type TaCommand =
 			readonly classification: TaClassification
 	  }
 	| { readonly kind: 'submit_artifact' }
+	| {
+			readonly kind: 'run_portal_operation'
+			readonly operation: Exclude<TaOperation, 'analysis'>
+			readonly fixtureId: string | null
+			readonly reference: string | null
+			readonly actor: TaActor
+			readonly channel: TaChannel | null
+	  }
+	| {
+			readonly kind: 'run_intervention_review'
+			readonly at?: string
+			readonly reviewId?: string
+	  }
 	| { readonly kind: 'submit_report'; readonly text: string }
 
 export function talentoAndinoStorageKey(scenarioRevision = 'unknown'): string {
@@ -140,6 +168,15 @@ const POLICY_VALUES: Readonly<Record<keyof TaPolicy, readonly string[]>> = {
 	delivery: ['D0', 'D1'],
 	publication: ['P0', 'P1'],
 }
+
+const INVENTORY_ACTIONS: readonly TaInventoryAction[] = [
+	'migrate:LG01',
+	'migrate:LG02',
+	'migrate:LG03',
+	'quarantine:LG01',
+	'quarantine:LG02',
+	'quarantine:LG03',
+]
 
 const OPERATION_LABEL: Record<TaOperation, string> = {
 	upload_form: 'Envío por formulario',
@@ -184,10 +221,15 @@ function normalizeSnapshot(
 	saved: Partial<TalentoAndinoSnapshot> | null,
 ): TalentoAndinoSnapshot {
 	return {
-		state: { ...createTalentoAndinoCaseState(), ...(saved?.state ?? {}) },
+		state: {
+			...createTalentoAndinoCaseState(),
+			...(saved?.state ?? {}),
+			reviews: Array.isArray(saved?.state?.reviews) ? saved.state.reviews : [],
+		},
 		work: {
 			...emptyTalentoAndinoCaseWork(),
 			...(saved?.work ?? {}),
+			closure: saved?.work?.closure ?? null,
 			deliverableDrafts: {
 				...emptyTalentoAndinoCaseWork().deliverableDrafts,
 				...(saved?.work?.deliverableDrafts ?? {}),
@@ -201,6 +243,32 @@ function normalizeSnapshot(
 		revision: saved?.revision ?? 0,
 		storageError: null,
 	}
+}
+
+export function currentTalentoAndinoReview(
+	snapshot: TalentoAndinoSnapshot,
+): TaReview | null {
+	return (
+		[...snapshot.state.reviews]
+			.reverse()
+			.find((review) => isTaReviewCurrent(review, snapshot.state)) ?? null
+	)
+}
+
+function diagnosisTextOf(
+	work: TalentoAndinoCaseWork,
+	state: TalentoAndinoSnapshot['state'],
+): string {
+	return (
+		work.diagnosisDraft.trim() ||
+		(work.deliverables.diagnosis
+			? caseSelectionText(work.deliverables.diagnosis).trim()
+			: '') ||
+		(work.deliverableDrafts.diagnosis
+			? caseSelectionText(work.deliverableDrafts.diagnosis).trim()
+			: '') ||
+		(state.sealedDiagnosis ?? '').trim()
+	)
 }
 
 function payload(source: TalentoAndinoSnapshot): TalentoAndinoCaseSnapshot {
@@ -225,30 +293,6 @@ function nextExecutionId(
 		const id = `TA-${prefix}-${String(index).padStart(3, '0')}`
 		if (!executions.some((entry) => entry.id === id)) return id
 		index += 1
-	}
-}
-
-function inspectObserved(fixtureId: string): TaObserved {
-	const info = inspectTalentoAndinoFixture(fixtureId)
-	return {
-		kind: 'inspect',
-		admitted: info?.eligible ?? null,
-		rejected: null,
-		reason: null,
-		objectReference: null,
-		reference: null,
-		originalName: info?.originalName ?? null,
-		field: info?.field ?? null,
-		channel: null,
-		body: null,
-		interpreted: null,
-		denied: null,
-		technicalError: !info,
-		handle: null,
-		steps: [],
-		detail: info
-			? `${info.integrity} · ${info.active ? 'componente activo representado' : 'sin componente activo'} · ${info.size} bytes`
-			: 'El archivo no pertenece al catálogo del caso.',
 	}
 }
 
@@ -326,8 +370,7 @@ export function createTalentoAndinoStore(
 		} catch {
 			return {
 				...normalizeSnapshot(null),
-				storageError:
-					'No se pudo recuperar el trabajo guardado en este navegador.',
+				storageError: 'No se pudo guardar tu trabajo en este equipo.',
 			}
 		}
 	}
@@ -357,8 +400,7 @@ export function createTalentoAndinoStore(
 		} catch {
 			snapshot = {
 				...snapshot,
-				storageError:
-					'No se pudo guardar el trabajo. Mantén esta sesión abierta y exporta el expediente.',
+				storageError: 'No se pudo guardar tu trabajo en este equipo.',
 			}
 		}
 		emit()
@@ -726,38 +768,61 @@ export function createTalentoAndinoStore(
 				break
 			}
 			case 'select_policy': {
-				if (state.sealedDiagnosis === null)
-					throw new Error(
-						'Las alternativas de intervención se habilitan después de recibir el diagnóstico.',
-					)
 				if (frozen) throw new Error('La entrega técnica está congelada.')
 				if (!POLICY_VALUES[value.field].includes(value.value))
 					throw new Error('Valor de configuración no admitido.')
-				const base = state.draft?.policy ?? applied.policy
+				const base = state.draft ?? state.savedRevision ?? applied
 				nextState = {
 					...state,
 					draft: {
-						policy: { ...base, [value.field]: value.value },
-						inventory: state.draft?.inventory ?? [],
+						policy: { ...base.policy, [value.field]: value.value },
+						inventory: base.inventory,
+						updatedAt: nowIso(),
+					},
+				}
+				break
+			}
+			case 'select_draft': {
+				if (frozen) throw new Error('La entrega técnica está congelada.')
+				const policyValid = (
+					Object.keys(POLICY_VALUES) as (keyof TaPolicy)[]
+				).every(
+					(field) =>
+						typeof value.policy[field] === 'string' &&
+						POLICY_VALUES[field].includes(value.policy[field]),
+				)
+				if (!policyValid) throw new Error('Configuración no admitida.')
+				if (
+					!Array.isArray(value.inventory) ||
+					value.inventory.length > 3 ||
+					value.inventory.some(
+						(action) =>
+							!INVENTORY_ACTIONS.includes(action as TaInventoryAction),
+					)
+				)
+					throw new Error('Plan de inventario no admitido.')
+				nextState = {
+					...state,
+					draft: {
+						policy: { ...value.policy },
+						inventory: [...value.inventory],
 						updatedAt: nowIso(),
 					},
 				}
 				break
 			}
 			case 'toggle_inventory': {
-				if (state.sealedDiagnosis === null)
-					throw new Error(
-						'Las acciones de inventario se habilitan después del diagnóstico.',
-					)
 				if (frozen) throw new Error('La entrega técnica está congelada.')
-				const current = state.draft?.inventory ?? []
-				const inventory = current.includes(value.action)
-					? current.filter((entry) => entry !== value.action)
-					: [...current, value.action]
+				if (!INVENTORY_ACTIONS.includes(value.action))
+					throw new Error('Acción de inventario no admitida.')
+				const base = state.draft ?? state.savedRevision ?? applied
+				const inventory = base.inventory.includes(value.action)
+					? base.inventory.filter((entry) => entry !== value.action)
+					: [...base.inventory, value.action]
 				nextState = {
 					...state,
 					draft: {
-						policy: state.draft?.policy ?? applied.policy,
+						policy: base.policy,
 						inventory,
 						updatedAt: nowIso(),
 					},
@@ -791,6 +856,7 @@ export function createTalentoAndinoStore(
 				break
 			}
 			case 'discard_draft':
+				if (frozen) throw new Error('La entrega técnica está congelada.')
 				nextState = { ...state, draft: null }
 				break
 			case 'apply_revision': {
@@ -837,10 +903,6 @@ export function createTalentoAndinoStore(
 				break
 			}
 			case 'test_setup': {
-				if (state.sealedDiagnosis === null)
-					throw new Error(
-						'Las comprobaciones propias se habilitan después del diagnóstico.',
-					)
 				if (frozen) throw new Error('La entrega técnica está congelada.')
 				nextState = { ...state, testDraft: { ...value.draft, observed: null } }
 				break
@@ -861,7 +923,7 @@ export function createTalentoAndinoStore(
 					throw new Error('Selecciona el canal de recuperación.')
 				const observed =
 					draft.operation === 'inspect'
-						? inspectObserved(draft.fixtureId ?? '')
+						? inspectTalentoAndinoObserved(draft.fixtureId ?? '')
 						: draft.operation === 'retrieve'
 							? runTalentoAndinoRetrieval({
 									revision: applied,
@@ -939,10 +1001,6 @@ export function createTalentoAndinoStore(
 				nextState = { ...state, testDraft: null }
 				break
 			case 'analysis_begin': {
-				if (state.sealedDiagnosis === null)
-					throw new Error(
-						'La comprobación durante el análisis se habilita después del diagnóstico.',
-					)
 				if (frozen) throw new Error('La entrega técnica está congelada.')
 				const fixture = TA_FIXTURES.find(
 					(entry) => entry.id === value.fixtureId,
@@ -1257,21 +1315,187 @@ export function createTalentoAndinoStore(
 				}
 				break
 			}
+			case 'run_portal_operation': {
+				if (frozen) throw new Error('La entrega técnica está congelada.')
+				const operation = value.operation
+				if (
+					(operation === 'upload_form' ||
+						operation === 'upload_direct' ||
+						operation === 'inspect') &&
+					!value.fixtureId
+				)
+					throw new Error('Selecciona un archivo del catálogo.')
+				if (operation === 'retrieve' && !value.reference)
+					throw new Error('Selecciona el objeto a recuperar.')
+				if (operation === 'retrieve' && !value.channel)
+					throw new Error('Selecciona el canal de recuperación.')
+				const fixture = value.fixtureId
+					? TA_FIXTURES.find((entry) => entry.id === value.fixtureId)
+					: undefined
+				if (
+					(operation === 'upload_form' ||
+						operation === 'upload_direct' ||
+						operation === 'inspect') &&
+					!fixture
+				)
+					throw new Error('Archivo fuera del catálogo.')
+				const observed =
+					operation === 'inspect'
+						? inspectTalentoAndinoObserved(value.fixtureId ?? '')
+						: operation === 'retrieve'
+							? runTalentoAndinoRetrieval({
+									revision: applied,
+									reference: value.reference ?? '',
+									actor: value.actor,
+									channel: value.channel as TaChannel,
+								})
+							: runTalentoAndinoUpload({
+									revision: applied,
+									fixtureId: value.fixtureId ?? '',
+									origin: operation === 'upload_form' ? 'form' : 'direct',
+								})
+				const execution: TaExecution = {
+					id: nextExecutionId(state.executions, 'TEST'),
+					at: nowIso(),
+					origin: 'student',
+					operation,
+					fixtureId: operation === 'retrieve' ? null : value.fixtureId,
+					field: fixture?.field ?? observed.field ?? null,
+					actor: value.actor,
+					channel: operation === 'retrieve' ? value.channel : null,
+					revisionId: applied.id,
+					revisionNumber: applied.number,
+					inventoryVersion: taInventoryVersion(applied),
+					expected: 'unknown',
+					expectedText: '',
+					observed,
+					interpretation: '',
+					cannotInterpret: true,
+				}
+				nextState = {
+					...state,
+					executions: [...state.executions, execution],
+					technicalFailure: observed.technicalError
+						? (observed.detail ?? 'Fallo técnico de la comprobación.')
+						: state.technicalFailure,
+				}
+				break
+			}
+			case 'run_intervention_review': {
+				if (state.artifactSubmitted)
+					throw new Error('La entrega técnica está congelada.')
+				const reviews = state.reviews
+				const savedRevisionId = state.savedRevision?.id ?? null
+				const at =
+					typeof value.at === 'string' && Number.isFinite(Date.parse(value.at))
+						? new Date(value.at).toISOString()
+						: nowIso()
+				const evaluation = evaluateTalentoAndinoReview(
+					applied,
+					state.savedRevision,
+					{ source: 'client' },
+				)
+				const preferred =
+					typeof value.reviewId === 'string' &&
+					value.reviewId.trim() &&
+					value.reviewId.trim().length <= 100
+						? value.reviewId.trim()
+						: `review-${reviews.length + 1}`
+				const reviewId = reviews.some((review) => review.reviewId === preferred)
+					? `${preferred}-${reviews.length + 1}`
+					: preferred
+				const review: TaReview = {
+					reviewId,
+					at,
+					verifierVersion: TA_REVIEW_VERSION,
+					dataVersion: TA_FIXTURES_VERSION,
+					appliedRevisionId: applied.id,
+					appliedRevisionNumber: applied.number,
+					savedRevisionId,
+					configurationSignature: taReviewConfigurationSignature(
+						applied,
+						savedRevisionId,
+					),
+					conditions: evaluation.conditions,
+					incidents: evaluation.incidents,
+					revision: reviews.length + 1,
+				}
+				nextState = {
+					...state,
+					reviews: [...reviews, review],
+				}
+				break
+			}
 			case 'submit_report': {
-				if (!state.artifactSubmitted)
-					throw new Error('Primero entrega la versión técnica.')
 				const text = value.text.trim()
-				if (!text) throw new Error('Escribe el informe final.')
-				nextState = { ...nextState, reportSubmitted: true }
+				if (!text) throw new Error('Escribe el informe antes de entregar.')
+				const legacyFrozen =
+					state.artifactSubmitted &&
+					!state.reportSubmitted &&
+					work.closure === null
+				if (legacyFrozen) {
+					nextState = { ...state, reportSubmitted: true }
+					work = {
+						...work,
+						reportDraft: text,
+						reportAt: nowIso(),
+						deliverables: {
+							...work.deliverables,
+							report:
+								work.deliverables.report ??
+								work.deliverableDrafts.report ??
+								null,
+						},
+					}
+					break
+				}
+				const now = nowIso()
+				const deliverables = {
+					diagnosis:
+						work.deliverables.diagnosis ??
+						work.deliverableDrafts.diagnosis ??
+						null,
+					decision:
+						work.deliverables.decision ??
+						work.deliverableDrafts.decision ??
+						null,
+					interpretation:
+						work.deliverables.interpretation ??
+						work.deliverableDrafts.interpretation ??
+						null,
+					report:
+						work.deliverables.report ?? work.deliverableDrafts.report ?? null,
+				}
+				const closure: TaFinalClosure = {
+					revision: snapshot.revision + 1,
+					report: text,
+					diagnosis: diagnosisTextOf(work, state),
+					decision: work.decision.trim(),
+					appliedRevision: applied,
+					deliverables,
+					executions: state.executions,
+					reviews: state.reviews,
+					verification: work.verification ?? null,
+					presentedAt: now,
+					versions: {
+						flow: TA_FLOW_VERSION,
+						review: TA_REVIEW_VERSION,
+						fixtures: TA_FIXTURES_VERSION,
+						verifier: TA_VERIFIER_VERSION,
+					},
+				}
+				nextState = {
+					...state,
+					artifactSubmitted: true,
+					reportSubmitted: true,
+				}
 				work = {
 					...work,
 					reportDraft: text,
-					reportAt: nowIso(),
-					deliverables: {
-						...work.deliverables,
-						report:
-							work.deliverables.report ?? work.deliverableDrafts.report ?? null,
-					},
+					reportAt: now,
+					submittedAt: now,
+					closure,
+					deliverables,
 				}
 				break
 			}
@@ -1349,6 +1573,7 @@ export function createTalentoAndinoStore(
 			save(command({ kind: 'mark_material_seen', materialId }))
 		},
 		updateWork: (patch: Partial<TalentoAndinoCaseWork>) => {
+			if (!writable) return
 			if (snapshot.state.reportSubmitted) return
 			if (snapshot.state.artifactSubmitted) {
 				if (
@@ -1367,7 +1592,9 @@ export function createTalentoAndinoStore(
 							? {
 									deliverableDrafts: {
 										...snapshot.work.deliverableDrafts,
-										report: patch.deliverableDrafts.report,
+										report:
+											patch.deliverableDrafts.report ??
+											snapshot.work.deliverableDrafts.report,
 									},
 								}
 							: {}),
@@ -1379,6 +1606,12 @@ export function createTalentoAndinoStore(
 		},
 		run: (value: TaCommand) =>
 			serialize(async () => {
+				if (
+					!writable &&
+					value.kind !== 'mark_notice_read' &&
+					value.kind !== 'mark_notice_shown'
+				)
+					throw new Error('Este intento está en solo lectura.')
 				if (snapshot.state.reportSubmitted && value.kind !== 'mark_notice_read')
 					throw new Error(
 						'El expediente final está cerrado y no puede sobrescribirse.',

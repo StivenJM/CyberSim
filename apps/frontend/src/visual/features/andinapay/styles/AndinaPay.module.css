@@ -1491,3 +1491,31 @@
 .serviceConfig[open] summary {
 	margin-bottom: 8px;
 }
+
+.notice {
+	border-left: 2px solid #777;
+	padding: 8px 12px;
+	font-size: 13px;
+	color: #c4c4c4;
+	line-height: 1.65;
+}
+
+.error {
+	color: #e4aaa5;
+	font-size: 13px;
+	line-height: 1.65;
+}
+
+.envFeedback {
+	margin: 6px 0 0;
+	font-size: 12.5px;
+	line-height: 1.5;
+}
+
+.envFeedbackSuccess {
+	color: #8fd19e;
+}
+
+.envFeedbackError {
+	color: #e4aaa5;
+}

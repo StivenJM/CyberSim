@@ -1,4 +1,3 @@
-import type { AlGuard } from '@cybersim/exercises'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useEscenario } from '../../../common/contexts'
@@ -8,18 +7,15 @@ import { CaseVsCodeShell } from '../../case-workbench/components/CaseVsCodeShell
 import { alBlockRef, alFileRef } from '../activity'
 import {
 	AL_GUARD_ALTERNATIVES,
-	AL_MAINTENANCE_PATH,
-	AL_NETWORK_PATH,
 	AL_PROJECT_FILES,
 	AL_README_PATH,
 	AL_ROUTES_PATH,
 	alFileLines,
 	alGuardSnippet,
 } from '../data/project'
-import { alRevisionLabel } from '../engine'
+import { alVersionLabel } from '../engine'
 import { useAndeanLogixCase } from '../hooks/useAndeanLogixCase'
 import styles from '../styles/AndeanLogix.module.css'
-import { ServiceConfigEditor } from './ServiceConfigEditor'
 
 function languageOf(path: string): string {
 	if (path.endsWith('.ts')) return 'TypeScript'
@@ -31,21 +27,17 @@ function languageOf(path: string): string {
 export function AndeanLogixVsCodeWindow() {
 	const { escenario } = useEscenario()
 	const registry = useOptionalActivityRegistry()
-	const snapshot = useAndeanLogixCase()
-	const { state, store } = snapshot
+	const { state } = useAndeanLogixCase()
 	const [selected, setSelected] = useState<string>(AL_README_PATH)
-	const [message, setMessage] = useState('')
-	const [error, setError] = useState('')
 	const lastOpened = useRef<string | null>(null)
-	const activeDisplay =
-		state.draftRevision ?? state.savedRevision ?? state.appliedRevision
+	const activeDisplay = state.appliedRevision
 	const lines = useMemo(
 		() => alFileLines(selected, activeDisplay.config),
 		[activeDisplay.config, selected],
 	)
 	const frozen = state.artifactSubmitted || state.reportSubmitted
-	const canPrepare = state.sealedDiagnosis !== null && !frozen
 	const annotationRevision = activeDisplay.id
+	const versionLabel = alVersionLabel(activeDisplay)
 
 	const fileTarget = useAnnotationTarget(
 		escenario
@@ -61,11 +53,6 @@ export function AndeanLogixVsCodeWindow() {
 	)
 
 	useEffect(() => {
-		setMessage('')
-		setError('')
-	}, [selected])
-
-	useEffect(() => {
 		if (!registry || !escenario) return
 		const key = `${selected}:${annotationRevision}`
 		if (lastOpened.current === key) return
@@ -79,25 +66,6 @@ export function AndeanLogixVsCodeWindow() {
 			revision: annotationRevision,
 		})
 	}, [annotationRevision, escenario, registry, selected])
-
-	const selectGuard = async (guard: AlGuard, label: string) => {
-		setError('')
-		setMessage('')
-		try {
-			await store.run({
-				kind: 'select_draft',
-				config: { ...activeDisplay.config, guard },
-				label,
-			})
-			setMessage('Borrador actualizado. Guarda una revisión para conservarla.')
-		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause.message
-					: 'No se pudo preparar el cambio.',
-			)
-		}
-	}
 
 	return (
 		<div className={styles.vscodeWindow}>
@@ -123,59 +91,34 @@ export function AndeanLogixVsCodeWindow() {
 			</CaseVsCodeShell>
 
 			<div className={styles.editorAside}>
+				<p className={styles.meta}>Versión en uso: {versionLabel}.</p>
 				<p className={styles.configHint}>
-					Revisión en pantalla: {alRevisionLabel(activeDisplay)}
-					{state.draftRevision ? ' · borrador sin guardar' : ''}
+					Los cambios se preparan en Configuración del servicio, dentro del
+					portal.
 				</p>
-				{selected === AL_ROUTES_PATH && canPrepare ? (
-					<section aria-label="Preparar cambio">
-						<h3>Preparar cambio</h3>
+				{frozen ? (
+					<p className={styles.notice}>Esta entrega es de solo lectura.</p>
+				) : null}
+				{selected === AL_ROUTES_PATH ? (
+					<section aria-label="Alternativas de control de acceso">
+						<h3>Alternativas de control de acceso</h3>
 						<p className={styles.configHint}>
-							Las alternativas son cerradas. Seleccionar cambia el borrador; no
-							aplica ni acredita una corrección.
+							Consulta cómo opera cada opción en el código en uso. Las
+							alternativas son de lectura en esta vista.
 						</p>
 						<div className={styles.alternatives}>
 							{AL_GUARD_ALTERNATIVES.map((alternative) => (
 								<article key={alternative.value} className={styles.alternative}>
-									<h4>{alternative.title}</h4>
+									<h4>{alternative.optionLabel}</h4>
+									<p>
+										<strong>{alternative.title}</strong>
+									</p>
 									<p>{alternative.mechanism}</p>
 									<pre>{alGuardSnippet(alternative.value)}</pre>
-									<button
-										type="button"
-										disabled={activeDisplay.config.guard === alternative.value}
-										onClick={() =>
-											void selectGuard(alternative.value, alternative.title)
-										}
-									>
-										{activeDisplay.config.guard === alternative.value
-											? 'Seleccionada en el borrador'
-											: 'Usar esta alternativa'}
-									</button>
 								</article>
 							))}
 						</div>
 					</section>
-				) : null}
-				{selected === AL_ROUTES_PATH && !canPrepare ? (
-					<p className={styles.notice}>
-						Podrás preparar cambios después de presentar tu explicación inicial.
-					</p>
-				) : null}
-				{selected === AL_NETWORK_PATH || selected === AL_MAINTENANCE_PATH ? (
-					<ServiceConfigEditor
-						beforeDiagnosis={state.sealedDiagnosis === null}
-						compact
-					/>
-				) : null}
-				{message ? (
-					<p className={styles.feedback} aria-live="polite">
-						{message}
-					</p>
-				) : null}
-				{error ? (
-					<p role="alert" className={styles.error}>
-						{error}
-					</p>
 				) : null}
 			</div>
 		</div>

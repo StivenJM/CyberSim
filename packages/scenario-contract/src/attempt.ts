@@ -77,6 +77,7 @@ export interface AttemptVersionSet {
 	readonly verifier: string
 	readonly rubric: string
 	readonly aids: string
+	readonly flow?: string
 }
 
 export interface AppliedOperation {
@@ -240,6 +241,7 @@ const VERSION_FIELDS = new Set([
 	'verifier',
 	'rubric',
 	'aids',
+	'flow',
 ])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -320,6 +322,12 @@ function validateVersions(value: unknown, errors: string[]): void {
 	}
 	if (typeof value.form !== 'string' || !formSet.has(value.form)) {
 		errors.push(`versions.form: unsupported form "${String(value.form)}"`)
+	}
+	if (
+		value.flow !== undefined &&
+		(typeof value.flow !== 'string' || !value.flow.trim())
+	) {
+		errors.push('versions.flow: must be a non-empty string when present')
 	}
 }
 
@@ -727,7 +735,20 @@ export function validateAttemptRecord(value: unknown): AttemptValidationResult {
 	validateIncidents(value.incidents, errors)
 
 	if (value.delivery !== undefined) {
-		if (value.diagnosis === undefined) {
+		const directClosureCases = new Set([
+			'cwe-89-bibliotecaviva',
+			'cwe-434-talentoandino',
+			'cwe-306-andeanlogix',
+			'cwe-502-nubeandina',
+		])
+		const hasDirectClosure =
+			typeof value.caseId === 'string' &&
+			directClosureCases.has(value.caseId) &&
+			isRecord(value.caseEvidence) &&
+			isRecord(value.caseEvidence.snapshot) &&
+			isRecord(value.caseEvidence.snapshot.work) &&
+			isRecord(value.caseEvidence.snapshot.work.closure)
+		if (value.diagnosis === undefined && !hasDirectClosure) {
 			errors.push('delivery: requires a sealed diagnosis before delivery')
 		}
 		validateDelivery(value.delivery, revisionNumbers, errors)

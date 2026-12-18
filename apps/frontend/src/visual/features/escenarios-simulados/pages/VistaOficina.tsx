@@ -4,16 +4,17 @@ import MonitorDesktopOverlay from '../../../common/components/MonitorDesktopOver
 import { useEscenario } from '../../../common/contexts'
 import { useScreenTransition } from '../../../common/contexts/ScreenTransitionContext'
 import { scenarioRevisionId } from '../../activity-registry/core/resources'
+import {
+	clearAlLaunch,
+	hasPendingAlLaunch,
+	subscribeAlLaunch,
+} from '../../andeanlogix/windowRequests'
 import { andinaPayStore } from '../../andinapay/state/caseProgress'
-import { isBibliotecaVivaBriefingAcknowledged } from '../../bibliotecaviva/state/briefing'
-import { bibliotecaVivaStore } from '../../bibliotecaviva/state/caseProgress'
 import {
 	clearBvLaunch,
 	hasPendingBvLaunch,
 	subscribeBvLaunch,
 } from '../../bibliotecaviva/windowRequests'
-import { isNubeAndinaBriefingAcknowledged } from '../../nubeandina/state/briefing'
-import { nubeAndinaStore } from '../../nubeandina/state/caseProgress'
 import {
 	clearNdLaunch,
 	hasPendingNdLaunch,
@@ -41,16 +42,8 @@ function VistaOficina() {
 		briefingKey !== null && isScenarioBriefingSeen(briefingKey)
 	const needsBriefing =
 		!briefingSeen &&
-		((escenario?.exercise?.caseId === 'cwe-321-andinapay' &&
-			!andinaPayStore().getSnapshot().work.briefingAcknowledged) ||
-			(escenario?.exercise?.caseId === 'cwe-89-bibliotecaviva' &&
-				!bibliotecaVivaStore(briefingKey ?? 'unknown').getSnapshot().work
-					.briefingAcknowledged &&
-				!isBibliotecaVivaBriefingAcknowledged()) ||
-			(escenario?.exercise?.caseId === 'cwe-502-nubeandina' &&
-				!nubeAndinaStore(briefingKey ?? 'unknown').getSnapshot().work
-					.briefingAcknowledged &&
-				!isNubeAndinaBriefingAcknowledged()))
+		escenario?.exercise?.caseId === 'cwe-321-andinapay' &&
+		!andinaPayStore().getSnapshot().work.briefingAcknowledged
 	useEffect(() => {
 		if (needsBriefing) navigate('/fases-partida', { replace: true })
 	}, [needsBriefing, navigate])
@@ -126,6 +119,8 @@ function VistaOficina() {
 	useEffect(() => {
 		const isTalentoLaunch =
 			escenario?.exercise?.caseId === 'cwe-434-talentoandino'
+		const isAndeanLogixLaunch =
+			escenario?.exercise?.caseId === 'cwe-306-andeanlogix'
 		const isNubeAndinaLaunch =
 			escenario?.exercise?.caseId === 'cwe-502-nubeandina'
 		const launch = () => {
@@ -146,6 +141,24 @@ function VistaOficina() {
 				})
 				requestZoomToDevice(target.position, target.rotacionY)
 				clearTaLaunch()
+			}
+			if (isAndeanLogixLaunch && hasPendingAlLaunch()) {
+				const target = processEntitiesRef
+					.current()
+					.find(
+						(entity) =>
+							entity.objetoConTipo?.tipo?.toUpperCase() === 'WORKSTATION' &&
+							entity.objetoConTipo?.nombre === 'PC de AndeanLogix' &&
+							entity.esInteractiva,
+					)
+				if (!target) return
+				setDispositivoSeleccionado({
+					objetoConTipo: target.objetoConTipo,
+					entidadId: target.entidadId,
+					entidadCompleta: target.entidadCompleta,
+				})
+				requestZoomToDevice(target.position, target.rotacionY)
+				clearAlLaunch()
 			}
 			if (isNubeAndinaLaunch && hasPendingNdLaunch()) {
 				const target = processEntitiesRef
@@ -168,9 +181,11 @@ function VistaOficina() {
 		}
 		const unsubscribe = isTalentoLaunch
 			? subscribeTaLaunch(launch)
-			: isNubeAndinaLaunch
-				? subscribeNdLaunch(launch)
-				: () => {}
+			: isAndeanLogixLaunch
+				? subscribeAlLaunch(launch)
+				: isNubeAndinaLaunch
+					? subscribeNdLaunch(launch)
+					: () => {}
 		const timer = window.setTimeout(launch, 250)
 		return () => {
 			unsubscribe()

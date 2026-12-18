@@ -8,8 +8,8 @@ import {
 
 export const AL_OPERATION_LABELS: Readonly<Record<AlAction, string>> = {
 	cancel: 'Cancelar envío',
-	reassign: 'Reasignar ruta',
-	reset: 'Restablecer credencial',
+	reassign: 'Cambiar ruta',
+	reset: 'Restablecer acceso',
 	tracking: 'Consultar seguimiento',
 }
 
@@ -212,12 +212,18 @@ export function alSelectedExecutions(
 	return executions.filter((execution) => execution.revisionId === revision.id)
 }
 
+export function alVersionLabel(revision: Pick<AlRevision, 'number'>): string {
+	return revision.number === 0
+		? 'Versión inicial'
+		: `Versión ${revision.number}`
+}
+
 export function alCurrentRevisionLabel(revision: AlRevision): string {
-	return revision.number === 0 ? 'Revisión 0' : `Revisión ${revision.number}`
+	return alVersionLabel(revision)
 }
 
 export function alRevisionLabel(revision: AlRevision): string {
-	return `${alCurrentRevisionLabel(revision)} · ${revision.label}`
+	return `${alVersionLabel(revision)} · ${revision.label}`
 }
 
 export function alResultOrigin(execution: AlExecution): string {

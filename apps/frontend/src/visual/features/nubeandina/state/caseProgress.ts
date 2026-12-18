@@ -1,15 +1,26 @@
 import {
+	caseSelectionText,
 	createNubeAndinaCaseState,
 	emptyNubeAndinaWork,
+	evaluateNubeAndinaReview,
+	isNdReviewCurrent,
+	ND_FIXTURES_VERSION,
+	ND_FLOW_VERSION,
 	ND_INITIAL_REVISION,
+	ND_REVIEW_VERSION,
+	ND_VERIFIER_VERSION,
 	type NdDependency,
 	type NdDiff,
 	type NdExecution,
+	type NdFinalClosure,
 	type NdFinalReceipt,
+	type NdReview,
+	type NdReviewEvaluation,
 	type NdRevision,
 	type NdSavedSession,
 	type NubeAndinaCaseSnapshot,
 	type NubeAndinaCaseWork,
+	ndReviewConfigurationSignature,
 	ndRevisionLabel,
 } from '@cybersim/exercises'
 import {
@@ -77,6 +88,11 @@ export type NdCommand =
 	| { readonly kind: 'confirm_intervention' }
 	| { readonly kind: 'declare_pending_intervention' }
 	| { readonly kind: 'submit_artifact' }
+	| {
+			readonly kind: 'run_intervention_review'
+			readonly at?: string
+			readonly reviewId?: string
+	  }
 	| { readonly kind: 'submit_report'; readonly text: string }
 
 export function nubeAndinaStorageKey(scenarioRevision = 'unknown'): string {
@@ -101,10 +117,15 @@ function normalizeSnapshot(
 ): NubeAndinaSnapshot {
 	const defaults = emptyNubeAndinaWork()
 	return {
-		state: { ...createNubeAndinaCaseState(), ...(saved?.state ?? {}) },
+		state: {
+			...createNubeAndinaCaseState(),
+			...(saved?.state ?? {}),
+			reviews: Array.isArray(saved?.state?.reviews) ? saved.state.reviews : [],
+		},
 		work: {
 			...defaults,
 			...(saved?.work ?? {}),
+			closure: saved?.work?.closure ?? null,
 			reportFields: {
 				...defaults.reportFields,
 				...(saved?.work?.reportFields ?? {}),
@@ -121,6 +142,32 @@ function normalizeSnapshot(
 		revision: saved?.revision ?? 0,
 		storageError: null,
 	}
+}
+
+export function currentNubeAndinaReview(
+	snapshot: NubeAndinaSnapshot,
+): NdReview | null {
+	return (
+		[...snapshot.state.reviews]
+			.reverse()
+			.find((review) => isNdReviewCurrent(review, snapshot.state)) ?? null
+	)
+}
+
+function diagnosisTextOf(
+	work: NubeAndinaCaseWork,
+	state: NubeAndinaSnapshot['state'],
+): string {
+	return (
+		work.diagnosisDraft.trim() ||
+		(work.deliverableDrafts.diagnosis
+			? caseSelectionText(work.deliverableDrafts.diagnosis).trim()
+			: '') ||
+		(work.deliverables.diagnosis
+			? caseSelectionText(work.deliverables.diagnosis).trim()
+			: '') ||
+		(state.sealedDiagnosis ?? '').trim()
+	)
 }
 
 function payload(source: NubeAndinaSnapshot): NubeAndinaCaseSnapshot {
@@ -151,9 +198,25 @@ function nextRevisionNumber(state: {
 export function createNubeAndinaStore(
 	key: string,
 	storage: Pick<Storage, 'getItem' | 'setItem'>,
-	options: { readonly requireServerConfirmation?: boolean } = {},
+	options: {
+		readonly requireServerConfirmation?: boolean
+		readonly evaluateReview?: (
+			revision: NdRevision,
+			appliedRevisionId: string,
+			savedRevisionId: string | null,
+		) => Promise<NdReviewEvaluation>
+	} = {},
 ) {
 	let snapshot: NubeAndinaSnapshot
+	const evaluateReview =
+		options.evaluateReview ??
+		((revision, appliedRevisionId, savedRevisionId) =>
+			evaluateNubeAndinaReview(
+				revision,
+				appliedRevisionId,
+				savedRevisionId,
+				'client',
+			))
 	const listeners = new Set<() => void>()
 	let queue: Promise<unknown> = Promise.resolve()
 	let client: CaseSubmissionClient | null = null
@@ -228,8 +291,7 @@ export function createNubeAndinaStore(
 		} catch {
 			snapshot = {
 				...snapshot,
-				storageError:
-					'No se pudo guardar el trabajo. Mantén esta sesión abierta y exporta el expediente.',
+				storageError: 'No se pudo guardar tu trabajo en este equipo.',
 			}
 		}
 		emit()
@@ -570,6 +632,7 @@ export function createNubeAndinaStore(
 				}
 				break
 			case 'set_execution_interpretation': {
+				if (frozen) throw new Error('La entrega técnica está congelada.')
 				const found = state.executions.some(
 					(entry) => entry.id === value.executionId,
 				)
@@ -614,6 +677,9 @@ export function createNubeAndinaStore(
 				break
 			}
 			case 'discard_draft':
+				if (frozen) throw new Error('La entrega técnica está congelada.')
+				if (!state.draftRevision)
+					throw new Error('No hay un borrador para descartar.')
 				nextState = { ...state, draftRevision: null }
 				break
 			case 'apply_revision': {
@@ -675,6 +741,7 @@ export function createNubeAndinaStore(
 				break
 			}
 			case 'add_saved_session':
+				if (frozen) throw new Error('La entrega técnica está congelada.')
 				nextState = {
 					...state,
 					savedSessions: [...state.savedSessions, value.session],
@@ -777,18 +844,72 @@ export function createNubeAndinaStore(
 				break
 			}
 			case 'submit_report': {
-				if (!state.artifactSubmitted)
-					throw new Error('Primero entrega la versión técnica.')
 				const text = value.text.trim()
-				if (!text) throw new Error('Escribe el informe final.')
+				if (!text) throw new Error('Escribe el informe antes de entregar.')
+				const now = nowIso()
+				const legacyFrozen = state.artifactSubmitted && !state.reportSubmitted
+				if (legacyFrozen) {
+					nextState = { ...state, reportSubmitted: true }
+					work = {
+						...work,
+						reportDraft: text,
+						reportAt: now,
+						deliverables: {
+							...work.deliverables,
+							report:
+								work.deliverables.report ??
+								work.deliverableDrafts.report ??
+								null,
+						},
+					}
+					break
+				}
+				const deliverables = {
+					diagnosis:
+						work.deliverables.diagnosis ??
+						work.deliverableDrafts.diagnosis ??
+						null,
+					decision:
+						work.deliverables.decision ??
+						work.deliverableDrafts.decision ??
+						null,
+					interpretation:
+						work.deliverables.interpretation ??
+						work.deliverableDrafts.interpretation ??
+						null,
+					report:
+						work.deliverables.report ?? work.deliverableDrafts.report ?? null,
+				}
+				const closure: NdFinalClosure = {
+					revision: snapshot.revision + 1,
+					report: text,
+					diagnosis: diagnosisTextOf(work, state),
+					decision: work.decision.trim(),
+					appliedRevision: state.appliedRevision,
+					deliverables,
+					executions: state.executions,
+					reviews: state.reviews ?? [],
+					verification: null,
+					presentedAt: now,
+					versions: {
+						flow: ND_FLOW_VERSION,
+						review: ND_REVIEW_VERSION,
+						fixtures: ND_FIXTURES_VERSION,
+						verifier: ND_VERIFIER_VERSION,
+					},
+				}
+				nextState = {
+					...state,
+					artifactSubmitted: true,
+					reportSubmitted: true,
+				}
 				work = {
 					...work,
 					reportDraft: text,
-					deliverables: {
-						...work.deliverables,
-						report:
-							work.deliverables.report ?? work.deliverableDrafts.report ?? null,
-					},
+					reportAt: now,
+					submittedAt: now,
+					closure,
+					deliverables,
 				}
 				break
 			}
@@ -862,16 +983,15 @@ export function createNubeAndinaStore(
 			save(command({ kind: 'mark_notice_shown' }))
 		},
 		updateWork: (patch: Partial<NubeAndinaCaseWork>) => {
+			if (!writable) return
 			if (snapshot.state.reportSubmitted) return
 			if (snapshot.state.artifactSubmitted) {
-				const allowed = [
-					'reportDraft',
-					'reportFields',
-					'reportNotes',
-					'deliverableDrafts',
-				] as const
-				if (!Object.keys(patch).every((key) => allowed.includes(key as never)))
-					return
+				const hasReportPatch =
+					patch.reportDraft !== undefined ||
+					patch.reportFields !== undefined ||
+					patch.reportNotes !== undefined ||
+					patch.deliverableDrafts !== undefined
+				if (!hasReportPatch) return
 				save({
 					...snapshot,
 					work: {
@@ -901,10 +1021,73 @@ export function createNubeAndinaStore(
 		},
 		run: (value: NdCommand) =>
 			serialize(async () => {
+				if (
+					!writable &&
+					value.kind !== 'mark_notice_read' &&
+					value.kind !== 'mark_notice_shown'
+				)
+					throw new Error('Este intento está en solo lectura.')
 				if (snapshot.state.reportSubmitted && value.kind !== 'mark_notice_read')
 					throw new Error(
 						'El expediente final está cerrado y no puede sobrescribirse.',
 					)
+				if (value.kind === 'run_intervention_review') {
+					if (snapshot.state.artifactSubmitted)
+						throw new Error('La entrega técnica está congelada.')
+					const capturedState = snapshot.state
+					const applied = capturedState.appliedRevision
+					const savedRevisionId = capturedState.savedRevision?.id ?? null
+					const at = value.at
+					const validAt =
+						typeof at === 'string' && Number.isFinite(Date.parse(at))
+							? new Date(at).toISOString()
+							: nowIso()
+					const evaluation = await evaluateReview(
+						applied,
+						applied.id,
+						savedRevisionId,
+					)
+					const latest = snapshot
+					if (latest.state.artifactSubmitted || latest.state.reportSubmitted)
+						return latest.state
+					const reviews = latest.state.reviews ?? []
+					const preferredId =
+						typeof value.reviewId === 'string' &&
+						value.reviewId.trim() &&
+						value.reviewId.length <= 100
+							? value.reviewId.trim()
+							: `review-${reviews.length + 1}`
+					const reviewId = reviews.some(
+						(review) => review.reviewId === preferredId,
+					)
+						? `${preferredId}-${reviews.length + 1}`
+						: preferredId
+					const review: NdReview = {
+						reviewId,
+						at: validAt,
+						verifierVersion: ND_REVIEW_VERSION,
+						dataVersion: ND_FIXTURES_VERSION,
+						appliedRevisionId: applied.id,
+						appliedRevisionNumber: applied.number,
+						savedRevisionId,
+						configurationSignature: ndReviewConfigurationSignature(
+							applied,
+							savedRevisionId,
+						),
+						conditions: evaluation.conditions,
+						incidents: evaluation.incidents,
+						revision: reviews.length + 1,
+					}
+					const next = {
+						...latest,
+						state: {
+							...latest.state,
+							reviews: [...reviews, review],
+						},
+					}
+					save(next)
+					return next.state
+				}
 				const next = command(value)
 				const checkpoint: CaseCheckpoint | null =
 					value.kind === 'submit_diagnosis'

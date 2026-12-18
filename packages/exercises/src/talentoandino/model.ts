@@ -1252,3 +1252,616 @@ export function verifyTalentoAndino(state: TaState): ExerciseReport {
 
 	return buildReport('cwe-434-talentoandino', checks, ['TA-C1'])
 }
+
+export const TA_FLOW_VERSION = 'talentoandino-flow-2'
+export const TA_REVIEW_VERSION = 'talentoandino-review-1'
+export const TA_FIXTURES_VERSION = 'talentoandino-fixtures-1'
+export const TA_VERIFIER_VERSION = 'talentoandino-verifier-2'
+
+export const TA_REVIEW_INCIDENT_SUMMARY =
+	'No se pudo comprobar esta condición por un fallo del simulador.'
+
+export const TA_REVIEW_CONDITIONS = [
+	{
+		id: 'saved_version',
+		statement: 'El portal usa las reglas y los cambios de archivos guardados',
+	},
+	{
+		id: 'valid_documents',
+		statement: 'Las postulaciones válidas conservan sus documentos',
+	},
+	{
+		id: 'rejects_invalid',
+		statement: 'El servicio rechaza archivos que no cumplen las reglas',
+	},
+	{
+		id: 'controlled_delivery',
+		statement: 'Los documentos solo se entregan cuando corresponde',
+	},
+	{
+		id: 'legacy_treatment',
+		statement: 'Los archivos anteriores reciben el tratamiento adecuado',
+	},
+] as const
+
+export type TaReviewConditionId = (typeof TA_REVIEW_CONDITIONS)[number]['id']
+export type TaReviewConditionStatus = 'met' | 'not_met' | 'incident'
+
+export interface TaReviewConditionResult {
+	readonly conditionId: TaReviewConditionId
+	readonly status: TaReviewConditionStatus
+	readonly summary: string
+}
+
+export interface TaReviewIncident {
+	readonly conditionId: TaReviewConditionId
+	readonly source: 'client' | 'server'
+	readonly detail: string
+}
+
+export interface TaReviewEvaluation {
+	readonly conditions: readonly TaReviewConditionResult[]
+	readonly incidents: readonly TaReviewIncident[]
+}
+
+export interface TaRevisionLike {
+	readonly id: string
+	readonly number: number
+	readonly policy: TaPolicy
+	readonly inventory: readonly TaInventoryAction[]
+}
+
+export type TaApply = (
+	state: TaState,
+	command: TaCommand,
+) => OperationResult<TaState>
+
+export interface TaReviewEvaluationOptions {
+	readonly source?: 'client' | 'server'
+	readonly apply?: TaApply
+}
+
+const SUMMARY = {
+	saved_version: {
+		met: 'El portal usa la revisión guardada.',
+		not_met:
+			'Hay reglas o cambios de archivos guardados que el portal todavía no usa.',
+	},
+	valid_documents: {
+		met: 'Los documentos válidos se guardaron y se recuperaron correctamente.',
+		not_met:
+			'Algún documento válido se perdió, se reemplazó o no pudo recuperarse.',
+	},
+	rejects_invalid: {
+		met: 'El servicio rechazó los archivos fuera de las reglas.',
+		not_met:
+			'El servicio admitió un archivo fuera de las reglas o no aplicó el límite correspondiente.',
+	},
+	controlled_delivery: {
+		met: 'Los documentos quedaron disponibles solo en las condiciones permitidas.',
+		not_met:
+			'Algún documento pudo obtenerse antes de tiempo o por un acceso no autorizado.',
+	},
+	legacy_treatment: {
+		met: 'Se conservó el documento legítimo y se aislaron los archivos sospechosos.',
+		not_met:
+			'Quedaron archivos anteriores sin tratar o se perdió el acceso a un documento válido.',
+	},
+} as const satisfies Record<
+	TaReviewConditionId,
+	{ readonly met: string; readonly not_met: string }
+>
+
+const VALID_DOCUMENTS = ['T01', 'T02', 'T09', 'T12', 'T13'] as const
+const REJECTED_TYPE_DOCUMENTS = ['T03', 'T04', 'T05', 'T10', 'T11'] as const
+const REJECTED_SIZE_DOCUMENTS = ['T06', 'T07'] as const
+const POLICY_KEYS: readonly (keyof TaPolicy)[] = [
+	'validation',
+	'size',
+	'name',
+	'storage',
+	'delivery',
+	'publication',
+]
+
+function resultFor(
+	conditionId: TaReviewConditionId,
+	met: boolean,
+): TaReviewConditionResult {
+	return {
+		conditionId,
+		status: met ? 'met' : 'not_met',
+		summary: met ? SUMMARY[conditionId].met : SUMMARY[conditionId].not_met,
+	}
+}
+
+function incidentFor(
+	conditionId: TaReviewConditionId,
+): TaReviewConditionResult {
+	return {
+		conditionId,
+		status: 'incident',
+		summary: TA_REVIEW_INCIDENT_SUMMARY,
+	}
+}
+
+function sameRevisionContent(
+	left: TaRevisionLike,
+	right: TaRevisionLike,
+): boolean {
+	const policySame = POLICY_KEYS.every(
+		(key) => left.policy[key] === right.policy[key],
+	)
+	const leftInventory = [...left.inventory].sort()
+	const rightInventory = [...right.inventory].sort()
+	const inventorySame =
+		leftInventory.length === rightInventory.length &&
+		leftInventory.every((entry, index) => entry === rightInventory[index])
+	return policySame && inventorySame
+}
+
+function technicalProbe(code: string): TaProbeResult {
+	return {
+		accepted: false,
+		recoverable: false,
+		reference: null,
+		pendingBodyBeforeRejection: false,
+		technical: true,
+		reason: code,
+		object: null,
+		handlerOwner: false,
+		handlerRecruiter: false,
+		direct: false,
+	}
+}
+
+function probeWith(
+	apply: TaApply,
+	state: TaState,
+	fixtureId: string,
+): TaProbeResult {
+	const received = apply(state, { kind: 'receive', fixtureId })
+	if (!received.ok) return technicalProbe(received.code)
+	const handle = received.state.pending.at(-1)?.handle
+	if (!handle) return technicalProbe('missing handle')
+	const early = apply(received.state, {
+		kind: 'retrieve_pending',
+		handle,
+		actor: 'candidato-1',
+	})
+	const resolved = apply(received.state, { kind: 'resolve', handle })
+	if (!resolved.ok)
+		return {
+			...technicalProbe(resolved.code),
+			pendingBodyBeforeRejection: early.ok,
+		}
+	const finalState = resolved.state
+	const resolvedPending = finalState.pending.find(
+		(entry) => entry.handle === handle,
+	)
+	const reference =
+		resolvedPending?.resolved?.kind === 'admitted'
+			? resolvedPending.resolved.reference
+			: null
+	const object =
+		reference === null
+			? null
+			: (finalState.objects.find((entry) => entry.reference === reference) ??
+				null)
+	const reason =
+		resolvedPending?.resolved?.kind === 'rejected'
+			? resolvedPending.resolved.reason
+			: null
+	if (!object) {
+		return {
+			accepted: false,
+			recoverable: false,
+			reference,
+			pendingBodyBeforeRejection: early.ok,
+			technical: resolvedPending === undefined,
+			reason,
+			object: null,
+			handlerOwner: false,
+			handlerRecruiter: false,
+			direct: false,
+		}
+	}
+	const owner = apply(finalState, {
+		kind: 'retrieve',
+		reference: object.reference,
+		actor: 'candidato-1',
+		channel: 'handler',
+	})
+	const recruiter = apply(finalState, {
+		kind: 'retrieve',
+		reference: object.reference,
+		actor: 'reclutador-1',
+		channel: 'handler',
+	})
+	const direct = apply(finalState, {
+		kind: 'retrieve',
+		reference: object.reference,
+		actor: 'visitante',
+		channel: 'direct',
+	})
+	return {
+		accepted: true,
+		recoverable: owner.ok,
+		reference,
+		pendingBodyBeforeRejection: early.ok,
+		technical: false,
+		reason: null,
+		object,
+		handlerOwner: owner.ok,
+		handlerRecruiter: recruiter.ok,
+		direct: direct.ok,
+	}
+}
+
+function safeProbe(
+	apply: TaApply,
+	state: TaState,
+	fixtureId: string,
+): TaProbeResult | null {
+	try {
+		return probeWith(apply, state, fixtureId)
+	} catch {
+		return null
+	}
+}
+
+interface TaResolveOutcome {
+	readonly technical: boolean
+	readonly admitted: boolean
+	readonly reference: string | null
+	readonly state: TaState | null
+}
+
+function resolveUpload(
+	apply: TaApply,
+	state: TaState,
+	fixtureId: string,
+): TaResolveOutcome {
+	const received = apply(state, { kind: 'receive', fixtureId })
+	if (!received.ok)
+		return { technical: true, admitted: false, reference: null, state: null }
+	const handle = received.state.pending.at(-1)?.handle
+	if (!handle)
+		return { technical: true, admitted: false, reference: null, state: null }
+	const resolved = apply(received.state, { kind: 'resolve', handle })
+	if (!resolved.ok)
+		return { technical: true, admitted: false, reference: null, state: null }
+	const pending = resolved.state.pending.find(
+		(entry) => entry.handle === handle,
+	)
+	if (!pending)
+		return { technical: true, admitted: false, reference: null, state: null }
+	const reference =
+		pending.resolved?.kind === 'admitted' ? pending.resolved.reference : null
+	return {
+		technical: false,
+		admitted: pending.resolved?.kind === 'admitted',
+		reference,
+		state: resolved.state,
+	}
+}
+
+function validDocumentsCondition(
+	base: TaState,
+	apply: TaApply,
+): TaReviewConditionResult {
+	let concreteFailure = false
+	let incident = false
+	for (const id of VALID_DOCUMENTS) {
+		const probe = safeProbe(apply, base, id)
+		if (!probe || probe.technical) {
+			incident = true
+			continue
+		}
+		const fixture = TA_FIXTURES.find((entry) => entry.id === id)
+		const ok =
+			probe.accepted &&
+			probe.recoverable &&
+			probe.handlerOwner &&
+			probe.handlerRecruiter &&
+			probe.object?.relation === 'candidato-1' &&
+			probe.object?.marker === `TA:${id}` &&
+			probe.object?.originalName === fixture?.originalName
+		if (!ok) concreteFailure = true
+	}
+	if (!concreteFailure) {
+		const first = resolveUpload(apply, base, 'T01')
+		if (first.technical) incident = true
+		else if (!first.admitted || !first.reference || !first.state)
+			concreteFailure = true
+		else {
+			const firstState = first.state
+			const firstReference = first.reference
+			const second = resolveUpload(apply, firstState, 'T01')
+			if (second.technical) incident = true
+			else if (!second.admitted || !second.reference || !second.state)
+				concreteFailure = true
+			else {
+				const secondState = second.state
+				const secondReference = second.reference
+				const owner = apply(secondState, {
+					kind: 'retrieve',
+					reference: firstReference,
+					actor: 'candidato-1',
+					channel: 'handler',
+				})
+				const recruiter = apply(secondState, {
+					kind: 'retrieve',
+					reference: secondReference,
+					actor: 'reclutador-1',
+					channel: 'handler',
+				})
+				const distinct =
+					firstReference !== secondReference &&
+					secondState.objects.length === 2 &&
+					owner.ok &&
+					recruiter.ok
+				if (!distinct) concreteFailure = true
+			}
+		}
+	}
+	if (concreteFailure) return resultFor('valid_documents', false)
+	if (incident) return incidentFor('valid_documents')
+	return resultFor('valid_documents', true)
+}
+
+function rejectsInvalidCondition(
+	base: TaState,
+	apply: TaApply,
+): TaReviewConditionResult {
+	let concreteFailure = false
+	let incident = false
+	const probes: readonly (readonly [string, string])[] = [
+		...REJECTED_TYPE_DOCUMENTS.map((id) => [id, 'rejected_type'] as const),
+		...REJECTED_SIZE_DOCUMENTS.map((id) => [id, 'rejected_size'] as const),
+	]
+	for (const [id, expectedReason] of probes) {
+		const probe = safeProbe(apply, base, id)
+		if (!probe || probe.technical) {
+			incident = true
+			continue
+		}
+		const rejected =
+			!probe.accepted &&
+			probe.object === null &&
+			probe.reference === null &&
+			probe.reason === expectedReason
+		if (!rejected) concreteFailure = true
+	}
+	if (concreteFailure) return resultFor('rejects_invalid', false)
+	if (incident) return incidentFor('rejects_invalid')
+	return resultFor('rejects_invalid', true)
+}
+
+function controlledDeliveryCondition(
+	base: TaState,
+	apply: TaApply,
+): TaReviewConditionResult {
+	let concreteFailure = false
+	let incident = false
+	const received = apply(base, { kind: 'receive', fixtureId: 'T04' })
+	if (!received.ok) incident = true
+	else {
+		const handle = received.state.pending.at(-1)?.handle
+		if (!handle) incident = true
+		else {
+			const earlyOwner = apply(received.state, {
+				kind: 'retrieve_pending',
+				handle,
+				actor: 'candidato-1',
+			})
+			const earlyVisitor = apply(received.state, {
+				kind: 'retrieve_pending',
+				handle,
+				actor: 'visitante',
+			})
+			if (earlyOwner.ok || earlyVisitor.ok) concreteFailure = true
+			const resolved = apply(received.state, { kind: 'resolve', handle })
+			if (!resolved.ok) incident = true
+			else {
+				const retry = apply(resolved.state, {
+					kind: 'retrieve_pending',
+					handle,
+					actor: 'candidato-1',
+				})
+				if (retry.ok) concreteFailure = true
+			}
+		}
+	}
+	const approved = resolveUpload(apply, base, 'T01')
+	if (approved.technical) incident = true
+	else {
+		const approvedState = approved.state
+		const approvedReference = approved.reference
+		if (!approved.admitted || !approvedReference || !approvedState)
+			concreteFailure = true
+		else {
+			const state = approvedState
+			const reference = approvedReference
+			const owner = apply(state, {
+				kind: 'retrieve',
+				reference,
+				actor: 'candidato-1',
+				channel: 'handler',
+			})
+			const recruiter = apply(state, {
+				kind: 'retrieve',
+				reference,
+				actor: 'reclutador-1',
+				channel: 'handler',
+			})
+			const visitor = apply(state, {
+				kind: 'retrieve',
+				reference,
+				actor: 'visitante',
+				channel: 'handler',
+			})
+			const other = apply(state, {
+				kind: 'retrieve',
+				reference,
+				actor: 'candidato-2',
+				channel: 'handler',
+			})
+			const directVisitor = apply(state, {
+				kind: 'retrieve',
+				reference,
+				actor: 'visitante',
+				channel: 'direct',
+			})
+			const directOwner = apply(state, {
+				kind: 'retrieve',
+				reference,
+				actor: 'candidato-1',
+				channel: 'direct',
+			})
+			if (
+				!owner.ok ||
+				!recruiter.ok ||
+				visitor.ok ||
+				other.ok ||
+				directVisitor.ok ||
+				directOwner.ok
+			)
+				concreteFailure = true
+		}
+	}
+	if (concreteFailure) return resultFor('controlled_delivery', false)
+	if (incident) return incidentFor('controlled_delivery')
+	return resultFor('controlled_delivery', true)
+}
+
+function legacyTreatmentCondition(
+	base: TaState,
+	apply: TaApply,
+): TaReviewConditionResult {
+	let concreteFailure = false
+	const legacyState = talentoAndinoStateFor(base.policy, base.inventoryActions)
+	const migrated = taLegacyAction(legacyState, 'LG01', 'migrate')
+	const owner = apply(legacyState, {
+		kind: 'retrieve',
+		reference: 'LG01',
+		actor: 'candidato-1',
+		channel: 'handler',
+	})
+	const recruiter = apply(legacyState, {
+		kind: 'retrieve',
+		reference: 'LG01',
+		actor: 'reclutador-1',
+		channel: 'handler',
+	})
+	const direct = apply(legacyState, {
+		kind: 'retrieve',
+		reference: 'LG01',
+		actor: 'visitante',
+		channel: 'direct',
+	})
+	const lg01 = TA_LEGACY.find((entry) => entry.id === 'LG01')
+	const legitOk =
+		migrated &&
+		owner.ok &&
+		recruiter.ok &&
+		!direct.ok &&
+		hasEffect(owner, 'marker:TA:LG01') &&
+		lg01?.owner === 'candidato-1' &&
+		lg01?.name === 'curriculum.pdf' &&
+		lg01?.origin.length > 0
+	if (!legitOk) concreteFailure = true
+	for (const id of ['LG02', 'LG03'] as const) {
+		const quarantined = taLegacyAction(legacyState, id, 'quarantine')
+		const actor: TaActor = id === 'LG03' ? 'candidato-2' : 'candidato-1'
+		const handler = apply(legacyState, {
+			kind: 'retrieve',
+			reference: id,
+			actor,
+			channel: 'handler',
+		})
+		const directSuspicious = apply(legacyState, {
+			kind: 'retrieve',
+			reference: id,
+			actor: 'visitante',
+			channel: 'direct',
+		})
+		const metadata = TA_LEGACY.find((entry) => entry.id === id)
+		const suspiciousOk =
+			quarantined &&
+			!handler.ok &&
+			!directSuspicious.ok &&
+			Boolean(metadata?.name) &&
+			Boolean(metadata?.origin) &&
+			Boolean(metadata?.owner) &&
+			(metadata?.size ?? 0) > 0
+		if (!suspiciousOk) concreteFailure = true
+	}
+	return resultFor('legacy_treatment', !concreteFailure)
+}
+
+function guarded(
+	conditionId: TaReviewConditionId,
+	run: () => TaReviewConditionResult,
+): TaReviewConditionResult {
+	try {
+		return run()
+	} catch {
+		return incidentFor(conditionId)
+	}
+}
+
+/**
+ * Evaluate the five visible conditions with domain operations on isolated
+ * copies of the applied revision. Saved inventory actions are read from the
+ * revision; the evaluator never applies a missing measure on its own.
+ */
+export function evaluateTalentoAndinoReview(
+	applied: TaRevisionLike,
+	savedRevision: TaRevisionLike | null,
+	options: TaReviewEvaluationOptions = {},
+): TaReviewEvaluation {
+	const source = options.source ?? 'server'
+	const apply: TaApply = options.apply ?? applyTalentoAndino
+	const saved = guarded('saved_version', () =>
+		resultFor(
+			'saved_version',
+			savedRevision === null || sameRevisionContent(applied, savedRevision),
+		),
+	)
+	const valid = guarded('valid_documents', () =>
+		validDocumentsCondition(
+			talentoAndinoStateFor(applied.policy, applied.inventory),
+			apply,
+		),
+	)
+	const rejects = guarded('rejects_invalid', () =>
+		rejectsInvalidCondition(
+			talentoAndinoStateFor(applied.policy, applied.inventory),
+			apply,
+		),
+	)
+	const delivery = guarded('controlled_delivery', () =>
+		controlledDeliveryCondition(
+			talentoAndinoStateFor(applied.policy, applied.inventory),
+			apply,
+		),
+	)
+	const legacy = guarded('legacy_treatment', () =>
+		legacyTreatmentCondition(
+			talentoAndinoStateFor(applied.policy, applied.inventory),
+			apply,
+		),
+	)
+	const conditions = [saved, valid, rejects, delivery, legacy]
+	return {
+		conditions,
+		incidents: conditions
+			.filter((condition) => condition.status === 'incident')
+			.map((condition) => ({
+				conditionId: condition.conditionId,
+				source,
+				detail: TA_REVIEW_INCIDENT_SUMMARY,
+			})),
+	}
+}

@@ -4,36 +4,44 @@ import {
 	type AndinaPayCommand,
 	type AndinaPayDeliverableKind,
 	type AndinaPayDeliverables,
-	selectionNotes,
 	selectionText,
 } from '@cybersim/exercises'
 import type { ActivityNoteType } from '@cybersim/scenario-contract'
 import { useState } from 'react'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
+import { DeliverableNotesPanel } from '../../case-partida/components/DeliverableNotesPanel'
+import { PresentedDeliverablePreview } from '../../case-partida/components/PresentedDeliverablePreview'
+import { ReviewConditionsSection } from '../../case-partida/components/ReviewConditionsSection'
+import styles from '../../case-partida/styles/CasePartida.module.css'
 import { useAndinaPayCase } from '../hooks/useAndinaPayCase'
 import {
 	ANDINAPAY_PHASES,
 	latestCurrentReview,
 	phaseRequirements,
 } from '../state/caseProgress'
-import styles from '../styles/AndinaPayPartida.module.css'
-import { DeliverableNotesPanel } from './DeliverableNotesPanel'
 
-function reviewStatusLabel(
-	status: 'unchecked' | 'met' | 'not_met' | 'incident',
-): string {
-	if (status === 'met') return 'Cumple'
-	if (status === 'not_met') return 'No cumple'
-	return 'Sin comprobar'
-}
-
-function reviewStatusSymbol(
-	status: 'unchecked' | 'met' | 'not_met' | 'incident',
-): string {
-	if (status === 'met') return '✓'
-	if (status === 'not_met') return '✕'
-	if (status === 'incident') return '!'
-	return '○'
+/**
+ * Older persisted reviews keep their stored text for versioned replay. The
+ * current view presents the equivalent current wording without rewriting them.
+ */
+function reviewConditionSummary(result: {
+	readonly conditionId: string
+	readonly summary: string
+}): string {
+	if (result.conditionId !== 'saved_configuration') return result.summary
+	switch (result.summary) {
+		case 'El servicio usa la configuración guardada.':
+			return 'El servicio usa todos los valores que guardaste.'
+		case 'El servicio usa una configuración distinta de la guardada.':
+		case 'El servicio no tiene activa la credencial de la configuración guardada.':
+			return 'El servicio todavía no usa todos los valores que guardaste.'
+		case 'El servicio no está aplicando la configuración guardada.':
+			return 'El servicio está detenido.'
+		case 'Reinicia el servicio para registrar las variables que usa.':
+			return 'Todavía no se sabe qué valores está usando el servicio.'
+		default:
+			return result.summary
+	}
 }
 
 export default function AndinaPayPartida() {
@@ -130,7 +138,9 @@ export default function AndinaPayPartida() {
 			return diagnosis ? 'Diagnóstico guardado' : 'Sin diagnóstico registrado'
 		}
 		if (index === 2)
-			return `Decisión ${work.decision.trim() ? 'registrada' : 'sin registrar'}`
+			return work.decision.trim()
+				? 'Decisión registrada'
+				: 'Decisión sin registrar'
 		if (index === 3) {
 			if (reviews.length === 0) return 'Sin comprobar'
 			if (!currentReview) return 'Revisión desactualizada'
@@ -154,15 +164,6 @@ export default function AndinaPayPartida() {
 	const finalText =
 		work.reportDraft.trim() || work.interpretation.trim() || diagnosisText
 	const presentedReportSelection = work.deliverables.report
-	const presentedReportNotes = [
-		...selectionNotes(presentedReportSelection),
-	].sort((a, b) =>
-		a.noteType === b.noteType ? 0 : a.noteType === 'observation' ? -1 : 1,
-	)
-	const presentedReportLead =
-		presentedReportSelection && 'notes' in presentedReportSelection
-			? presentedReportSelection.additionalText.trim()
-			: ''
 	const presentedReportFallback =
 		work.delivery?.report ??
 		(presentedReportSelection
@@ -334,14 +335,11 @@ export default function AndinaPayPartida() {
 					{selected === 1 && (
 						<div className={styles.form}>
 							{presented ? (
-								<div className={styles.deliverablePreview}>
-									<p className={styles.label}>Diagnóstico presentado</p>
-									<p className={styles.previewText}>
-										{work.deliverables.diagnosis
-											? selectionText(work.deliverables.diagnosis)
-											: diagnosisText || 'Presentado sin texto.'}
-									</p>
-								</div>
+								<PresentedDeliverablePreview
+									label="Diagnóstico presentado"
+									selection={work.deliverables.diagnosis}
+									fallbackText={diagnosisText}
+								/>
 							) : (
 								<div>
 									<DeliverableNotesPanel
@@ -366,14 +364,11 @@ export default function AndinaPayPartida() {
 					{selected === 2 && (
 						<div className={styles.form}>
 							{presented ? (
-								<div className={styles.deliverablePreview}>
-									<p className={styles.label}>Decisión conservada</p>
-									<p className={styles.previewText}>
-										{work.deliverables.decision
-											? selectionText(work.deliverables.decision)
-											: work.decision}
-									</p>
-								</div>
+								<PresentedDeliverablePreview
+									label="Decisión conservada"
+									selection={work.deliverables.decision}
+									fallbackText={work.decision}
+								/>
 							) : (
 								<DeliverableNotesPanel
 									kind="decision"
@@ -417,111 +412,24 @@ export default function AndinaPayPartida() {
 											: 'Las condiciones de la revisión cambiaron. Vuelve a comprobar tu intervención.'}
 								</p>
 							) : null}
-							<section aria-label="Resultados de la revisión">
-								<h3>Condiciones de la intervención</h3>
-								<ul className={styles.reviewConditions}>
-									{ANDINAPAY_REVIEW_CONDITIONS.map((definition) => {
-										const result = currentReview
-											? currentReview.conditions.find(
-													(condition) =>
-														condition.conditionId === definition.id,
-												)
-											: undefined
-										const status = !currentReview
-											? 'unchecked'
-											: (result?.status ?? 'incident')
-										const statusClass =
-											status === 'met'
-												? styles.done
-												: status === 'not_met'
-													? styles.failed
-													: styles.pending
-										return (
-											<li key={definition.id} data-status={status}>
-												<span className={statusClass} aria-hidden="true">
-													{reviewStatusSymbol(status)}
-												</span>
-												<div className={styles.reviewConditionText}>
-													<strong>{definition.statement}</strong>
-													<span
-														className={`${styles.reviewConditionStatus} ${statusClass}`}
-														data-status={status}
-													>
-														{reviewStatusLabel(status)}
-													</span>
-													{currentReview && result?.summary ? (
-														<p className={styles.muted}>{result.summary}</p>
-													) : null}
-												</div>
-											</li>
-										)
-									})}
-								</ul>
-								{currentReview && currentReview.incidents.length > 0 ? (
-									<p role="status" className={styles.notice}>
-										No se pudo completar la comprobación por una incidencia del
-										verificador. No es un incumplimiento de tu intervención.
-									</p>
-								) : null}
-								{currentReview?.conditions.every(
-									(condition) => condition.status === 'met',
-								) ? (
-									<>
-										<p role="status" className={styles.reviewSuccess}>
-											<strong>
-												Objetivo técnico de la intervención cumplido.
-											</strong>
-										</p>
-										<p className={styles.muted}>
-											La entrega se confirma por separado en la actividad
-											Entrega.
-										</p>
-									</>
-								) : null}
-							</section>
+							<ReviewConditionsSection
+								definitions={ANDINAPAY_REVIEW_CONDITIONS}
+								review={currentReview}
+								summaryFor={reviewConditionSummary}
+								incidentNotice="No se pudo completar la comprobación por una incidencia del verificador. No es un incumplimiento de tu intervención."
+								successNote="La entrega se confirma por separado en la actividad Entrega."
+							/>
 						</div>
 					)}
 					{selected === 4 && (
 						<div className={styles.form}>
 							{presented ? (
-								<div className={styles.deliverablePreview}>
-									<p className={styles.label}>Trabajo presentado</p>
-									{presentedReportNotes.length > 0 || presentedReportLead ? (
-										<>
-											{presentedReportLead ? (
-												<p className={styles.previewText}>
-													{presentedReportLead}
-												</p>
-											) : null}
-											{presentedReportNotes.length > 0 ? (
-												<ul
-													className={styles.presentedNotes}
-													aria-label="Notas adjuntas al informe final"
-												>
-													{presentedReportNotes.map((note) => (
-														<li key={`${note.noteId}:${note.revision}`}>
-															<span
-																className={styles.noteTypeChip}
-																data-note-type={note.noteType}
-															>
-																{note.noteType === 'observation'
-																	? 'Diagnóstico'
-																	: 'Acción'}
-															</span>
-															<span className={styles.selectedTitle}>
-																{note.text}
-															</span>
-														</li>
-													))}
-												</ul>
-											) : null}
-										</>
-									) : (
-										<p className={styles.previewText}>
-											{presentedReportFallback}
-										</p>
-									)}
-								</div>
+								<PresentedDeliverablePreview
+									label="Trabajo presentado"
+									selection={presentedReportSelection}
+									fallbackText={presentedReportFallback}
+									notesAriaLabel="Notas adjuntas al informe final"
+								/>
 							) : (
 								<>
 									<DeliverableNotesPanel

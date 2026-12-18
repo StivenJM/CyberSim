@@ -105,10 +105,11 @@ const RESUMEN_POR_SLUG: Record<string, string> = {
 	'control-acceso': 'Protege laboratorios de investigación',
 	'hacking-etico': 'Aplica ingeniería social',
 	'andinapay-clave-expuesta': 'Recupera la clave expuesta',
-	'bibliotecaviva-consultas-seguras': 'Blinda consultas del historial',
-	'talentoandino-cargas-seguras': 'Admisión segura de archivos',
+	'bibliotecaviva-consultas-seguras': 'Préstamos ajenos en el historial',
+	'talentoandino-cargas-seguras': 'Archivos inesperados en el portal',
 	'andeanlogix-funciones-criticas': 'Cancelaciones sin explicación',
-	'nubeandina-sesiones-no-confiables': 'Restauración segura de sesiones',
+	'nubeandina-sesiones-no-confiables':
+		'Cambios inesperados al retomar sesiones',
 }
 
 // Título de una sola palabra por nodo. El título completo sigue en el panel.
@@ -286,8 +287,10 @@ export default function LevelSelectionMenuList() {
 			const caseId = escenarioCompleto.exercise?.caseId
 			navigate(
 				caseId === 'cwe-321-andinapay' ||
+					caseId === 'cwe-89-bibliotecaviva' ||
 					caseId === 'cwe-434-talentoandino' ||
-					caseId === 'cwe-306-andeanlogix'
+					caseId === 'cwe-306-andeanlogix' ||
+					caseId === 'cwe-502-nubeandina'
 					? '/fases-partida'
 					: '/',
 			)

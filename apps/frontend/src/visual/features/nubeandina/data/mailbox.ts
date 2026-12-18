@@ -19,17 +19,12 @@ export const ND_MAIL: readonly CaseMail[] = [
 		subject: 'Cambios inesperados al retomar sesiones de trabajo',
 		date: '2026-10-20T09:40:00Z',
 		preview:
-			'Reinicios del servicio y sesiones con permisos distintos de los esperados.',
+			'Operaciones reportó reinicios y cambios de permisos al retomar sesiones.',
 		unread: true,
 		paragraphs: [
-			'Hola:',
-			'Desde hace dos días hemos observado reinicios del servicio y sesiones que muestran permisos distintos de los esperados. También encontramos un cambio en la configuración de trabajo que nadie del equipo reconoce haber realizado.',
-			'Hoy conservamos una petición recibida a las 04:20, hora de Ecuador, junto con los registros del servicio. A las 04:25 llegó otra petición de sesión con un tamaño fuera de lo habitual.',
-			'Necesitamos que investigues qué ocurrió y qué puede demostrarse con esos materiales. El equipo debe seguir pudiendo guardar y retomar sus filtros, plantillas y preferencias.',
-			'Los materiales están disponibles en el portal de NubeAndina y en el proyecto abierto en Visual Studio Code. No tenemos una explicación confirmada del incidente ni una atribución sobre quién originó las peticiones.',
-			'Por favor, conserva tus observaciones, prepara una intervención y comprueba sus efectos antes de entregar tus conclusiones.',
-			'Camila',
-			'Operaciones · NubeAndina',
+			'Reportamos reinicios del servicio y cambios de permisos al retomar sesiones. También encontramos un cambio en el espacio de trabajo que el equipo no reconoce.',
+			'Conservamos las peticiones reportadas y los registros del servicio. Todavía no sabemos quién las originó ni qué explica todos los síntomas.',
+			'El equipo necesita seguir guardando y retomando sus filtros, plantillas y preferencias. El portal y el proyecto están disponibles en el PC de análisis.',
 		],
 		attachments: [
 			{
@@ -52,6 +47,6 @@ export const ND_MAIL: readonly CaseMail[] = [
 	},
 ]
 
-export const ND_NOTICE_TITLE = 'Aviso de Operaciones'
+export const ND_NOTICE_TITLE = 'Nuevo mensaje de Operaciones'
 export const ND_NOTICE_BODY =
-	'Operaciones dejó un aviso sobre cambios inesperados al retomar sesiones de trabajo. Revísalo en Correo, en el PC de NubeAndina.'
+	'Hay un aviso sobre cambios al retomar sesiones. Puedes leerlo en Correo, en el PC de NubeAndina.'

@@ -3,9 +3,9 @@ import {
 	type AndinaPayCaseWork,
 	type AndinaPayState,
 	BV_INITIAL_CONFIG,
-	BV_REPORT_TITLE,
 	type BvExecution,
 	type BvLoanRow,
+	type BvReview,
 	type BvRevision,
 	createAndinaPayState,
 	createBibliotecaVivaCaseState,
@@ -30,6 +30,7 @@ import {
 	andinaPayNotificationFacts,
 } from '../src/visual/features/case-notifications/andinaPayNotifications'
 import {
+	BIBLIOTECAVIVA_MILESTONE_IDS,
 	BIBLIOTECAVIVA_RESOLVED_PREFIXES,
 	bibliotecaVivaNotificationFacts,
 } from '../src/visual/features/case-notifications/bibliotecaVivaNotifications'
@@ -270,14 +271,22 @@ describe('AndinaPay natural messages', () => {
 			'Banco criptográfico',
 		)
 
-		const beforeExploration = visibleNotificationRecords(records).map(
+		const beforeNote = visibleNotificationRecords(records).map(
 			(record) => record.title,
 		)
-		expect(beforeExploration).not.toContain('Explicación inicial')
+		expect(beforeNote).not.toContain('Explicación inicial')
+
+		const briefing = apSnapshot({
+			noticeRead: true,
+			work: { briefingAcknowledged: true },
+		})
+		records = mergeAp(records, briefing)
+		expect(visible(records)).not.toContain('Explicación inicial')
 
 		records = mergeAp(
 			records,
-			apSnapshot({ noticeRead: true, work: { briefingAcknowledged: true } }),
+			briefing,
+			andinaPayNotificationFacts(briefing, { ...ATTEMPT, hasNotes: true }),
 		)
 		expect(visible(records)).toContain('Explicación inicial')
 		expect(byTitle(records, 'Explicación inicial')?.text).toContain(
@@ -306,6 +315,7 @@ describe('AndinaPay natural messages', () => {
 			'Materiales del caso',
 			'Explicación registrada',
 			'Intervención',
+			'Comprobaciones',
 		])
 
 		records = mergeAp(
@@ -325,13 +335,8 @@ describe('AndinaPay natural messages', () => {
 			'Materiales del caso',
 			'Explicación registrada',
 			'Intervención',
-			'Decisión guardada',
-			'Configuración guardada',
 			'Comprobaciones',
 		])
-		expect(byTitle(records, 'Decisión guardada')?.text).toContain(
-			'La configuración guardada y la aplicación efectiva en el servicio se informan por separado',
-		)
 
 		const technicalPersistence = apPersistence({
 			receipts: [receipt('diagnosis'), receipt('technical', 2)],
@@ -356,8 +361,6 @@ describe('AndinaPay natural messages', () => {
 			'Materiales del caso',
 			'Explicación registrada',
 			'Intervención',
-			'Decisión guardada',
-			'Configuración guardada',
 			'Comprobaciones',
 			'Versión técnica recibida',
 			'Informe final',
@@ -393,8 +396,6 @@ describe('AndinaPay natural messages', () => {
 			'Materiales del caso',
 			'Explicación registrada',
 			'Intervención',
-			'Decisión guardada',
-			'Configuración guardada',
 			'Comprobaciones',
 			'Versión técnica recibida',
 			'Informe final',
@@ -403,6 +404,57 @@ describe('AndinaPay natural messages', () => {
 		])
 		expect(byTitle(records, 'Entrega confirmada')?.text).toBe(
 			'Tu trabajo quedó registrado con su explicación, configuración, resultados y ayudas. La valoración académica queda pendiente de revisión docente.',
+		)
+	})
+
+	it('emits diagnosis, intervention and checks guidance from the saved diagnosis draft in the current flow', () => {
+		const facts = andinaPayNotificationFacts(
+			apSnapshot({
+				noticeRead: true,
+				work: {
+					briefingAcknowledged: true,
+					diagnosisDraft: 'Una hipótesis inicial guardada como borrador.',
+				},
+			}),
+			{ attemptId: ATTEMPT.attemptId, hasNotes: true },
+		)
+		expect(facts.map((fact) => fact.title)).toEqual(
+			expect.arrayContaining([
+				'Explicación inicial',
+				'Explicación registrada',
+				'Intervención',
+				'Comprobaciones',
+			]),
+		)
+	})
+
+	it('does not emit decision or service configuration notices when saving intervention notes', () => {
+		const persistence = apPersistence({ receipts: [receipt('diagnosis')] })
+		const base = apSnapshot({
+			noticeRead: true,
+			persistence,
+			state: { sealedDiagnosis: 'Una hipótesis inicial' },
+		})
+		const before = andinaPayNotificationFacts(base, ATTEMPT)
+		const savedNote = andinaPayNotificationFacts(
+			apSnapshot({
+				noticeRead: true,
+				persistence,
+				state: { sealedDiagnosis: 'Una hipótesis inicial' },
+				work: {
+					decision: 'Conservaré las operaciones legítimas.',
+					interventionReady: true,
+				},
+			}),
+			ATTEMPT,
+		)
+		const titles = savedNote.map((fact) => fact.title)
+		expect(titles).not.toContain('Decisión guardada')
+		expect(titles).not.toContain('Configuración guardada')
+		expect(titles).not.toContain('Configuración aplicada en el servicio')
+		expect(titles).not.toContain('Configuración pendiente en el servicio')
+		expect(savedNote.map((fact) => fact.id)).toEqual(
+			before.map((fact) => fact.id),
 		)
 	})
 
@@ -636,352 +688,265 @@ describe('AndinaPay natural messages', () => {
 })
 
 describe('BibliotecaViva natural messages', () => {
-	it('starts with the report, acknowledges the mail, then orients to the materials before asking for an explanation', () => {
+	it('emits only the initial notice and its read confirmation', () => {
 		let records = mergeBv([], bvSnapshot())
-		expect(visible(records)).toEqual(['Reporte de la biblioteca'])
-		expect(byTitle(records, 'Reporte de la biblioteca')?.text).toBe(
-			'La bibliotecaria nos dejó un reporte sobre resultados inesperados en el historial de préstamos. Revisa el mensaje en Correo, en el PC de BibliotecaViva.',
+		expect(visible(records)).toEqual(['Nuevo mensaje de la biblioteca'])
+		expect(byTitle(records, 'Nuevo mensaje de la biblioteca')?.text).toBe(
+			'Hay un aviso sobre el historial de préstamos. Puedes leerlo en Correo, en el PC de BibliotecaViva.',
 		)
 
 		records = mergeBv(records, bvSnapshot({ state: { noticeRead: true } }))
 		expect(visible(records)).toEqual([
-			'Reporte de la biblioteca',
-			'Reporte consultado',
-			'Materiales del caso',
+			'Nuevo mensaje de la biblioteca',
+			'Aviso consultado',
 		])
-		expect(byTitle(records, 'Reporte consultado')?.text).toContain(
-			'Veo que ya revisaste el reporte de la biblioteca',
-		)
-		expect(visible(records)).not.toContain('Explicación inicial')
-
-		records = mergeBv(
-			records,
-			bvSnapshot({
-				state: { noticeRead: true },
-				work: { briefingAcknowledged: true },
-			}),
-		)
-		expect(visible(records)).toContain('Explicación inicial')
-		expect(byTitle(records, 'Explicación inicial')?.text).not.toMatch(
-			/Partida|fase|expediente|inyección|concatenación|parametrizada/i,
-		)
-	})
-
-	it('walks the nominal flow and only confirms behaviour from the applied revision', () => {
-		const applied = revision(1, 'R1')
-		const routine = execution({ id: 'BV-018', revisionId: 'R1' })
-		const reported = execution({
-			id: 'BV-019',
-			title: BV_REPORT_TITLE,
-			revisionId: 'R1',
-			rows: [],
+		expect(byTitle(records, 'Aviso consultado')).toMatchObject({
+			tone: 'confirmed',
+			text: 'Ya consultaste el aviso de la biblioteca.',
 		})
-		let records = mergeBv([], bvSnapshot({ state: { noticeRead: true } }))
 
-		const persistence = bvPersistence({ receipts: [receipt('diagnosis')] })
-		records = mergeBv(
-			records,
-			bvSnapshot({
-				persistence,
-				state: { noticeRead: true, sealedDiagnosis: 'Diagnóstico inicial' },
-			}),
-		)
-		expect(visible(records)).toEqual([
-			'Reporte consultado',
-			'Materiales del caso',
-			'Explicación registrada',
-			'Intervención',
-		])
-
-		records = mergeBv(
-			records,
-			bvSnapshot({
-				persistence,
-				state: {
-					noticeRead: true,
-					sealedDiagnosis: 'Diagnóstico inicial',
-					appliedRevision: applied,
-					executions: [routine, reported],
-				},
-				work: {
-					decision: 'Aplicaré una revisión del bloque.',
-					interventionReady: true,
-					selectedRoutineExecutionId: routine.id,
-					selectedReportExecutionId: reported.id,
-				},
-			}),
-		)
-		expect(visible(records)).toEqual([
-			'Reporte consultado',
-			'Materiales del caso',
-			'Explicación registrada',
-			'Intervención',
-			'Intervención preparada',
-			'Comprobaciones',
-			'Búsqueda sin préstamos ajenos',
-			'Búsqueda sin resultados',
-			'Comportamiento comprobado',
-		])
-
-		const technicalPersistence = bvPersistence({
-			receipts: [receipt('diagnosis'), receipt('technical', 2)],
-		})
-		records = mergeBv(
-			records,
-			bvSnapshot({
-				persistence: technicalPersistence,
-				state: {
-					noticeRead: true,
-					sealedDiagnosis: 'Diagnóstico inicial',
-					appliedRevision: applied,
-					executions: [routine, reported],
-					artifactSubmitted: true,
-				},
-				work: {
-					decision: 'Aplicaré una revisión del bloque.',
-					interventionReady: true,
-					interpretation: 'Los resultados conservan la búsqueda habitual.',
-					selectedRoutineExecutionId: routine.id,
-					selectedReportExecutionId: reported.id,
-				},
-			}),
-		)
-		expect(visible(records)).toContain('Versión técnica recibida')
-		expect(visible(records)).toContain('Informe final')
-	})
-
-	it('does not confirm an intervention when a saved revision was never applied', () => {
-		const facts = bibliotecaVivaNotificationFacts(
-			bvSnapshot({
-				persistence: bvPersistence({ receipts: [receipt('diagnosis')] }),
-				state: {
-					noticeRead: true,
-					sealedDiagnosis: 'Diagnóstico',
-					savedRevision: revision(1, 'R1'),
-					appliedRevision: revision(0, 'R0'),
-				},
-				work: { decision: 'Una decisión', interventionReady: false },
-			}),
-			ATTEMPT,
-		)
-		expect(facts.map((fact) => fact.title)).not.toContain(
-			'Intervención preparada',
-		)
-		expect(facts.map((fact) => fact.title)).not.toContain(
-			'Comportamiento comprobado',
-		)
-		expect(facts.find((fact) => fact.title === 'Intervención')?.pending).toBe(
-			true,
-		)
-	})
-
-	it('keeps empty or failed searches as factual results without a correction verdict', () => {
-		const applied = revision(1, 'R1')
-		const empty = execution({ id: 'BV-020', rows: [], revisionId: 'R1' })
-		const error = execution({
-			id: 'BV-021',
-			status: 'query_error',
-			rows: [],
-			revisionId: 'R1',
-		})
-		const technical = execution({
-			id: 'BV-022',
-			status: 'technical_error',
-			rows: [],
-			revisionId: 'R1',
-		})
 		const facts = bibliotecaVivaNotificationFacts(
 			bvSnapshot({
 				state: {
 					noticeRead: true,
-					appliedRevision: applied,
-					executions: [empty, error, technical],
-				},
-				work: {
-					selectedRoutineExecutionId: empty.id,
-					selectedReportExecutionId: error.id,
-				},
-			}),
-			ATTEMPT,
-		)
-		expect(facts.map((fact) => fact.title)).not.toContain(
-			'Comportamiento comprobado',
-		)
-		expect(
-			facts.find((fact) => fact.title === 'Búsqueda sin resultados')?.text,
-		).toContain('no confirma por sí solo')
-		expect(
-			facts.find((fact) => fact.title === 'Búsqueda con error')?.text,
-		).toBe(
-			'La búsqueda no pudo completarse. Este resultado no demuestra que el comportamiento reportado esté corregido.',
-		)
-		expect(
-			facts.find((fact) => fact.title === 'Incidencia técnica'),
-		).toBeDefined()
-		expect(
-			facts.filter((fact) => fact.id.startsWith('bv:search:')),
-		).toHaveLength(3)
-	})
-
-	it('never attributes preloaded seed executions to the student', () => {
-		const facts = bibliotecaVivaNotificationFacts(
-			bvSnapshot({
-				state: {
-					noticeRead: true,
+					appliedRevision: revision(1, 'R1'),
+					executions: [execution({ id: 'BV-018', revisionId: 'R1' })],
 					seedReady: true,
-					executions: [
-						execution({
-							id: 'BV-015',
-							origin: 'seed',
-							rows: [loan(1004, 'S102')],
-							revisionId: 'R0',
-							revisionNumber: 0,
-						}),
-					],
-				},
-			}),
-			ATTEMPT,
-		)
-		expect(facts.some((fact) => fact.id.startsWith('bv:search:'))).toBe(false)
-		expect(facts.map((fact) => fact.title)).not.toContain(
-			'Préstamos ajenos en el resultado',
-		)
-	})
-
-	it('keeps old-version results from verifying a newly applied revision', () => {
-		const applied = revision(2, 'R2')
-		const oldRoutine = execution({ id: 'BV-018', revisionId: 'R1' })
-		const oldReport = execution({
-			id: 'BV-019',
-			title: BV_REPORT_TITLE,
-			revisionId: 'R1',
-			rows: [],
-		})
-		const stale = bibliotecaVivaNotificationFacts(
-			bvSnapshot({
-				state: {
-					noticeRead: true,
-					appliedRevision: applied,
-					executions: [oldRoutine, oldReport],
-				},
-				work: {
-					selectedRoutineExecutionId: oldRoutine.id,
-					selectedReportExecutionId: oldReport.id,
-				},
-			}),
-			ATTEMPT,
-		)
-		expect(stale.map((fact) => fact.title)).not.toContain(
-			'Comportamiento comprobado',
-		)
-		expect(
-			stale.find((fact) => fact.title === 'Revisión nueva aplicada'),
-		).toMatchObject({
-			pending: true,
-			revision: 'R2',
-		})
-		expect(
-			stale.find((fact) => fact.id === `bv:search:${oldRoutine.id}`)?.text,
-		).toContain('En la revisión anterior')
-
-		const freshRoutine = execution({ id: 'BV-020', revisionId: 'R2' })
-		const freshReport = execution({
-			id: 'BV-021',
-			title: BV_REPORT_TITLE,
-			revisionId: 'R2',
-			rows: [],
-		})
-		const fresh = bibliotecaVivaNotificationFacts(
-			bvSnapshot({
-				state: {
-					noticeRead: true,
-					appliedRevision: applied,
-					executions: [oldRoutine, oldReport, freshRoutine, freshReport],
-				},
-				work: {
-					selectedRoutineExecutionId: freshRoutine.id,
-					selectedReportExecutionId: freshReport.id,
-				},
-			}),
-			ATTEMPT,
-		)
-		expect(fresh.map((fact) => fact.title)).toContain(
-			'Comportamiento comprobado',
-		)
-		expect(
-			fresh.find((fact) => fact.title === 'Revisión nueva aplicada')?.pending,
-		).toBe(false)
-		expect(
-			fresh.find((fact) => fact.id === `bv:search:${oldRoutine.id}`)?.text,
-		).toContain('En la revisión anterior')
-	})
-
-	it('holds technical reception and closure until their confirmations arrive', () => {
-		const applied = revision(1, 'R1')
-		const pending = bibliotecaVivaNotificationFacts(
-			bvSnapshot({
-				persistence: bvPersistence({ pendingCheckpoint: 'technical' }),
-				state: {
-					noticeRead: true,
-					appliedRevision: applied,
-					artifactSubmitted: true,
-				},
-				work: {
-					decision: 'Una decisión',
-					interventionReady: true,
-					submittedAt: AT,
-				},
-			}),
-			ATTEMPT,
-		)
-		expect(pending.map((fact) => fact.title)).toContain(
-			'Confirmación pendiente',
-		)
-		expect(pending.map((fact) => fact.title)).not.toContain(
-			'Versión técnica recibida',
-		)
-
-		const received = bibliotecaVivaNotificationFacts(
-			bvSnapshot({
-				persistence: bvPersistence({
-					receipts: [receipt('diagnosis'), receipt('technical', 2)],
-				}),
-				state: {
-					noticeRead: true,
-					appliedRevision: applied,
-					artifactSubmitted: true,
-				},
-				work: { decision: 'Una decisión', interventionReady: true },
-			}),
-			ATTEMPT,
-		)
-		expect(
-			received.find((fact) => fact.title === 'Versión técnica recibida')?.tone,
-		).toBe('confirmed')
-
-		const report = bibliotecaVivaNotificationFacts(
-			bvSnapshot({
-				persistence: bvPersistence({
-					receipts: [
-						receipt('diagnosis'),
-						receipt('technical', 2),
-						receipt('report', 3),
-					],
-				}),
-				state: {
-					noticeRead: true,
-					appliedRevision: applied,
-					artifactSubmitted: true,
 					reportSubmitted: true,
 				},
-				work: { decision: 'Una decisión', interventionReady: true },
+				work: {
+					decision: 'Una decisión.',
+					briefingAcknowledged: true,
+					interventionReady: true,
+				},
 			}),
-			ATTEMPT,
+			{ attemptId: 'attempt-1', explored: true },
+		)
+		expect(facts.map((fact) => fact.title)).toEqual([
+			'Aviso consultado',
+			'Cambio aplicado',
+		])
+		expect(facts.some((fact) => fact.id.startsWith('bv:search:'))).toBe(false)
+	})
+
+	it('confirms the four persisted milestones with exact texts and independent evidence', () => {
+		const conditions = [
+			{
+				conditionId: 'saved_version' as const,
+				status: 'not_met' as const,
+				summary: 'Hay un cambio guardado que el portal todavía no usa.',
+			},
+		]
+		const review: BvReview = {
+			reviewId: 'review-1',
+			at: AT,
+			verifierVersion: 'bibliotecaviva-review-2',
+			dataVersion: 'bibliotecaviva-simple-fixtures-1',
+			appliedRevisionId: 'R1',
+			appliedRevisionNumber: 1,
+			savedRevisionId: null,
+			configurationSignature: 'signature',
+			conditions,
+			incidents: [],
+			revision: 1,
+		}
+		const snapshot = bvSnapshot({
+			state: {
+				noticeRead: false,
+				appliedRevision: revision(1, 'R1'),
+				reviews: [review],
+				reportSubmitted: true,
+			},
+			work: { diagnosisDraft: 'La consulta concatena el título.' },
+			persistence: bvPersistence({
+				receipts: [receipt('report', 4)],
+				finalReceipt: { id: 'delivery-1', contentHash: 'sha256:x' },
+			}),
+		})
+
+		const facts = bibliotecaVivaNotificationFacts(snapshot, ATTEMPT)
+		expect(facts.map((fact) => fact.id)).toEqual([
+			'bv:notice',
+			'bv:diagnosis-saved',
+			'bv:change-applied',
+			'bv:review-registered',
+			'bv:delivery-received',
+		])
+		expect(facts.map((fact) => fact.title)).toEqual([
+			'Nuevo mensaje de la biblioteca',
+			'Diagnóstico guardado',
+			'Cambio aplicado',
+			'Comprobación registrada',
+			'Entrega recibida',
+		])
+		expect(
+			facts.find((fact) => fact.id === 'bv:diagnosis-saved'),
+		).toMatchObject({
+			tone: 'confirmed',
+			text: 'Tu explicación quedó guardada en Partida. Puedes actualizarla mientras el intento siga abierto.',
+		})
+		expect(facts.find((fact) => fact.id === 'bv:change-applied')).toMatchObject(
+			{
+				tone: 'confirmed',
+				text: 'El servicio web de BibliotecaViva ya usa el cambio que guardaste en Visual Studio Code.',
+			},
 		)
 		expect(
-			report.find((fact) => fact.title === 'Cierre pendiente')?.pending,
-		).toBe(true)
-		expect(report.map((fact) => fact.title)).not.toContain('Entrega completa')
+			facts.find((fact) => fact.id === 'bv:review-registered'),
+		).toMatchObject({
+			tone: 'confirmed',
+			text: 'Veo que acabas de realizar una comprobación. Revisa que todo esté bien.',
+		})
+		expect(
+			facts.find((fact) => fact.id === 'bv:delivery-received'),
+		).toMatchObject({
+			tone: 'confirmed',
+			text: 'Recibimos tu informe y el trabajo que presentaste.',
+		})
+
+		const first = mergeBv([], snapshot)
+		expect(visible(first)).toEqual([
+			'Nuevo mensaje de la biblioteca',
+			'Diagnóstico guardado',
+			'Cambio aplicado',
+			'Comprobación registrada',
+			'Entrega recibida',
+		])
+		expect(mergeBv(first, snapshot)).toEqual(first)
+		for (const id of BIBLIOTECAVIVA_MILESTONE_IDS) {
+			expect(
+				BIBLIOTECAVIVA_RESOLVED_PREFIXES.some((prefix) =>
+					id.startsWith(prefix),
+				),
+			).toBe(false)
+		}
+	})
+
+	it('omits each confirmation until its own persisted evidence exists', () => {
+		const ids = (snapshot: BibliotecaVivaSnapshot) =>
+			bibliotecaVivaNotificationFacts(snapshot, ATTEMPT).map((fact) => fact.id)
+
+		expect(ids(bvSnapshot({ state: { noticeRead: true } }))).toEqual([
+			'bv:mail-read',
+		])
+		expect(
+			ids(
+				bvSnapshot({
+					state: { noticeRead: true },
+					work: { diagnosisDraft: '   ' },
+				}),
+			),
+		).not.toContain('bv:diagnosis-saved')
+		expect(
+			ids({
+				...bvSnapshot({
+					state: { noticeRead: true },
+					work: { diagnosisDraft: 'Diagnóstico.' },
+				}),
+				storageError: 'No se pudo guardar tu trabajo en este equipo.',
+			}),
+		).not.toContain('bv:diagnosis-saved')
+		expect(
+			ids(
+				bvSnapshot({
+					state: { noticeRead: true },
+					work: { diagnosisDraft: 'Diagnóstico.' },
+					persistence: bvPersistence({ status: 'pending' }),
+				}),
+			),
+		).not.toContain('bv:diagnosis-saved')
+		expect(
+			ids(
+				bvSnapshot({
+					state: {
+						noticeRead: true,
+						appliedRevision: revision(1, 'R1'),
+					},
+				}),
+			),
+		).toContain('bv:change-applied')
+
+		const incidentReview: BvReview = {
+			reviewId: 'review-1',
+			at: AT,
+			verifierVersion: 'bibliotecaviva-review-2',
+			dataVersion: 'bibliotecaviva-simple-fixtures-1',
+			appliedRevisionId: 'R0',
+			appliedRevisionNumber: 0,
+			savedRevisionId: null,
+			configurationSignature: 'signature',
+			conditions: [],
+			incidents: [
+				{
+					conditionId: 'privacy',
+					source: 'client',
+					detail: 'Fallo del simulador.',
+				},
+			],
+			revision: 1,
+		}
+		expect(
+			ids(
+				bvSnapshot({
+					state: { noticeRead: true, reviews: [incidentReview] },
+				}),
+			),
+		).not.toContain('bv:review-registered')
+
+		const reportReceipt = receipt('report', 4)
+		expect(
+			ids(
+				bvSnapshot({
+					state: { noticeRead: true, reportSubmitted: true },
+					persistence: bvPersistence({
+						receipts: [reportReceipt],
+						finalReceipt: null,
+					}),
+				}),
+			),
+		).not.toContain('bv:delivery-received')
+		expect(
+			ids(
+				bvSnapshot({
+					state: { noticeRead: true, reportSubmitted: true },
+					persistence: bvPersistence({
+						receipts: [],
+						finalReceipt: { id: 'delivery-1', contentHash: 'sha256:x' },
+					}),
+				}),
+			),
+		).not.toContain('bv:delivery-received')
+		expect(
+			ids(
+				bvSnapshot({
+					state: { noticeRead: true, reportSubmitted: true },
+					persistence: bvPersistence({
+						receipts: [reportReceipt],
+						finalReceipt: { id: 'delivery-1', contentHash: 'sha256:x' },
+					}),
+				}),
+			),
+		).toContain('bv:delivery-received')
+	})
+
+	it('does not repeat an emitted notice when text or reload changes', () => {
+		const first = mergeBv([], bvSnapshot())
+		const reloaded = mergeBv(first, bvSnapshot())
+		expect(reloaded).toEqual(first)
+		const changedText = mergeBv(reloaded, bvSnapshot(), [
+			{
+				id: 'bv:notice',
+				order: 10,
+				tone: 'pending',
+				title: 'Nuevo mensaje de la biblioteca',
+				text: 'Texto nuevo del aviso.',
+				occurredAt: null,
+				revision: null,
+				pending: true,
+			},
+		])
+		expect(changedText.map((record) => record.id)).toEqual(['bv:notice'])
+		expect(changedText[0]?.recordedAt).toBe(first[0]?.recordedAt)
 	})
 })
 
@@ -1005,7 +970,7 @@ describe('feed presentation', () => {
 })
 
 describe('exploration gate and attempt binding', () => {
-	it('asks for the initial explanation only after a case resource was opened', () => {
+	it('keeps case exploration detection and asks for the initial explanation only after the first note', () => {
 		const toolEvent = (type: string, toolId: string) => ({
 			type,
 			payload: { toolId },
@@ -1045,20 +1010,19 @@ describe('exploration gate and attempt binding', () => {
 			noticeRead: true,
 			work: { briefingAcknowledged: true },
 		})
-		const withoutExploration = andinaPayNotificationFacts(briefing, {
-			...ATTEMPT,
-			explored: false,
-		})
-		expect(withoutExploration.map((fact) => fact.title)).not.toContain(
-			'Explicación inicial',
-		)
-		const withExploration = andinaPayNotificationFacts(briefing, {
+		const withoutNote = andinaPayNotificationFacts(briefing, {
 			...ATTEMPT,
 			explored: true,
+			hasNotes: false,
 		})
-		expect(withExploration.map((fact) => fact.title)).toContain(
+		expect(withoutNote.map((fact) => fact.title)).not.toContain(
 			'Explicación inicial',
 		)
+		const withNote = andinaPayNotificationFacts(briefing, {
+			...ATTEMPT,
+			hasNotes: true,
+		})
+		expect(withNote.map((fact) => fact.title)).toContain('Explicación inicial')
 	})
 
 	it('only derives messages when the case snapshot belongs to the current attempt', () => {

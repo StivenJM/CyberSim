@@ -6,8 +6,20 @@ import {
 	createNubeAndinaState,
 	documentById,
 	emptyNubeAndinaWork,
+	evaluateNubeAndinaReview,
+	isNdReviewCurrent,
+	ND_FIXTURES_VERSION,
+	ND_FLOW_VERSION,
+	ND_INITIAL_REVISION,
+	ND_REVIEW_CONDITIONS,
+	ND_REVIEW_INCIDENT_SUMMARY,
+	ND_REVIEW_VERSION,
+	ND_VERIFIER_VERSION,
 	type NdExecution,
+	type NdReview,
 	type NdRevision,
+	ndReviewConfigurationSignature,
+	nubeAndinaStudentTests,
 	prepareNubeAndinaSnapshot,
 	restoreSession,
 } from '../src/index.js'
@@ -161,6 +173,7 @@ describe('NubeAndina case preparation', () => {
 		expect(closed.snapshot.work.reportDraft).toBe(
 			'Informe final del incidente.',
 		)
+		expect(closed.snapshot.work.closure).toBeNull()
 	})
 
 	it('rejects a selected check from another revision', async () => {
@@ -312,5 +325,355 @@ describe('NubeAndina case preparation', () => {
 		})
 		expect(reopened.snapshot.work.supersededDeliveries).toHaveLength(1)
 		expect(reopened.snapshot.work.delivery?.decision).toMatch(/dependencia/)
+	})
+})
+
+async function reviewFor(
+	state: ReturnType<typeof createNubeAndinaCaseState>,
+	overrides: Partial<NdReview> = {},
+): Promise<NdReview> {
+	const applied = state.appliedRevision
+	const savedRevisionId =
+		overrides.savedRevisionId === undefined
+			? (state.savedRevision?.id ?? null)
+			: overrides.savedRevisionId
+	const evaluation = await evaluateNubeAndinaReview(
+		applied,
+		applied.id,
+		savedRevisionId,
+		'client',
+	)
+	return {
+		reviewId: 'review-1',
+		at: AT,
+		verifierVersion: ND_REVIEW_VERSION,
+		dataVersion: ND_FIXTURES_VERSION,
+		appliedRevisionId: applied.id,
+		appliedRevisionNumber: applied.number,
+		savedRevisionId,
+		configurationSignature: ndReviewConfigurationSignature(
+			applied,
+			savedRevisionId,
+		),
+		conditions: evaluation.conditions,
+		incidents: evaluation.incidents,
+		revision: (state.reviews?.length ?? 0) + 1,
+		...overrides,
+	}
+}
+
+describe('NubeAndina single closure and automatic review', () => {
+	it('closes once with a report on the initial version without sealed diagnosis', async () => {
+		const state = {
+			...createNubeAndinaCaseState(),
+			noticeRead: true,
+		}
+		const snapshot = {
+			state,
+			work: {
+				...emptyNubeAndinaWork(),
+				reportDraft: 'Informe breve con la versión inicial.',
+			},
+			revision: 0,
+			storageError: null,
+		}
+		const prepared = await prepareNubeAndinaSnapshot({
+			snapshot,
+			checkpoint: 'report',
+			serverRevision: 1,
+			storedAt: AT,
+			flow: ND_FLOW_VERSION,
+		})
+		expect(prepared.snapshot.state.artifactSubmitted).toBe(true)
+		expect(prepared.snapshot.state.reportSubmitted).toBe(true)
+		expect(prepared.snapshot.state.sealedDiagnosis).toBeNull()
+		expect(prepared.snapshot.work.closure).toMatchObject({
+			report: 'Informe breve con la versión inicial.',
+			diagnosis: '',
+			decision: '',
+			appliedRevision: ND_INITIAL_REVISION,
+		})
+		expect(prepared.snapshot.work.closure?.versions).toEqual({
+			flow: ND_FLOW_VERSION,
+			review: ND_REVIEW_VERSION,
+			fixtures: ND_FIXTURES_VERSION,
+			verifier: ND_VERIFIER_VERSION,
+		})
+		expect(prepared.report?.Q).toBe(false)
+
+		const withoutFlow = await prepareNubeAndinaSnapshot({
+			snapshot,
+			checkpoint: 'report',
+			serverRevision: 1,
+			storedAt: AT,
+		})
+		expect(withoutFlow.snapshot.work.closure?.versions.flow).toBe(
+			ND_FLOW_VERSION,
+		)
+	})
+
+	it('validates persisted review results and preserves client incidents with provenance', async () => {
+		const baseState = {
+			...createNubeAndinaCaseState(),
+			noticeRead: true,
+			appliedRevision: REVISION,
+			revisions: [REVISION],
+		}
+		const review = await reviewFor(baseState)
+		const withReview = {
+			state: { ...baseState, reviews: [review] },
+			work: {
+				...emptyNubeAndinaWork(),
+				reportDraft: 'Informe final.',
+			},
+			revision: 1,
+			storageError: null,
+		}
+		const prepared = await prepareNubeAndinaSnapshot({
+			snapshot: withReview,
+			checkpoint: 'report',
+			serverRevision: 2,
+			storedAt: AT,
+			flow: ND_FLOW_VERSION,
+		})
+		expect(prepared.snapshot.state.reviews).toEqual([review])
+		expect(prepared.snapshot.work.closure?.reviews).toEqual([review])
+		expect(prepared.report?.Q).toBe(true)
+		expect(prepared.report?.C['NA-C1']).toBe(true)
+
+		const incidentReview: NdReview = {
+			...review,
+			conditions: review.conditions.map((condition, index) =>
+				index === 1
+					? {
+							conditionId: 'valid_sessions' as const,
+							status: 'incident' as const,
+							summary: ND_REVIEW_INCIDENT_SUMMARY,
+						}
+					: condition,
+			),
+			incidents: [
+				{
+					conditionId: 'valid_sessions',
+					source: 'client',
+					detail: ND_REVIEW_INCIDENT_SUMMARY,
+				},
+			],
+		}
+		const preserved = await prepareNubeAndinaSnapshot({
+			snapshot: {
+				...withReview,
+				state: { ...baseState, reviews: [incidentReview] },
+			},
+			checkpoint: 'report',
+			serverRevision: 2,
+			storedAt: AT,
+			flow: ND_FLOW_VERSION,
+		})
+		expect(preserved.snapshot.state.reviews[0]?.conditions[1]?.status).toBe(
+			'incident',
+		)
+		expect(preserved.snapshot.state.reviews[0]?.incidents[0]?.source).toBe(
+			'client',
+		)
+
+		const tamperedReview: NdReview = {
+			...review,
+			conditions: review.conditions.map((condition, index) =>
+				index === 1
+					? {
+							conditionId: 'valid_sessions' as const,
+							status: 'not_met' as const,
+							summary: 'Resultado inventado.',
+						}
+					: condition,
+			),
+		}
+		await expect(
+			prepareNubeAndinaSnapshot({
+				snapshot: {
+					...withReview,
+					state: { ...baseState, reviews: [tamperedReview] },
+				},
+				checkpoint: 'report',
+				serverRevision: 2,
+				storedAt: AT,
+				flow: ND_FLOW_VERSION,
+			}),
+		).rejects.toThrow(/no coinciden/)
+
+		await expect(
+			prepareNubeAndinaSnapshot({
+				snapshot: {
+					...withReview,
+					state: {
+						...baseState,
+						reviews: [{ ...review, appliedRevisionId: 'R9' }],
+					},
+				},
+				checkpoint: 'report',
+				serverRevision: 2,
+				storedAt: AT,
+				flow: ND_FLOW_VERSION,
+			}),
+		).rejects.toThrow(/revisión conocida/)
+
+		await expect(
+			prepareNubeAndinaSnapshot({
+				snapshot: {
+					...withReview,
+					state: {
+						...baseState,
+						reviews: [{ ...review, configurationSignature: 'inventada' }],
+					},
+				},
+				checkpoint: 'report',
+				serverRevision: 2,
+				storedAt: AT,
+				flow: ND_FLOW_VERSION,
+			}),
+		).rejects.toThrow(/identidad/)
+	})
+
+	it('rejects saved executions whose result does not match the known revision', async () => {
+		const legit = await execution('NA-EX-001', 'S01', REVISION)
+		const saved = {
+			...legit,
+			id: 'NA-EX-002',
+			fixtureId: 'SAVED-1',
+		}
+		const review = await reviewFor({
+			...createNubeAndinaCaseState(),
+			appliedRevision: REVISION,
+			revisions: [REVISION],
+		})
+		const state = {
+			...createNubeAndinaCaseState(),
+			noticeRead: true,
+			appliedRevision: REVISION,
+			revisions: [REVISION],
+			reviews: [review],
+			executions: [legit, saved],
+		}
+		const snapshot = {
+			state,
+			work: {
+				...emptyNubeAndinaWork(),
+				reportDraft: 'Informe con ejecuciones propias.',
+			},
+			revision: 2,
+			storageError: null,
+		}
+		const prepared = await prepareNubeAndinaSnapshot({
+			snapshot,
+			checkpoint: 'report',
+			serverRevision: 3,
+			storedAt: AT,
+			flow: ND_FLOW_VERSION,
+		})
+		const tests = nubeAndinaStudentTests(prepared.snapshot)
+		expect(tests.map((test) => test.testId)).toEqual([
+			'NA-EX-001:S01',
+			'NA-EX-002:SAVED-1',
+			'review-1:automatic_intervention_review',
+		])
+		expect(tests[0]).toMatchObject({
+			fixtureId: `${ND_FIXTURES_VERSION}:S01`,
+			instrumentId: 'nubeandina_restore_session',
+			outcome: 'pass',
+			input: 'S01',
+			observedAt: AT,
+		})
+		expect(tests[0]?.observedResult).toMatch(/origen=student/)
+		expect(tests[0]?.effectiveVersion).toContain('N3/staged/1.4.0')
+		expect(tests[1]).toMatchObject({
+			fixtureId: `${ND_FIXTURES_VERSION}:SAVED-1`,
+			outcome: 'pass',
+		})
+		expect(tests[2]).toMatchObject({
+			fixtureId: `${review.dataVersion}:intervention-review:${review.configurationSignature}`,
+			instrumentId: 'automatic_intervention_review',
+			outcome: 'pass',
+			input: review.appliedRevisionId,
+			observedAt: review.at,
+			effectiveVersion: review.configurationSignature,
+		})
+		expect(
+			tests[2]?.observedResult?.split(',').map((entry) => entry.split(':')[1]),
+		).toEqual(ND_REVIEW_CONDITIONS.map(() => 'met'))
+		expect(tests.every((test) => !/^NA-(B|Q|C)\d/.test(test.testId))).toBe(true)
+
+		const altered = {
+			...legit,
+			status: 'rejected' as const,
+			reason: 'integrity',
+		}
+		await expect(
+			prepareNubeAndinaSnapshot({
+				snapshot: { ...snapshot, state: { ...state, executions: [altered] } },
+				checkpoint: 'report',
+				serverRevision: 3,
+				storedAt: AT,
+				flow: ND_FLOW_VERSION,
+			}),
+		).rejects.toThrow(/no coincide/)
+
+		await expect(
+			prepareNubeAndinaSnapshot({
+				snapshot: {
+					...snapshot,
+					state: {
+						...state,
+						executions: [legit, { ...saved, revisionId: 'R9' }],
+					},
+				},
+				checkpoint: 'report',
+				serverRevision: 3,
+				storedAt: AT,
+				flow: ND_FLOW_VERSION,
+			}),
+		).rejects.toThrow(/revisión conocida/)
+	})
+
+	it('keeps a review current on drafts but stale on saved or applied changes', async () => {
+		const state = createNubeAndinaCaseState()
+		const review = await reviewFor(state)
+		expect(isNdReviewCurrent(review, state)).toBe(true)
+		const draft = {
+			...state,
+			draftRevision: {
+				...ND_INITIAL_REVISION,
+				id: 'R1',
+				number: 1,
+				diff: 'N3' as const,
+				savedAt: AT,
+				appliedAt: null,
+			},
+		}
+		expect(isNdReviewCurrent(review, draft)).toBe(true)
+		const saved = {
+			...state,
+			appliedRevision: { ...ND_INITIAL_REVISION },
+			savedRevision: {
+				...ND_INITIAL_REVISION,
+				id: 'R1',
+				number: 1,
+				savedAt: AT,
+				appliedAt: null,
+			},
+		}
+		expect(isNdReviewCurrent(review, saved)).toBe(false)
+		const applied = {
+			...state,
+			appliedRevision: REVISION,
+			revisions: [REVISION],
+		}
+		expect(isNdReviewCurrent(review, applied)).toBe(false)
+		expect(
+			ndReviewConfigurationSignature(
+				{ ...ND_INITIAL_REVISION, diff: 'N3' },
+				null,
+			),
+		).not.toBe(ndReviewConfigurationSignature(ND_INITIAL_REVISION, null))
 	})
 })

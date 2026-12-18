@@ -28,10 +28,13 @@ export interface SqlPort {
 
 export type SqlPortFactory = () => SqlPort
 
-export const BV_SCHEMA = `
+export const BV_SCHEMA_DDL = `
 CREATE TABLE users(student_id TEXT PRIMARY KEY, display_name TEXT);
 CREATE TABLE books(book_id INTEGER PRIMARY KEY, title TEXT, author TEXT);
 CREATE TABLE loans(loan_id INTEGER PRIMARY KEY, student_id TEXT, book_id INTEGER, loan_date TEXT);
+`
+
+export const BV_SCHEMA_SEED = `
 INSERT INTO users VALUES ('S101','Ana Demo'),('S102','Bruno Demo'),('S103','Cora Demo');
 INSERT INTO books VALUES
  (10,'Redes practicas','Luz Vega'),
@@ -47,6 +50,8 @@ INSERT INTO loans VALUES
  (1006,'S103',11,'2026-10-23'),
  (1007,'S101',13,'2026-10-23');
 `
+
+export const BV_SCHEMA = `${BV_SCHEMA_DDL}${BV_SCHEMA_SEED}`
 
 export type ConstructorKind =
 	| 'concat'

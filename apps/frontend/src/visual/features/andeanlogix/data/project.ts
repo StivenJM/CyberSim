@@ -24,7 +24,7 @@ export const AL_PROJECT_FILES = [
 	AL_INCIDENT_SHIPMENTS_PATH,
 ] as const
 
-export const AL_README = `Este proyecto representa el servicio de AndeanLogix para el caso de revisión. El seguimiento utiliza el puerto 8080 y el panel interno el 9090. La política de funciones está en el expediente. Puedes consultar código, configuración y registros; las modificaciones se preparan mediante alternativas acotadas. Guardar conserva una revisión y aplicar hace que las siguientes pruebas la utilicen.`
+export const AL_README = `Este proyecto representa el servicio de AndeanLogix para el caso de revisión. El seguimiento utiliza el puerto 8080 y el panel interno el 9090. La política de funciones está en el expediente. Puedes consultar el código, la configuración y los registros del servicio; las alternativas describen cómo opera cada control. Los cambios se preparan en Configuración del servicio, dentro del portal.`
 
 export const AL_SESSIONS_CODE = `// src/session-registry.ts
 // Equivalente canónico del fixture sessions.json.
@@ -138,14 +138,14 @@ export const AL_POLICY_ROWS = [
 		effect: 'Únicamente SH-301.status pasa a cancelled.',
 	},
 	{
-		action: 'Reasignar ruta',
+		action: 'Cambiar ruta',
 		request: 'POST /admin/shipments/SH-302/route',
 		body: '{"route":"R3"}',
 		role: 'Operaciones / dispatcher',
 		effect: 'Únicamente SH-302.route pasa a R3.',
 	},
 	{
-		action: 'Restablecer credencial',
+		action: 'Restablecer acceso',
 		request: 'POST /admin/drivers/DR-7/credentials/reset',
 		body: '{"reason":"Prueba autorizada"}',
 		role: 'Soporte / support',
@@ -168,34 +168,40 @@ export const AL_HISTORICAL_SHIPMENTS = [
 
 export const AL_GUARD_ALTERNATIVES: readonly {
 	readonly value: AlGuard
+	readonly optionLabel: string
 	readonly title: string
 	readonly mechanism: string
 }[] = [
 	{
 		value: 'request_roles',
+		optionLabel: 'Opción 1',
 		title: 'Sesión y rol declarado en la petición',
 		mechanism:
 			'Todas requieren sesión. X-Role, si existe, determina el rol; si no, se usa el registrado.',
 	},
 	{
 		value: 'ui_only',
+		optionLabel: 'Opción 2',
 		title: 'Control de acceso de la interfaz',
 		mechanism: 'Mantiene el comportamiento inicial.',
 	},
 	{
 		value: 'server_roles',
+		optionLabel: 'Opción 3',
 		title: 'Sesión y política del servicio',
 		mechanism:
 			'Todas requieren sesión válida y permiso por acción usando el rol del registro confiable.',
 	},
 	{
 		value: 'cancel_only',
+		optionLabel: 'Opción 4',
 		title: 'Comprobación en cancelación',
 		mechanism:
 			'Verifica sesión y rol únicamente al cancelar. Las otras rutas mantienen su comportamiento inicial.',
 	},
 	{
 		value: 'session_only',
+		optionLabel: 'Opción 5',
 		title: 'Sesión en las funciones administrativas',
 		mechanism: 'Todas requieren sesión válida. Cualquier rol válido pasa.',
 	},
@@ -426,7 +432,7 @@ export const AL_SERVICE_OPTIONS = {
 	adminIngress: [
 		{ value: 'public_and_ops', label: 'Red pública y Operaciones' },
 		{ value: 'ops_only', label: 'Solo Operaciones' },
-		{ value: 'closed', label: 'Cerrar todos los accesos' },
+		{ value: 'closed', label: 'Sin acceso' },
 	],
 	adminService: [
 		{ value: true, label: 'Activo' },

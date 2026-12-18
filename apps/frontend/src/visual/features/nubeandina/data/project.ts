@@ -260,3 +260,8 @@ export const ND_FILE_CONTENTS: Readonly<Record<string, readonly string[]>> = {
 
 export const ND_EDIT_SCOPE =
 	'Puedes preparar una revisión del restaurador, de la publicación y de la dependencia del laboratorio. La política y los tipos son de consulta.'
+
+export const ND_RESTORE_TITLE = 'Restauración de sesiones'
+export const ND_PUBLISH_TITLE = 'Aplicación de cambios al espacio de trabajo'
+export const ND_PUBLICATION_TITLE = 'Cuándo se aplican los cambios'
+export const ND_DEPENDENCY_TITLE = 'Versión de la dependencia'

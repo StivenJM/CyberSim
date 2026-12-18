@@ -144,27 +144,42 @@ export function AndinaPayBancoWindow() {
 	)
 }
 
+interface VariableFeedback {
+	readonly kind: 'success' | 'error'
+	readonly text: string
+}
+
 function VariablesEntornoView() {
 	const { state, work, store } = useAndinaPayCase()
 	const environment = work.environment
 	const locked = state.reportSubmitted
 	const [drafts, setDrafts] = useState<Record<string, string>>({})
+	const [feedback, setFeedback] = useState<Record<string, VariableFeedback>>({})
 	const [busy, setBusy] = useState(false)
-	const [error, setError] = useState('')
 	const isEditing = (name: string) => Object.hasOwn(drafts, name)
+	const clearFeedback = (name: string) =>
+		setFeedback((previous) => {
+			if (!Object.hasOwn(previous, name)) return previous
+			const copy = { ...previous }
+			delete copy[name]
+			return copy
+		})
 	const startEdit = (name: string) => {
+		clearFeedback(name)
 		setDrafts((previous) => ({
 			...previous,
 			[name]: environment[name] ?? '',
 		}))
 	}
 	const save = async (name: string) => {
+		const previousValue = environment[name] ?? ''
+		const nextValue = drafts[name] ?? previousValue
 		const next = {
 			...environment,
-			[name]: drafts[name] ?? environment[name] ?? '',
+			[name]: nextValue,
 		}
 		setBusy(true)
-		setError('')
+		clearFeedback(name)
 		try {
 			await store.run({ kind: 'save_environment', environment: next })
 			store.updateWork({ environment: next })
@@ -173,12 +188,23 @@ function VariablesEntornoView() {
 				delete copy[name]
 				return copy
 			})
-		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause.message
-					: 'No se pudo guardar la variable de entorno.',
-			)
+			if (nextValue !== previousValue) {
+				setFeedback((previous) => ({
+					...previous,
+					[name]: {
+						kind: 'success',
+						text: `Guardaste el nuevo valor de ${name}.`,
+					},
+				}))
+			}
+		} catch {
+			setFeedback((previous) => ({
+				...previous,
+				[name]: {
+					kind: 'error',
+					text: `No se pudo guardar ${name}. Inténtalo de nuevo.`,
+				},
+			}))
 		} finally {
 			setBusy(false)
 		}
@@ -194,6 +220,8 @@ function VariablesEntornoView() {
 			<dl className={styles.envList}>
 				{ANDINAPAY_ENV_VARIABLES.map((variable) => {
 					const editing = isEditing(variable.name)
+					const rowFeedback = feedback[variable.name]
+					const feedbackId = `env-feedback-${variable.name}`
 					return (
 						<div key={variable.name} className={styles.envRow}>
 							<dt>
@@ -210,6 +238,7 @@ function VariablesEntornoView() {
 												: (environment[variable.name] ?? '')
 										}
 										readOnly={!editing || locked}
+										aria-describedby={rowFeedback ? feedbackId : undefined}
 										onChange={(event) =>
 											setDrafts((previous) => ({
 												...previous,
@@ -234,6 +263,19 @@ function VariablesEntornoView() {
 										</button>
 									</div>
 								</div>
+								{rowFeedback ? (
+									<p
+										id={feedbackId}
+										role={rowFeedback.kind === 'error' ? 'alert' : 'status'}
+										className={`${styles.envFeedback} ${
+											rowFeedback.kind === 'error'
+												? styles.envFeedbackError
+												: styles.envFeedbackSuccess
+										}`}
+									>
+										{rowFeedback.text}
+									</p>
+								) : null}
 							</dd>
 						</div>
 					)
@@ -243,11 +285,6 @@ function VariablesEntornoView() {
 				<p className={styles.small}>
 					El trabajo ya fue presentado; la copia confirmada conserva estas
 					variables y ya no se editan.
-				</p>
-			) : null}
-			{error ? (
-				<p role="alert" className={styles.error}>
-					{error}
 				</p>
 			) : null}
 		</div>
@@ -267,16 +304,23 @@ function DespliegueView() {
 	const [busy, setBusy] = useState(false)
 	const [restarting, setRestarting] = useState(false)
 	const [error, setError] = useState('')
+	const [operationNotice, setOperationNotice] = useState<string | null>(null)
 	const frozen = state.reportSubmitted
 	const environmentMatches = andinaPayServiceEnvironmentMatches(state)
 	const status: 'running' | 'stopped' | 'restarting' = restarting
 		? 'restarting'
 		: state.serviceStatus
-	const run = async (kind: 'start_service' | 'stop_service') => {
+	useEffect(() => {
+		if (state.serviceStatus !== 'running' || environmentMatches === false) {
+			setOperationNotice(null)
+		}
+	}, [state.serviceStatus, environmentMatches])
+	const stop = async () => {
 		setBusy(true)
 		setError('')
+		setOperationNotice(null)
 		try {
-			await store.run({ kind })
+			await store.run({ kind: 'stop_service' })
 		} catch (cause) {
 			setError(
 				cause instanceof Error
@@ -287,23 +331,56 @@ function DespliegueView() {
 			setBusy(false)
 		}
 	}
+	const start = async () => {
+		setBusy(true)
+		setError('')
+		setOperationNotice(null)
+		try {
+			await store.run({ kind: 'start_service' })
+			setOperationNotice(
+				environmentMatches === false
+					? 'El servicio ya usa los valores que guardaste.'
+					: 'El servicio está en ejecución.',
+			)
+		} catch {
+			setError('No se pudo iniciar el servicio.')
+		} finally {
+			setBusy(false)
+		}
+	}
 	const restart = async () => {
 		if (state.serviceStatus !== 'running') {
-			await run('start_service')
+			setBusy(true)
+			setError('')
+			setOperationNotice(null)
+			try {
+				await store.run({ kind: 'start_service' })
+				setOperationNotice(
+					environmentMatches === false
+						? 'El servicio ya usa los valores que guardaste.'
+						: 'El servicio volvió a estar en ejecución.',
+				)
+			} catch {
+				setError('No se pudo reiniciar el servicio.')
+			} finally {
+				setBusy(false)
+			}
 			return
 		}
 		setRestarting(true)
 		setBusy(true)
 		setError('')
+		setOperationNotice(null)
 		try {
 			await new Promise((resolve) => setTimeout(resolve, 1200))
 			await store.run({ kind: 'restart_service' })
-		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause.message
-					: 'No se pudo reiniciar el servicio.',
+			setOperationNotice(
+				environmentMatches === false
+					? 'El servicio ya usa los valores que guardaste.'
+					: 'El servicio volvió a estar en ejecución.',
 			)
+		} catch {
+			setError('No se pudo reiniciar el servicio.')
 		} finally {
 			setRestarting(false)
 			setBusy(false)
@@ -341,9 +418,9 @@ function DespliegueView() {
 				{state.serviceEnvironment && (
 					<details className={styles.serviceConfig}>
 						<summary>
-							{status === 'running'
-								? 'Configuración en uso'
-								: 'Última configuración cargada'}
+							{status === 'stopped'
+								? 'Últimos valores que usó el servicio'
+								: 'Variables que usa el servicio'}
 						</summary>
 						<dl className={styles.serviceDetails}>
 							{ANDINAPAY_ENV_VARIABLES.map((variable) => (
@@ -355,25 +432,33 @@ function DespliegueView() {
 						</dl>
 					</details>
 				)}
-				{status === 'running' && environmentMatches !== true ? (
+				{status === 'running' && environmentMatches === false ? (
 					<p role="status" className={styles.notice}>
-						{environmentMatches === undefined
-							? 'Reinicia el servicio para registrar las variables que usa.'
-							: 'Hay variables guardadas que el servicio todavía no ha cargado.'}
+						El servicio todavía no usa todos los valores que guardaste.
+					</p>
+				) : null}
+				{status === 'running' && environmentMatches === undefined ? (
+					<p role="status" className={styles.notice}>
+						Todavía no se sabe qué valores está usando el servicio.
+					</p>
+				) : null}
+				{operationNotice ? (
+					<p role="status" className={styles.notice}>
+						{operationNotice}
 					</p>
 				) : null}
 				<div className={styles.actions}>
 					<button
 						type="button"
 						disabled={busy || frozen || status === 'running'}
-						onClick={() => void run('start_service')}
+						onClick={() => void start()}
 					>
 						Iniciar
 					</button>
 					<button
 						type="button"
 						disabled={busy || frozen || status === 'stopped'}
-						onClick={() => void run('stop_service')}
+						onClick={() => void stop()}
 					>
 						Detener
 					</button>

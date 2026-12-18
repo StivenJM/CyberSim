@@ -7,6 +7,17 @@ import { scenarioRevisionId } from '../../activity-registry/core/resources'
 import { CaseSubmissionClient } from '../../andinapay/state/CaseSubmissionClient'
 import { nubeAndinaStore } from '../state/caseProgress'
 
+const VERSIONS = {
+	task: NUBEANDINA_CASE_VERSIONS.task,
+	form: NUBEANDINA_CASE_VERSIONS.form,
+	fixtures: NUBEANDINA_CASE_VERSIONS.fixtures,
+	engine: NUBEANDINA_CASE_VERSIONS.engine,
+	verifier: NUBEANDINA_CASE_VERSIONS.verifier,
+	rubric: NUBEANDINA_CASE_VERSIONS.rubric,
+	aids: NUBEANDINA_CASE_VERSIONS.aids,
+	flow: NUBEANDINA_CASE_VERSIONS.flow,
+} as const
+
 function CaseConnection() {
 	const registry = useOptionalActivityRegistry()
 	const { escenario } = useEscenario()
@@ -31,7 +42,7 @@ function CaseConnection() {
 					? initialToken
 					: null,
 			caseId: 'cwe-502-nubeandina',
-			versions: NUBEANDINA_CASE_VERSIONS,
+			versions: VERSIONS,
 			ledgerStoragePrefix: 'cybersim:nubeandina',
 		})
 	}, [activityId, modality, requireSignIn])

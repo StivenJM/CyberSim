@@ -1,9 +1,5 @@
-import {
-	BV_REPORT_TITLE,
-	type BvExecution,
-	type BvLoanRow,
-} from '@cybersim/exercises'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import type { BvExecution, BvLoanRow } from '@cybersim/exercises'
+import { useEffect, useRef, useState } from 'react'
 
 import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
@@ -18,29 +14,29 @@ import { BibliotecaVivaIcon } from './icons/BibliotecaVivaIcon'
 import { RegistroConsultasIcon } from './icons/RegistroConsultasIcon'
 
 const STUDENTS: Readonly<Record<string, string>> = {
-	S101: 'Ana Demo',
-	S102: 'Bruno Demo',
-	S103: 'Cora Demo',
+	S101: 'Ana',
+	S102: 'Bruno',
+	S103: 'Cora',
 }
 
 const POLICY =
-	'Cada estudiante puede consultar únicamente sus propios préstamos. La búsqueda encuentra títulos que contienen el texto indicado. Si dejas el campo vacío, se muestra todo tu historial.'
+	'Realiza la busqueda de tus prestamos. Con el título vacío, se muestra todo tu historial.'
 
-function sessionLabel(sessionId: string | null): string {
+function studentName(sessionId: string | null): string {
 	if (!sessionId) return 'Sin sesión'
-	return `${STUDENTS[sessionId] ?? sessionId} · ${sessionId}`
+	return STUDENTS[sessionId] ?? sessionId
 }
 
 function statusLabel(status: BvExecution['status']): string {
 	switch (status) {
 		case 'ok':
-			return 'Ejecutada'
+			return 'Completada'
+		case 'unauthenticated':
+			return 'Sin sesión'
 		case 'query_error':
 			return 'Error de consulta'
-		case 'unauthenticated':
-			return 'Acceso rechazado'
 		case 'technical_error':
-			return 'Fallo técnico'
+			return 'Fallo del simulador'
 	}
 }
 
@@ -64,9 +60,9 @@ function LoansTable({ rows }: { readonly rows: readonly BvLoanRow[] }) {
 				<thead>
 					<tr>
 						<th scope="col">Préstamo</th>
-						<th scope="col">Estudiante</th>
 						<th scope="col">Título</th>
 						<th scope="col">Autor</th>
+						<th scope="col">Estudiante</th>
 						<th scope="col">Fecha</th>
 					</tr>
 				</thead>
@@ -74,14 +70,9 @@ function LoansTable({ rows }: { readonly rows: readonly BvLoanRow[] }) {
 					{rows.map((row) => (
 						<tr key={row.loan_id}>
 							<td>{row.loan_id}</td>
-							<td>
-								{row.student_id}
-								{row.student_id !== 'S101' ? (
-									<span className={styles.foreign}> · otra sesión</span>
-								) : null}
-							</td>
 							<td>{row.title}</td>
 							<td>{row.author}</td>
+							<td>{studentName(row.student_id)}</td>
 							<td>{row.loan_date}</td>
 						</tr>
 					))}
@@ -91,13 +82,9 @@ function LoansTable({ rows }: { readonly rows: readonly BvLoanRow[] }) {
 	)
 }
 
-function ExecutionFacts({ execution }: { readonly execution: BvExecution }) {
-	const originLabel =
-		execution.origin === 'seed'
-			? 'Registro inicial'
-			: execution.origin === 'student'
-				? 'Búsqueda del estudiante'
-				: 'Comprobación'
+function ExecutionDetails({ execution }: { readonly execution: BvExecution }) {
+	const hasError =
+		execution.status === 'query_error' || execution.status === 'technical_error'
 	return (
 		<dl className={styles.facts}>
 			<div>
@@ -106,30 +93,12 @@ function ExecutionFacts({ execution }: { readonly execution: BvExecution }) {
 			</div>
 			<div>
 				<dt>Sesión</dt>
-				<dd>{sessionLabel(execution.session)}</dd>
+				<dd>{studentName(execution.session)}</dd>
 			</div>
 			<div>
-				<dt>Texto recibido</dt>
+				<dt>Texto buscado</dt>
 				<dd>
-					<code>{execution.title || '(vacío)'}</code>
-				</dd>
-			</div>
-			<div>
-				<dt>Consulta ejecutada</dt>
-				<dd>
-					<code className={styles.sql}>
-						{execution.sql ?? 'No se consultó'}
-					</code>
-				</dd>
-			</div>
-			<div>
-				<dt>Parámetros</dt>
-				<dd>
-					<code>
-						{execution.params
-							? JSON.stringify(execution.params)
-							: 'Sin parámetros enlazados'}
-					</code>
+					<code>{execution.title || 'Campo vacío'}</code>
 				</dd>
 			</div>
 			<div>
@@ -140,19 +109,17 @@ function ExecutionFacts({ execution }: { readonly execution: BvExecution }) {
 						: 'Ninguno'}
 				</dd>
 			</div>
-			<div>
-				<dt>Estado de ejecución</dt>
-				<dd data-status={execution.status}>{statusLabel(execution.status)}</dd>
-			</div>
-			<div>
-				<dt>Revisión utilizada</dt>
+			<div className={styles.factsWide}>
+				<dt>Consulta ejecutada</dt>
 				<dd>
-					{execution.revisionId} · {originLabel}
+					<code className={styles.sql}>
+						{execution.sql ?? 'No se ejecutó una consulta'}
+					</code>
 				</dd>
 			</div>
-			{execution.detail ? (
-				<div>
-					<dt>Detalle técnico</dt>
+			{hasError && execution.detail ? (
+				<div className={styles.factsWide}>
+					<dt>Detalle del error</dt>
 					<dd>
 						<code>{execution.detail}</code>
 					</dd>
@@ -176,27 +143,23 @@ function RegistryEntry({
 			: [],
 		`Anotación · ${execution.id}`,
 	)
-	const isReport = execution.title.trim() === BV_REPORT_TITLE
+	const title = execution.title.trim()
 	return (
 		<details className={styles.entry} {...annotationTarget}>
 			<summary className={styles.entrySummary}>
 				<span className={styles.entryTime}>{formatTime(execution.at)}</span>
-				<span className={styles.entryId}>Consulta {execution.id}</span>
 				<span className={styles.entrySession}>
-					{execution.session ?? 'Sin sesión'}
+					{studentName(execution.session)}
 				</span>
 				<span className={styles.entryTitle}>
-					{execution.title.trim() || '(vacío)'}
+					{title || <span className={styles.reportChip}>Campo vacío</span>}
 				</span>
-				{isReport ? (
-					<span className={styles.reportChip}>Búsqueda del reporte</span>
-				) : null}
 				<span className={styles.entryStatus} data-status={execution.status}>
 					{statusLabel(execution.status)}
 				</span>
 			</summary>
 			<div className={styles.entryBody}>
-				<ExecutionFacts execution={execution} />
+				<ExecutionDetails execution={execution} />
 				<div className={styles.entryActions}>
 					<button
 						type="button"
@@ -204,7 +167,7 @@ function RegistryEntry({
 						onClick={() => onUse(execution)}
 						disabled={execution.session === null}
 					>
-						Usar esta búsqueda
+						Copiar a Mis préstamos
 					</button>
 				</div>
 			</div>
@@ -226,13 +189,11 @@ export function BibliotecaVivaAppWindow({
 	const [title, setTitle] = useState('')
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
-	const [lastId, setLastId] = useState<string | null>(null)
+	const [lastResult, setLastResult] = useState<BvExecution | null>(null)
 	const inputRef = useRef<HTMLInputElement>(null)
-	const lastExecution = useMemo(
-		() => state.executions.find((entry) => entry.id === lastId) ?? null,
-		[lastId, state.executions],
-	)
 	const applied = state.appliedRevision
+	const locked = state.reportSubmitted || state.artifactSubmitted
+	const serviceStopped = state.serviceStatus === 'stopped'
 
 	useEffect(() => {
 		if (view === 'loans') inputRef.current?.focus()
@@ -243,92 +204,80 @@ export function BibliotecaVivaAppWindow({
 		'Anotación · Portal BibliotecaViva',
 	)
 	const resultTarget = useAnnotationTarget(
-		escenario && lastExecution
-			? [
-					bvSearchRef(
-						escenario,
-						lastExecution.id,
-						`Consulta ${lastExecution.id}`,
-					),
-				]
+		escenario && lastResult
+			? [bvSearchRef(escenario, lastResult.id, `Consulta ${lastResult.id}`)]
 			: [],
-		`Anotación · ${lastExecution?.id ?? ''}`,
+		`Anotación · ${lastResult?.id ?? ''}`,
 	)
 
 	const search = async () => {
-		if (busy) return
+		if (busy || locked) return
+		const current = store.getSnapshot().state
+		if (current.serviceStatus === 'stopped') return
 		setBusy(true)
 		setError('')
+		const searchRevision = current.appliedRevision
+		const sessionId = current.sessionId
 		const execution = await executeBvSearch({
-			id: nextExecutionId(state.executions.length),
+			id: nextExecutionId(current.executions.length),
 			at: new Date().toISOString(),
-			config: applied.config,
+			config: searchRevision.config,
 			title,
-			sessionId: state.sessionId,
-			revisionId: applied.id,
-			revisionNumber: applied.number,
+			sessionId,
+			revisionId: searchRevision.id,
+			revisionNumber: searchRevision.number,
 			origin: 'student',
 		})
 		try {
 			await store.run({ kind: 'record_execution', execution })
-			setLastId(execution.id)
-		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause.message
-					: 'No se pudo registrar la búsqueda.',
-			)
-		}
-		if (registry) {
-			const refs = escenario
-				? [bvSearchRef(escenario, execution.id, `Consulta ${execution.id}`)]
-				: []
-			void registry.record('test.executed', refs, {
-				testId: `search:${execution.id}`,
-				source: 'student',
-				outcome:
-					execution.status === 'ok'
-						? 'success'
-						: execution.status === 'query_error'
-							? 'failure'
-							: 'technical-error',
-				fixtureId: 'bibliotecaviva-simple-fixtures-1',
-				expectedRevision: execution.revisionNumber,
-				detail: `${execution.id}: ${execution.status}/${execution.rows.length}`,
-			})
-			if (execution.status === 'technical_error') {
-				void registry.record('technical.incident', refs, {
-					code: 'SQLITE_WORKER',
-					detail: execution.detail ?? 'Fallo del laboratorio SQLite.',
+			setLastResult(execution)
+			if (registry) {
+				const refs = escenario
+					? [bvSearchRef(escenario, execution.id, `Consulta ${execution.id}`)]
+					: []
+				void registry.record('test.executed', refs, {
+					testId: `search:${execution.id}`,
+					source: 'student',
+					outcome:
+						execution.status === 'ok'
+							? 'success'
+							: execution.status === 'query_error'
+								? 'failure'
+								: 'technical-error',
+					fixtureId: 'bibliotecaviva-simple-fixtures-1',
+					expectedRevision: execution.revisionNumber,
+					detail: `${execution.id}: ${execution.status}/${execution.rows.length}`,
 				})
+				if (execution.status === 'technical_error') {
+					void registry.record('technical.incident', refs, {
+						code: 'SQLITE_WORKER',
+						detail: execution.detail ?? 'Fallo del laboratorio SQLite.',
+					})
+				}
 			}
+		} catch {
+			setError('No se pudo guardar esta búsqueda en el registro.')
 		}
 		setBusy(false)
 	}
 
 	const useSearch = (execution: BvExecution) => {
 		setTitle(execution.title)
-		setLastId(null)
+		setLastResult(null)
 		setError('')
 		onViewChange('loans')
 	}
 
-	const session = sessionLabel(state.sessionId)
+	const staleResult =
+		lastResult !== null && lastResult.revisionId !== applied.id
 
 	return (
 		<div className={styles.app} {...appTarget}>
 			<header className={styles.appHeader}>
 				<div className={styles.brand}>
 					<BibliotecaVivaIcon size={28} />
-					<div>
-						<h1>BibliotecaViva</h1>
-						<p>Historial de préstamos</p>
-					</div>
+					<h1>BibliotecaViva</h1>
 				</div>
-				<section className={styles.session} aria-label="Sesión actual">
-					<span className={styles.sessionLabel}>Sesión</span>
-					<strong>{session}</strong>
-				</section>
 			</header>
 
 			<nav className={styles.tabs} aria-label="Vistas de BibliotecaViva">
@@ -355,6 +304,11 @@ export function BibliotecaVivaAppWindow({
 			{view === 'loans' ? (
 				<section className={styles.panel} aria-label="Mis préstamos">
 					<p className={styles.policy}>{POLICY}</p>
+					{serviceStopped ? (
+						<p role="status" className={styles.notice}>
+							El servicio web está detenido. La búsqueda no está disponible.
+						</p>
+					) : null}
 					<form
 						className={styles.searchForm}
 						onSubmit={(event) => {
@@ -373,51 +327,56 @@ export function BibliotecaVivaAppWindow({
 								onChange={(event) => setTitle(event.target.value)}
 								autoComplete="off"
 							/>
-							<button type="submit" className={styles.primary} disabled={busy}>
+							<button
+								type="submit"
+								className={styles.primary}
+								disabled={busy || locked || serviceStopped}
+							>
 								{busy ? 'Buscando…' : 'Buscar'}
 							</button>
 						</div>
 					</form>
-					<p className={styles.revisionLine}>
-						Revisión aplicada: <strong>{applied.id}</strong>
-						{applied.number === 0
-							? ' · versión observada al iniciar'
-							: ` · ${applied.label}`}
-					</p>
 					{error ? (
 						<p role="alert" className={styles.error}>
 							{error}
 						</p>
 					) : null}
-					{lastExecution ? (
-						<div className={styles.results} {...resultTarget}>
-							<div className={styles.resultsHead}>
-								<h2>Resultados</h2>
-								<span data-status={lastExecution.status}>
-									{statusLabel(lastExecution.status)}
-								</span>
-							</div>
-							{lastExecution.status === 'ok' ? (
-								lastExecution.rows.length ? (
-									<LoansTable rows={lastExecution.rows} />
-								) : (
-									<p className={styles.empty}>
-										No se encontraron préstamos para esa búsqueda.
+					{lastResult ? (
+						staleResult ? (
+							<p className={styles.notice}>
+								Este resultado es de una búsqueda anterior al último cambio.
+								Vuelve a buscar para ver el resultado actual
+							</p>
+						) : (
+							<div className={styles.results} {...resultTarget}>
+								<div className={styles.resultsHead}>
+									<h2>Resultados</h2>
+								</div>
+								{lastResult.status === 'ok' ? (
+									lastResult.rows.length ? (
+										<LoansTable rows={lastResult.rows} />
+									) : (
+										<p className={styles.empty}>
+											No se encontraron préstamos para esa búsqueda.
+										</p>
+									)
+								) : lastResult.status === 'unauthenticated' ? (
+									<p className={styles.notice}>
+										Inicia una sesión de prueba para buscar.
 									</p>
-								)
-							) : (
-								<p className={styles.notice}>
-									La consulta no devolvió préstamos. Revisa la consulta
-									ejecutada y su estado.
-								</p>
-							)}
-							<ExecutionFacts execution={lastExecution} />
-						</div>
-					) : (
-						<p className={styles.idle}>
-							Escribe un título y pulsa Buscar para consultar el historial.
-						</p>
-					)}
+								) : lastResult.status === 'query_error' ? (
+									<p className={styles.notice}>
+										El buscador no pudo completar esta consulta. Puedes ver el
+										detalle en el Registro de consultas.
+									</p>
+								) : (
+									<p className={styles.notice}>
+										No se pudo ejecutar la búsqueda por un fallo del simulador.
+									</p>
+								)}
+							</div>
+						)
+					) : null}
 				</section>
 			) : (
 				<section className={styles.panel} aria-label="Registro de consultas">
@@ -425,36 +384,16 @@ export function BibliotecaVivaAppWindow({
 						<div>
 							<h2>Registro de consultas</h2>
 							<p>
-								Consultas relacionadas con el reporte y ejecuciones posteriores
-								del buscador.
+								Aquí están las búsquedas del aviso y las que hagas en el portal.
 							</p>
 						</div>
-						<label className={styles.sessionControl}>
-							Sesión de prueba
-							<select
-								value={state.sessionId ?? 'none'}
-								onChange={(event) =>
-									void store.run({
-										kind: 'set_session',
-										sessionId:
-											event.target.value === 'none' ? null : event.target.value,
-									})
-								}
-							>
-								<option value="S101">S101 · Ana Demo</option>
-								<option value="S102">S102 · Bruno Demo</option>
-								<option value="none">Sin sesión</option>
-							</select>
-						</label>
 					</div>
-					<p className={styles.registryHint}>
-						Los registros iniciales se conservan sin cambios. Las nuevas
-						búsquedas se agregan como ejecuciones posteriores.
-					</p>
 					<div className={styles.entries}>
-						{state.seedReady && state.executions.length === 0 ? (
+						{!state.seedReady ? (
+							<p className={styles.empty}>Cargando las búsquedas del aviso…</p>
+						) : state.executions.length === 0 ? (
 							<p className={styles.empty}>
-								No se pudieron cargar los registros iniciales.
+								No se pudieron cargar las búsquedas del aviso.
 							</p>
 						) : null}
 						{state.executions.map((execution) => (
@@ -467,10 +406,6 @@ export function BibliotecaVivaAppWindow({
 					</div>
 				</section>
 			)}
-			<footer className={styles.footer}>
-				<span>Datos sintéticos del laboratorio</span>
-				<span>{state.executions.length} ejecuciones registradas</span>
-			</footer>
 		</div>
 	)
 }

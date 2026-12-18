@@ -204,7 +204,6 @@
 
 .annotationMode [data-node-annotatable="true"]:hover {
 	outline: 2px solid #7aa7d9;
-	background: rgb(122 167 217 / 12%);
 }
 
 :global(.react-flow__edge-path) {

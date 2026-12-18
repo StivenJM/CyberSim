@@ -26,6 +26,8 @@ Partida → Intervención muestra si la decisión quedó registrada, sin casilla
 
 El alcance visible de la intervención es cambiar `SETTLEMENT_ARCHIVE_TOKEN` en Variables de entorno y controlar `app-payments` en Despliegue. Guardar una variable solo modifica la configuración guardada; reiniciar aplica esa configuración al servicio. El sistema no ejecuta rekeying, retiro de claves, configuración de prevención ni política de excepciones como efecto automático del token. Esas operaciones heredadas permanecen como controles internos del modelo, no como logros atribuidos al estudiante.
 
+Las confirmaciones de cada acción se muestran en la pantalla donde ocurre: junto a la variable guardada («Guardaste el nuevo valor de {nombre}.» o «No se pudo guardar {nombre}. Inténtalo de nuevo.») y en Despliegue («El servicio todavía no usa todos los valores que guardaste.», «El servicio ya usa los valores que guardaste.», «El servicio volvió a estar en ejecución.», «El servicio está en ejecución.», «No se pudo reiniciar el servicio.», «No se pudo iniciar el servicio.» y «Todavía no se sabe qué valores está usando el servicio.»). El servicio cargado se consulta en el panel «Variables que usa el servicio» o, detenido con copia previa, «Últimos valores que usó el servicio». La confirmación de carga se conserva una vez por operación y no reaparece al reabrir la ventana, recargar la partida ni guardar una nota. Abrir Intervención o guardar una nota solo actualiza el estado de actividad «Decisión registrada» o «Decisión sin registrar».
+
 La interfaz separa:
 
 - Explicación guardada (decisión, conclusión e informe; la interpretación histórica se conserva).
@@ -49,17 +51,17 @@ La actividad presenta una explicación breve, el botón «Comprobar intervenció
 | --- | --- | --- |
 | A. La API de AndinaPay está en ejecución | Disponibilidad representada por el modelo | `serviceStatus === 'running'` |
 | B. El servicio ya no utiliza la credencial expuesta | Servicio funcionando con credencial activa, no vacía y distinta de la expuesta | `serviceToken` activo distinto de `ANDINAPAY_LEAKED_TOKEN` |
-| C. El servicio utiliza la configuración guardada | Todas las variables guardadas coinciden con las cargadas al iniciar o reiniciar | Compara `environment` con `serviceEnvironment` para cada variable declarada y comprueba que el servicio está en ejecución, con el token y la clave activos correspondientes |
+| C. El servicio usa las variables guardadas | Todas las variables guardadas coinciden con las cargadas al iniciar o reiniciar | Compara `environment` con `serviceEnvironment` para cada variable declarada y comprueba que el servicio está en ejecución, con el token y la clave activos correspondientes. Resume «El servicio usa todos los valores que guardaste.», «El servicio todavía no usa todos los valores que guardaste.», «El servicio está detenido.» o «Todavía no se sabe qué valores está usando el servicio.» |
 
 Las condiciones se calculan por separado; cada resultado corresponde a su propia condición y no se derivan de un único booleano. La revisión no comprueba como requisito la copia filtrada, los datos ya expuestos, controles internos ni propiedades del banco de pruebas, y no publica los identificadores internos `B1`, `B2`, `Q1` o `C1`–`C5`. La batería docente (`verifyAndinaPay`) y los contratos de instrumentos manuales permanecen separados para revisión docente y lectura de intentos anteriores.
 
 Los estados visibles incluyen texto además del color: «Cumple» para una condición satisfecha, «No cumple» para una condición evaluada que no se satisface y «Sin comprobar» antes de ejecutar o cuando el verificador no pudo completarla. Un fallo del verificador se registra como incidencia neutral, separado de un requisito incumplido. Cuando se cumplen las tres condiciones se muestra «Objetivo técnico de la intervención cumplido.». La recepción de la entrega se confirma por separado y admite trabajos incompletos.
 
-Cada revisión (`state.reviews`) guarda el momento, la versión del verificador (`andinapay-review-3`), la versión de datos (`andinapay-fixtures-3`), la firma reproducible `andinaPayConfigSignature`, la configuración efectiva, el resultado por condición y las incidencias. El registro evaluativo la exporta como una revisión automática solicitada por el estudiante (`kind: 'automatic'`, `requestedBy: 'student'`).
+Cada revisión (`state.reviews`) guarda el momento, la versión del verificador (`andinapay-review-4`), la versión de datos (`andinapay-fixtures-3`), la firma reproducible `andinaPayConfigSignature`, la configuración efectiva, el resultado por condición y las incidencias. Las revisiones persistidas de versiones anteriores conservan sus textos originales para la reproducción por versión; la vista actual adapta la presentación. El registro evaluativo la exporta como una revisión automática solicitada por el estudiante (`kind: 'automatic'`, `requestedBy: 'student'`).
 
 La firma canónica incluye `environment`, `serviceEnvironment` cuando está disponible, `serviceStatus`, `serviceKey`, `serviceToken`, índice, claves y prevención. Si cambia una configuración relevante o el estado del servicio, las revisiones anteriores dejan de ser vigentes sin borrarse y la pantalla muestra «Has realizado cambios; vuelve a comprobar tu intervención.». Editar notas o textos no invalida la revisión. La tienda detecta también cambios durante la ejecución para no guardar como vigente una revisión de una configuración anterior.
 
-El backend valida cada revisión persistida en `prepareAndinaPaySnapshot` con las reglas de su versión. Las versiones 1 y 2 conservan sus resultados y su firma original. Si se abre un intento anterior con el servicio encendido y sin un registro de las variables que cargó, la condición muestra «Sin comprobar» cuando los datos disponibles son insuficientes para decidir. Iniciar o reiniciar el servicio registra todas las variables y permite comprobarlas en una nueva revisión. Los resultados manipulados se rechazan con `INVALID_CASE_EVIDENCE`.
+El backend valida cada revisión persistida en `prepareAndinaPaySnapshot` con las reglas de su versión. Las versiones 1, 2 y 3 conservan sus resultados, sus textos y su firma original. Si se abre un intento anterior con el servicio encendido y sin un registro de las variables que cargó, la condición muestra «Sin comprobar» cuando los datos disponibles son insuficientes para decidir. Iniciar o reiniciar el servicio registra todas las variables y permite comprobarlas en una nueva revisión. Los resultados manipulados se rechazan con `INVALID_CASE_EVIDENCE`.
 
 ### Lenguaje visible en Partida
 
@@ -416,3 +418,69 @@ La reproducción inicial falló con las cuatro variables distintas del token. La
 **Cumplido**. Se revisaron el estándar y las guías de autoría. Las pruebas cubrieron cada variable, la persistencia al reabrir, la lectura de revisiones anteriores y el rechazo de un resultado manipulado. Aprobaron dominio, frontend, integración rápida, tipos, lint, formato y compilación. Vite conservó el aviso de tamaño del bundle.
 
 **Pendiente**. La integración oficial con PostgreSQL se detuvo por falta de acceso a `npipe:////./pipe/dockerDesktopLinuxEngine`. La validación visual humana y CI remoto quedan por comprobar.
+
+## Validación de confirmaciones por acción — 17 de diciembre de 2026
+
+### Cambio realizado
+
+Se retiraron los avisos emergentes de decisión y configuración en `andinaPayNotifications.ts`, conservando la bitácora y los avisos históricos. Variables de entorno confirma el guardado o el error junto a la variable; Despliegue muestra el nombre actual de los valores en uso, el aviso de cambios pendientes, las confirmaciones únicas de inicio o reinicio y los errores correspondientes; Intervención conserva «Decisión registrada» o «Decisión sin registrar» como estado de actividad; y Comprobación usa el nombre y los resúmenes actuales de la condición «El servicio usa las variables guardadas». La revisión pasó a `andinapay-review-4`, conservando la reproducción por versión de las revisiones 1, 2 y 3 y adaptando la presentación de sus resultados sin reescribirlos.
+
+### Cobertura
+
+| Comportamiento | Nivel de prueba | Archivo | Resultado |
+| --- | --- | --- | --- |
+| Guardado nuevo, guardado sin cambio y error de guardado junto a la variable | Componente | `apps/frontend/tests/components/andina-pay-workspace.component.test.tsx` | Aprobado |
+| Título de valores en uso, cambios pendientes, confirmación única por reinicio y carga histórica sin comprobar | Componente | `apps/frontend/tests/components/andina-pay-workspace.component.test.tsx` | Aprobado |
+| Inicio y reinicio sin cambios pendientes y errores exactos sin confirmación de éxito | Componente | `apps/frontend/tests/components/andina-pay-workspace.component.test.tsx` | Aprobado |
+| Sin avisos emergentes de decisión o configuración al guardar una nota | Unidad | `apps/frontend/tests/caseNotifications.test.ts` | Aprobado |
+| Nombre y resúmenes de la condición actual y reproducción de la redacción histórica por versión | Unidad | `packages/exercises/tests/andinapay.test.ts` | Aprobado |
+| Condición actual y resumen de éxito en Comprobación | Componente | `apps/frontend/tests/components/andina-pay-partida.component.test.tsx` | Aprobado |
+| Validación de revisiones 1, 2, 3 y 4 en el backend | Integración | `apps/backend/tests/integration/evidence/andeanpay-evidence.integration.test.ts` | Aprobado |
+
+### Pruebas
+
+| Categoría | Existentes modificadas | Nuevas | Eliminadas |
+| --- | --- | --- | --- |
+| Dominio | 0 | 1 | 0 |
+| Notificaciones | 1 | 1 | 0 |
+| Componentes | 3 | 7 | 0 |
+| Integración backend | 1 | 0 | 0 |
+
+### Validaciones
+
+| Comando | Resultado | Casos | Tiempo |
+| --- | --- | --- | --- |
+| `pnpm --filter @cybersim/exercises exec vitest --run tests/andinapay.test.ts` | Aprobado | 47 | 1,30 s |
+| `pnpm --filter @cybersim/frontend exec vitest --run tests/caseNotifications.test.ts tests/andinaPayProgress.test.ts` | Aprobado | 37 | 1,91 s |
+| `pnpm --filter @cybersim/frontend exec vitest --run tests/components/andina-pay-partida.component.test.tsx tests/components/andina-pay-workspace.component.test.tsx` | Aprobado | 13 | 4,85 s |
+| `pnpm lint` | Aprobado | 815 archivos | 2,00 s |
+| `pnpm typecheck` | Aprobado | 5 paquetes | Sin medición independiente |
+| `pnpm test:unit` | Aprobado | 27 + 30 + 226 + 82 + 229 | 2,40 s / 3,79 s / 13,66 s / 5,84 s / 17,53 s de Vitest |
+| `pnpm test:components` | Aprobado | 27 archivos, 108 | 46,85 s |
+| `pnpm test:infra` | Aprobado | 7 | 246 ms |
+| `pnpm test:integration:safety` | Aprobado | 3 | 191 ms |
+| `pnpm test:integration:fast` | Aprobado | 10 frontend y 50 backend | 2,44 s y 7,75 s de Vitest |
+| `pnpm build` | Aprobado | Backend y frontend | Vite compiló en 20,55 s |
+| `node infra/integration/run.mjs` | Aprobado | 61 backend y 10 frontend | 28 360 ms, dentro del presupuesto de 180 s |
+
+### Rendimiento
+
+La ejecución específica de AndinaPay pasó de 42 a 47 casos y completó en 1,30 s con otras validaciones en paralelo; la diferencia no permite atribuir impacto de rendimiento. La integración oficial completa quedó en 28,36 s, dentro del objetivo de 120 s y del presupuesto de 180 s.
+
+### Garantías residuales y Definition of Done
+
+**Cumplido.** Se leyeron el estándar y las guías; se aplicaron cambios acotados a AndinaPay y su documentación; las pruebas cubrieron confirmaciones, errores, estados de servicio, compatibilidad de revisiones y adaptación de presentación; aprobaron lint, formato, tipos, unidades, componentes, integración rápida, build e integración oficial con presupuesto de tiempo.
+
+**Pendiente.** Revisión visual humana del navegador y ejecución en CI remoto.
+
+### Estado
+
+Completado localmente con CI pendiente.
+
+### Ajuste posterior: «Explicación inicial» al guardar la primera nota
+
+La notificación de AndinaPay dejó de depender de la actividad de exploración refrescada al abrir el panel. Ahora se emite cuando existe al menos una nota guardada en el registro de actividad (`registry.notes`), por lo que aparece en el momento de guardar la primera nota. `hasExploredCaseResources` se conserva para el resto de comprobaciones compatibles.
+
+También se alineó la detección del diagnóstico guardado con el flujo actual editable (`work.diagnosisDraft`, entregables y borradores), de modo que «Explicación registrada», «Intervención» y «Comprobaciones» aparecen al guardar el diagnóstico sin esperar al sellado de la entrega.
+
+Validaciones ejecutadas: `caseNotifications.test.ts` y anuncios de notificaciones (24 casos, 3,01 s), `pnpm --filter @cybersim/frontend run test:unit` (32 archivos, 230 casos, 9,02 s), `pnpm test:components` (27 archivos, 109 casos, 24,06 s), `pnpm lint` (815 archivos, 1,54 s) y typecheck del frontend aprobado.

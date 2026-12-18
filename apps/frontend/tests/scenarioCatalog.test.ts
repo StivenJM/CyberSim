@@ -17,6 +17,13 @@ import {
 	ANDINAPAY_INCIDENT_MAIL_ID,
 	ANDINAPAY_MAIL,
 } from '../src/visual/features/andinapay/data/mailbox.js'
+import {
+	BV_INCIDENT_MAIL_ID,
+	BV_MAIL,
+	BV_NOTICE_BODY,
+	BV_NOTICE_TITLE,
+} from '../src/visual/features/bibliotecaviva/data/mailbox.js'
+import { isLegacyCaseNotice } from '../src/visual/features/case-notifications/legacyNotice.js'
 
 describe('scenario catalog', () => {
 	it('contains only unique, valid and published manifests', () => {
@@ -93,6 +100,44 @@ describe('scenario catalog', () => {
 		const legacy = scenarioCatalog.list().find((item) => !item.exercise)
 		if (!legacy) throw new Error('A legacy scenario is required for comparison')
 		expect(compileScenario(legacy).eventos).toBe(legacy.eventos)
+	})
+
+	it('points the BibliotecaViva notice to Correo without changing the published manifest', () => {
+		const manifest = scenarioCatalog.getBySlug(
+			'bibliotecaviva-consultas-seguras',
+		)
+		if (!manifest)
+			throw new Error('BibliotecaViva is missing from the published catalog')
+		const initialHash = manifest.contentHash
+		const initialEvent = manifest.eventos[0]
+		const mail = BV_MAIL.find(({ id }) => id === BV_INCIDENT_MAIL_ID)
+		const runtime = compileScenario(manifest)
+
+		expect(mail).toMatchObject({
+			sender: 'Lucía Herrera · Biblioteca',
+			address: 'lucia.herrera@bibliotecaviva.example',
+			subject: 'Préstamos ajenos en el historial',
+			date: '2026-10-26T08:55:00-05:00',
+		})
+		expect(mail?.paragraphs).toEqual([
+			'Hola, equipo:',
+			'Una estudiante inició sesión y buscó en su historial de préstamos. El resultado incluyó préstamos de otras personas.',
+			'Dejé las búsquedas relacionadas con el aviso en el Registro de consultas de BibliotecaViva. El proyecto del buscador está abierto en Visual Studio Code.',
+			'Necesitamos saber qué ocurrió y recuperar el funcionamiento del historial.',
+			'Lucía',
+		])
+		expect(runtime.eventos[0].descripcion).toBe(BV_NOTICE_BODY)
+		expect(BV_NOTICE_BODY).toBe(
+			'Hay un aviso sobre el historial de préstamos. Puedes leerlo en Correo, en el PC de BibliotecaViva.',
+		)
+		expect(runtime.eventos[0].tiempoNotificacion).toBe(
+			initialEvent.tiempoNotificacion,
+		)
+		expect(manifest.eventos[0]).toBe(initialEvent)
+		expect(runtime.contentHash).toBe(initialHash)
+		expect(isLegacyCaseNotice(runtime, BV_NOTICE_TITLE)).toBe(true)
+		expect(isLegacyCaseNotice(runtime, BV_NOTICE_BODY)).toBe(true)
+		expect(isLegacyCaseNotice(runtime, 'Otro aviso')).toBe(false)
 	})
 
 	it('matches the email sample to a database export that encrypts only the card number', async () => {

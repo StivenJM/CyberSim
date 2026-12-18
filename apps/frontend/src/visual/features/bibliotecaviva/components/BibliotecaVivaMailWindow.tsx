@@ -4,11 +4,7 @@ import { bvMailAttachmentRef, bvMailRef } from '../activity'
 import { BV_INCIDENT_MAIL_ID, BV_MAIL } from '../data/mailbox'
 import { useBibliotecaVivaCase } from '../hooks/useBibliotecaVivaCase'
 
-export function BibliotecaVivaMailWindow({
-	onOpenApp,
-}: {
-	readonly onOpenApp: (app: 'portal' | 'registry' | 'project') => void
-}) {
+export function BibliotecaVivaMailWindow() {
 	const { state, store } = useBibliotecaVivaCase()
 	const { escenario } = useEscenario()
 	const readStorageKey = 'cybersim:bibliotecaviva:mail-read'
@@ -31,24 +27,6 @@ export function BibliotecaVivaMailWindow({
 				)
 			}
 			previewLines={() => []}
-			actions={(mail) =>
-				mail.id === BV_INCIDENT_MAIL_ID
-					? [
-							{
-								label: 'Abrir BibliotecaViva',
-								onClick: () => onOpenApp('portal'),
-							},
-							{
-								label: 'Ver consultas del reporte',
-								onClick: () => onOpenApp('registry'),
-							},
-							{
-								label: 'Abrir proyecto',
-								onClick: () => onOpenApp('project'),
-							},
-						]
-					: []
-			}
 		/>
 	)
 }

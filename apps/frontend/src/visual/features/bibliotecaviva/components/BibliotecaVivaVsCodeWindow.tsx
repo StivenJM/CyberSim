@@ -58,8 +58,8 @@ export function BibliotecaVivaVsCodeWindow() {
 	const [selected, setSelected] = useState<string>(BV_README_PATH)
 	const [editing, setEditing] = useState(false)
 	const [showDiff, setShowDiff] = useState(false)
-	const [message, setMessage] = useState('')
 	const [error, setError] = useState('')
+	const [busy, setBusy] = useState(false)
 	const lastOpened = useRef<string | null>(null)
 
 	const activeDisplay =
@@ -70,7 +70,8 @@ export function BibliotecaVivaVsCodeWindow() {
 		: (BV_FILE_CONTENTS[selected] ?? []).join('\n')
 	const lines = useMemo(() => code.split('\n'), [code])
 	const frozen = state.artifactSubmitted || state.reportSubmitted
-	const canEdit = isHistorial && state.sealedDiagnosis !== null && !frozen
+	const writable = registry ? registry.canWrite : true
+	const canEdit = isHistorial && !frozen && writable
 	const annotationRevision = activeDisplay.id
 
 	const fileTarget = useAnnotationTarget(
@@ -96,7 +97,6 @@ export function BibliotecaVivaVsCodeWindow() {
 	useEffect(() => {
 		setEditing(false)
 		setShowDiff(false)
-		setMessage('')
 		setError('')
 	}, [selected])
 
@@ -115,26 +115,14 @@ export function BibliotecaVivaVsCodeWindow() {
 		})
 	}, [annotationRevision, escenario, registry, selected])
 
-	const applyCommand = async (
-		command: Parameters<typeof store.run>[0],
-		success: string,
-	) => {
+	const runEditorCommand = async (command: Parameters<typeof store.run>[0]) => {
+		if (busy) return
+		setBusy(true)
 		setError('')
-		setMessage('')
 		try {
 			await store.run(command)
-			setMessage(success)
-			if (command.kind === 'apply_revision') {
-				setEditing(false)
-				setShowDiff(false)
-			}
-			if (registry && escenario) {
-				const revision =
-					command.kind === 'apply_revision'
-						? state.savedRevision
-						: command.kind === 'save_revision'
-							? state.draftRevision
-							: null
+			if (command.kind === 'save_revision' && registry && escenario) {
+				const revision = state.draftRevision
 				if (revision) {
 					const ref = bvFileRef(
 						escenario,
@@ -142,72 +130,54 @@ export function BibliotecaVivaVsCodeWindow() {
 						revision.id,
 						`${HISTORIAL} · ${revision.id}`,
 					)
-					if (command.kind === 'save_revision') {
-						void registry.record('revision.saved', [ref], {
-							revisionId: revision.id,
-							detail: revision.label,
-						})
-					}
-					if (command.kind === 'apply_revision') {
-						void registry.record('revision.applied', [ref], {
-							revisionId: revision.id,
-							detail: revision.label,
-						})
-						void registry.record('change.applied', [ref], {
-							changeId: revision.id,
-							revision: revision.id,
-						})
-					}
+					void registry.record('revision.saved', [ref], {
+						revisionId: revision.id,
+						detail: revision.label,
+					})
 				}
 			}
 		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause.message
-					: 'No se pudo completar la operación.',
-			)
+			if (command.kind === 'save_revision') {
+				setError('No se pudieron guardar los cambios.')
+			} else {
+				setError(
+					cause instanceof Error
+						? cause.message
+						: 'No se pudo completar la operación.',
+				)
+			}
+		} finally {
+			setBusy(false)
 		}
 	}
 
 	const choose = (alternative: (typeof BV_BLOCK_ALTERNATIVES)[number]) => {
-		setMessage('')
 		setError('')
 		const config: BvQueryConfig = {
 			constructor: alternative.id as BvConstructor,
 		}
-		void applyCommand(
-			{ kind: 'select_draft', config, code: alternative.code },
-			'',
-		)
+		void runEditorCommand({
+			kind: 'select_draft',
+			config,
+			code: alternative.code,
+		})
 	}
 
-	const save = () =>
-		applyCommand(
-			{ kind: 'save_revision' },
-			'Cambios guardados. El portal continúa usando la revisión aplicada.',
-		)
-
-	const apply = async () => {
-		if (state.draftRevision) {
-			setError('Hay cambios sin guardar.')
-			setMessage('')
+	const save = () => {
+		if (!state.draftRevision) {
+			setError('No hay cambios para guardar.')
 			return
 		}
-		if (!state.savedRevision) {
-			setError('No hay una revisión guardada para aplicar.')
-			setMessage('')
-			return
-		}
-		await applyCommand({ kind: 'apply_revision' }, 'Cambios aplicados.')
+		void runEditorCommand({ kind: 'save_revision' })
 	}
 
 	const discard = () => {
+		if (!state.draftRevision) {
+			setError('No hay un borrador para descartar.')
+			return
+		}
 		setError('')
-		setMessage('')
-		void store.run({ kind: 'discard_draft' })
-		setEditing(false)
-		setShowDiff(false)
-		setMessage('Cambios descartados.')
+		void runEditorCommand({ kind: 'discard_draft' })
 	}
 
 	const diffSource =
@@ -221,6 +191,7 @@ export function BibliotecaVivaVsCodeWindow() {
 		[diffSource.code, state.appliedRevision.code],
 	)
 	const hasChanges = diffRows.some((row) => row.kind !== 'same')
+	const showComparison = isHistorial && showDiff && hasChanges
 
 	const blockStart = lines.findIndex((line) =>
 		line.startsWith('def buscar_prestamos'),
@@ -235,13 +206,17 @@ export function BibliotecaVivaVsCodeWindow() {
 				files={BV_PROJECT_FILES}
 				selected={selected}
 				onSelect={setSelected}
-				lineCount={showDiff ? diffRows.length : lines.length}
-				language={showDiff ? 'Diff' : languageOf(selected)}
+				lineCount={showComparison ? diffRows.length : lines.length}
+				language={showComparison ? 'Diff' : languageOf(selected)}
 				dataTestId="bibliotecaviva-vscode"
 				editorAnnotationTarget={fileTarget}
 			>
-				{showDiff ? (
+				{showComparison ? (
 					<section className={styles.diff} aria-label="Cambios de la consulta">
+						<div className={styles.diffSideLabels}>
+							<span className={styles.previewLabel}>Antes</span>
+							<span className={styles.previewLabel}>Después</span>
+						</div>
 						{diffRows.map((row, index) => (
 							<div
 								// biome-ignore lint/suspicious/noArrayIndexKey: las filas del diff son posicionales.
@@ -283,144 +258,104 @@ export function BibliotecaVivaVsCodeWindow() {
 				)}
 			</CaseVsCodeShell>
 
-			<aside className={styles.sidebar} aria-label="Estado de historial.py">
-				<div className={styles.statusCard}>
-					<h2>historial.py</h2>
-					<p className={styles.revision}>
-						{state.draftRevision
-							? `Borrador sin guardar · ${state.draftRevision.id}`
-							: state.savedRevision
-								? `Revisión guardada ${state.savedRevision.id} · sin aplicar`
-								: `Revisión aplicada ${state.appliedRevision.id}`}
-					</p>
-					<p className={styles.scope}>{BV_EDIT_SCOPE}</p>
-					{!state.sealedDiagnosis ? (
-						<p className={styles.muted}>
-							La edición del bloque de consulta se habilita después de presentar
-							el diagnóstico inicial.
-						</p>
-					) : null}
-					{frozen ? (
-						<p className={styles.muted}>
-							La versión entregada está conservada; el editor queda disponible
-							para consulta.
-						</p>
-					) : null}
-					{canEdit ? (
-						<div className={styles.actions}>
-							<button
-								type="button"
-								className={styles.primary}
-								onClick={() => {
-									setEditing((value) => !value)
-									setShowDiff(false)
-									setError('')
-									setMessage('')
-								}}
-							>
-								{editing ? 'Cerrar edición' : 'Editar consulta'}
-							</button>
-							<button
-								type="button"
-								className={styles.secondary}
-								onClick={() => setShowDiff((value) => !value)}
-							>
-								Ver cambios
-							</button>
-						</div>
-					) : null}
-					{editing && canEdit ? (
-						<fieldset className={styles.alternatives}>
-							<legend>Bloque de consulta</legend>
-							<div className={styles.altList}>
-								{BV_BLOCK_ALTERNATIVES.map((alternative) => (
-									<label
-										key={alternative.id}
-										className={styles.alt}
-										data-active={
-											activeDisplay.config.constructor === alternative.id
-										}
+			{isHistorial ? (
+				<aside className={styles.sidebar} aria-label="Estado de historial.py">
+					<div className={styles.statusCard}>
+						<h2>historial.py</h2>
+						<p className={styles.scope}>{BV_EDIT_SCOPE}</p>
+						{state.draftRevision ? (
+							<p className={styles.muted}>Hay cambios sin guardar</p>
+						) : null}
+						{state.savedRevision ? (
+							<p className={styles.muted}>Cambios guardados</p>
+						) : null}
+						{frozen ? (
+							<p className={styles.muted}>Esta entrega es de solo lectura.</p>
+						) : !writable ? (
+							<p className={styles.muted}>Este intento está en solo lectura.</p>
+						) : null}
+						{canEdit ? (
+							<>
+								<div className={styles.actions}>
+									<button
+										type="button"
+										className={styles.primary}
+										disabled={busy}
+										onClick={() => {
+											setEditing((value) => !value)
+											setShowDiff(false)
+											setError('')
+										}}
 									>
-										<input
-											type="radio"
-											name="bv-alternative"
-											checked={
-												activeDisplay.config.constructor === alternative.id
-											}
-											onChange={() => choose(alternative)}
-										/>
-										<span>{alternative.label}</span>
-									</label>
-								))}
-							</div>
-							{activeDisplay ? (
-								<div className={styles.preview}>
-									<p className={styles.previewLabel}>Vista previa del bloque</p>
-									<pre>{activeDisplay.code}</pre>
+										{editing ? 'Cerrar edición' : 'Editar archivo'}
+									</button>
+									{hasChanges ? (
+										<button
+											type="button"
+											className={styles.secondary}
+											disabled={busy}
+											onClick={() => setShowDiff((value) => !value)}
+										>
+											{showComparison ? 'Volver al código' : 'Ver cambios'}
+										</button>
+									) : null}
 								</div>
-							) : null}
-							<div className={styles.actions}>
-								<button
-									type="button"
-									className={styles.primary}
-									onClick={() => void save()}
-								>
-									Guardar cambios
-								</button>
-								<button
-									type="button"
-									className={styles.primary}
-									onClick={() => void apply()}
-									disabled={
-										Boolean(state.draftRevision) || !state.savedRevision
-									}
-								>
-									Aplicar cambios
-								</button>
-								<button
-									type="button"
-									className={styles.secondary}
-									onClick={() => setShowDiff((value) => !value)}
-								>
-									Ver cambios
-								</button>
-								<button
-									type="button"
-									className={styles.secondary}
-									onClick={discard}
-									disabled={!state.draftRevision}
-								>
-									Descartar cambios
-								</button>
-							</div>
-							{state.draftRevision ? (
-								<p className={styles.warning}>Hay cambios sin guardar.</p>
-							) : null}
-						</fieldset>
-					) : null}
-					{showDiff ? (
-						<p className={styles.muted}>
-							{hasChanges
-								? 'Comparación entre la revisión aplicada y la preparada.'
-								: 'No hay cambios respecto de la revisión aplicada.'}
-						</p>
-					) : null}
-					<p className={styles.muted}>
-						Revisión aplicada: <strong>{state.appliedRevision.id}</strong>. El
-						portal ejecuta esta revisión.
-					</p>
-					{message ? (
-						<p role="status" className={styles.message}>
-							{message}
-						</p>
-					) : null}
-					{error ? (
-						<p role="alert" className={styles.error}>
-							{error}
-						</p>
-					) : null}
-				</div>
-			</aside>
+								{editing ? (
+									<fieldset className={styles.alternatives}>
+										<legend>Opciones de consulta</legend>
+										<div className={styles.altList}>
+											{BV_BLOCK_ALTERNATIVES.map((alternative) => (
+												<label
+													key={alternative.id}
+													className={styles.alt}
+													data-active={
+														activeDisplay.config.constructor === alternative.id
+													}
+												>
+													<input
+														type="radio"
+														name="bv-alternative"
+														checked={
+															activeDisplay.config.constructor ===
+															alternative.id
+														}
+														disabled={busy}
+														onChange={() => choose(alternative)}
+													/>
+													<span>{alternative.optionLabel}</span>
+												</label>
+											))}
+										</div>
+									</fieldset>
+								) : null}
+								<div className={styles.actions}>
+									<button
+										type="button"
+										className={styles.primary}
+										disabled={busy || !state.draftRevision}
+										onClick={() => void save()}
+									>
+										Guardar cambios
+									</button>
+									<button
+										type="button"
+										className={styles.secondary}
+										disabled={busy || !state.draftRevision}
+										onClick={discard}
+									>
+										Descartar borrador
+									</button>
+								</div>
+							</>
+						) : null}
+						{error ? (
+							<p role="alert" className={styles.error}>
+								{error}
+							</p>
+						) : null}
+					</div>
+				</aside>
+			) : null}
 		</div>
 	)
 }

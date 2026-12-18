@@ -162,7 +162,7 @@ const EventLogsPanel: React.FC = () => {
 			</aside>
 
 			<CaseNotificationToast
-				record={notifications.announcements[0] ?? null}
+				records={notifications.announcements}
 				onDismiss={notifications.dismissAnnouncement}
 			/>
 

@@ -1,5 +1,9 @@
-import type { TaPolicy, TaRevision } from '@cybersim/exercises'
-import { useEffect, useMemo, useState } from 'react'
+import {
+	type TaPolicy,
+	type TaRevision,
+	taRevisionLabel,
+} from '@cybersim/exercises'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
@@ -18,6 +22,7 @@ import {
 } from '../data/project'
 import { useTalentoAndinoCase } from '../hooks/useTalentoAndinoCase'
 import styles from '../styles/TalentoAndino.module.css'
+import { lineDiff } from '../utils/diff'
 
 const POLICY_PATHS = new Set([
 	TA_RECEPTION_PATH,
@@ -29,6 +34,12 @@ const FIELD_OF_PATH: Record<string, readonly (keyof TaPolicy)[]> = {
 	[TA_RECEPTION_PATH]: ['validation', 'size', 'publication'],
 	[TA_STORAGE_PATH]: ['name', 'storage'],
 	[TA_DELIVERY_PATH]: ['delivery'],
+}
+
+const FILE_HEADING: Record<string, string> = {
+	[TA_RECEPTION_PATH]: 'Recepción de documentos',
+	[TA_STORAGE_PATH]: 'Almacenamiento',
+	[TA_DELIVERY_PATH]: 'Descarga de documentos',
 }
 
 function CodeLines({ lines }: { readonly lines: readonly string[] }) {
@@ -63,35 +74,46 @@ export function TalentoAndinoVsCodeWindow() {
 	const registry = useOptionalActivityRegistry()
 	const [selected, setSelected] = useState<string>(TA_README_PATH)
 	const [showDiff, setShowDiff] = useState(false)
-	const [message, setMessage] = useState('')
 	const [error, setError] = useState('')
+	const [busy, setBusy] = useState(false)
+	const busyRef = useRef(false)
+	const lastOpened = useRef<string | null>(null)
 
 	const frozen = state.artifactSubmitted || state.reportSubmitted
-	const activeDisplay = useMemo<TaRevision>(
-		() =>
-			state.draft
-				? {
-						id: 'borrador',
-						number: state.appliedRevision.number,
-						policy: state.draft.policy,
-						inventory: state.draft.inventory,
-						label: 'Borrador sin guardar',
-						savedAt: state.draft.updatedAt,
-						appliedAt: null,
-					}
-				: (state.savedRevision ?? state.appliedRevision),
-		[state.appliedRevision, state.draft, state.savedRevision],
-	)
+	const writable = registry ? registry.canWrite : true
+	const appliedVersion = taRevisionLabel(state.appliedRevision)
+	const activeDisplay: TaRevision = state.draft
+		? {
+				id: 'borrador',
+				number:
+					Math.max(
+						state.appliedRevision.number,
+						...state.revisions.map((entry) => entry.number),
+					) + 1,
+				policy: state.draft.policy,
+				inventory: state.draft.inventory,
+				label: 'Borrador sin guardar',
+				savedAt: state.draft.updatedAt,
+				appliedAt: null,
+			}
+		: (state.savedRevision ?? state.appliedRevision)
 	const staticContents = useMemo(() => taStaticFileContents(), [])
 	const content = contentFor(selected, activeDisplay.policy, staticContents)
-	const lines = useMemo(() => content.split('\n'), [content])
 	const appliedContent = contentFor(
 		selected,
 		state.appliedRevision.policy,
 		staticContents,
 	)
+	const lines = useMemo(() => content.split('\n'), [content])
+	const diffRows = useMemo(
+		() => lineDiff(appliedContent.split('\n'), content.split('\n')),
+		[appliedContent, content],
+	)
+	const hasChanges =
+		POLICY_PATHS.has(selected) && diffRows.some((row) => row.kind !== 'same')
+	const showComparison = POLICY_PATHS.has(selected) && showDiff && hasChanges
 	const canEdit =
-		state.sealedDiagnosis !== null && !frozen && POLICY_PATHS.has(selected)
+		!frozen && writable && !registry?.readOnly && POLICY_PATHS.has(selected)
 	const annotationRevision = activeDisplay.id
 
 	const fileTarget = useAnnotationTarget(
@@ -116,31 +138,35 @@ export function TalentoAndinoVsCodeWindow() {
 
 	useEffect(() => {
 		setShowDiff(false)
-		setMessage('')
 		setError('')
 	}, [selected])
 
 	useEffect(() => {
 		store.markMaterialSeen(selected)
 		if (!registry || !escenario) return
+		const key = `${selected}:${annotationRevision}`
+		if (lastOpened.current === key) return
+		lastOpened.current = key
 		const ref = taFileRef(escenario, selected, annotationRevision, selected)
 		void registry.record('material.open.requested', [ref], {
 			materialId: selected,
 		})
 	}, [annotationRevision, escenario, registry, selected, store])
 
-	const run = async (
-		command: Parameters<typeof store.run>[0],
-		success: string,
-	) => {
+	const applyCommand = async (command: Parameters<typeof store.run>[0]) => {
+		if (busyRef.current || busy) return
+		busyRef.current = true
+		setBusy(true)
 		setError('')
-		setMessage('')
 		try {
 			await store.run(command)
-			setMessage(success)
+			const latest = store.getSnapshot()
+			if (command.kind === 'apply_revision') {
+				setShowDiff(false)
+			}
 			if (registry && escenario) {
 				if (command.kind === 'save_revision') {
-					const revision = store.getSnapshot().state.savedRevision
+					const revision = latest.state.savedRevision
 					if (revision) {
 						void registry.record(
 							'revision.saved',
@@ -156,7 +182,7 @@ export function TalentoAndinoVsCodeWindow() {
 					}
 				}
 				if (command.kind === 'apply_revision') {
-					const revision = store.getSnapshot().state.appliedRevision
+					const revision = latest.state.appliedRevision
 					const ref = taRevisionRef(
 						escenario,
 						revision.id,
@@ -173,31 +199,69 @@ export function TalentoAndinoVsCodeWindow() {
 				}
 			}
 		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause.message
-					: 'No se pudo completar la operación.',
-			)
+			if (command.kind === 'save_revision') {
+				setError('No se pudieron guardar los cambios.')
+			} else if (command.kind === 'apply_revision') {
+				setError(
+					`No se pudo aplicar el cambio. El servicio sigue usando ${appliedVersion}.`,
+				)
+			} else {
+				setError(
+					cause instanceof Error
+						? cause.message
+						: 'No se pudo completar la operación.',
+				)
+			}
+		} finally {
+			busyRef.current = false
+			setBusy(false)
 		}
 	}
 
-	const choose = (field: keyof TaPolicy, value: string) =>
-		run(
-			{ kind: 'select_policy', field, value },
-			'Alternativa añadida al borrador. El portal sigue usando la revisión aplicada.',
-		)
+	const choose = (field: keyof TaPolicy, value: string) => {
+		const policy = {
+			...activeDisplay.policy,
+			[field]: value,
+		} as TaPolicy
+		void applyCommand({
+			kind: 'select_draft',
+			policy,
+			inventory: [...activeDisplay.inventory],
+		})
+	}
 
-	const save = () =>
-		run(
-			{ kind: 'save_revision' },
-			'Revisión guardada. El portal continúa usando la revisión aplicada.',
-		)
-	const apply = () =>
-		run(
-			{ kind: 'apply_revision' },
-			'Revisión aplicada. Todas las ventanas usan ahora esta configuración.',
-		)
-	const discard = () => run({ kind: 'discard_draft' }, 'Borrador descartado.')
+	const save = () => {
+		if (!state.draft) {
+			setError('No hay cambios para guardar.')
+			return
+		}
+		void applyCommand({ kind: 'save_revision' })
+	}
+
+	const apply = () => {
+		if (state.draft) {
+			setError('Hay cambios sin guardar.')
+			return
+		}
+		if (!state.savedRevision) {
+			setError('No hay una revisión guardada para aplicar.')
+			return
+		}
+		void applyCommand({ kind: 'apply_revision' })
+	}
+
+	const discard = () => {
+		if (!state.draft) return
+		void applyCommand({ kind: 'discard_draft' })
+	}
+
+	const statusText = state.draft
+		? 'Hay cambios sin guardar.'
+		: state.savedRevision
+			? `Cambio guardado. El servicio sigue usando ${appliedVersion}.`
+			: state.appliedRevision.appliedAt
+				? `El servicio ya está usando ${appliedVersion}.`
+				: `Versión en uso: ${appliedVersion}.`
 
 	return (
 		<div className={styles.vscodeWindow}>
@@ -206,14 +270,31 @@ export function TalentoAndinoVsCodeWindow() {
 				files={TA_PROJECT_FILES}
 				selected={selected}
 				onSelect={setSelected}
-				lineCount={lines.length}
-				language={POLICY_PATHS.has(selected) ? 'Policy DSL' : 'Plain Text'}
+				lineCount={showComparison ? diffRows.length : lines.length}
+				language={
+					showComparison
+						? 'Diff'
+						: POLICY_PATHS.has(selected)
+							? 'Policy DSL'
+							: 'Plain Text'
+				}
 				dataTestId="talentoandino-vscode"
 				editorAnnotationTarget={fileTarget}
 			>
-				<div {...blockTarget}>
-					<CodeLines lines={lines} />
-				</div>
+				{showComparison ? (
+					<pre className={styles.diff}>
+						{diffRows
+							.map(
+								(row) =>
+									`${row.kind === 'added' ? '+' : row.kind === 'removed' ? '−' : ' '} ${row.text}`,
+							)
+							.join('\n')}
+					</pre>
+				) : (
+					<div {...blockTarget}>
+						<CodeLines lines={lines} />
+					</div>
+				)}
 			</CaseVsCodeShell>
 
 			<aside
@@ -221,32 +302,18 @@ export function TalentoAndinoVsCodeWindow() {
 				aria-label={`Estado de ${selected}`}
 			>
 				<div className={styles.statusCard}>
-					<h2>{selected.split('/').pop()}</h2>
-					<p className={styles.revision}>
-						{state.draft
-							? 'Borrador sin guardar'
-							: state.savedRevision
-								? `Revisión guardada ${state.savedRevision.id} · sin aplicar`
-								: `Revisión aplicada ${state.appliedRevision.id}`}
-					</p>
+					<h2>{FILE_HEADING[selected] ?? selected.split('/').pop()}</h2>
+					<p className={styles.revision}>{taRevisionLabel(activeDisplay)}</p>
+					<p className={styles.muted}>{statusText}</p>
 					<p className={styles.scope}>
 						Los archivos .policy representan un DSL declarativo de laboratorio;
 						no son una API de un proveedor real.
 					</p>
-					{!state.sealedDiagnosis ? (
-						<p className={styles.muted}>
-							Los bloques configurables se habilitan después de presentar el
-							diagnóstico inicial.
-						</p>
-					) : null}
-					{frozen ? (
-						<p className={styles.muted}>
-							La versión entregada está conservada; el editor queda disponible
-							para consulta.
-						</p>
+					{frozen || registry?.readOnly ? (
+						<p className={styles.muted}>Esta entrega es de solo lectura.</p>
 					) : null}
 
-					{canEdit
+					{POLICY_PATHS.has(selected)
 						? (FIELD_OF_PATH[selected] ?? []).map((field) => {
 								const group = TA_POLICY_ALTERNATIVES.find(
 									(entry) => entry.field === field,
@@ -270,7 +337,8 @@ export function TalentoAndinoVsCodeWindow() {
 														checked={
 															activeDisplay.policy[field] === alternative.id
 														}
-														onChange={() => void choose(field, alternative.id)}
+														disabled={!canEdit || busy}
+														onChange={() => choose(field, alternative.id)}
 													/>
 													<span>
 														<strong>{alternative.label}</strong>
@@ -291,7 +359,7 @@ export function TalentoAndinoVsCodeWindow() {
 								type="button"
 								className={styles.primary}
 								onClick={() => void save()}
-								disabled={!state.draft}
+								disabled={busy || !state.draft}
 							>
 								Guardar cambios
 							</button>
@@ -299,44 +367,30 @@ export function TalentoAndinoVsCodeWindow() {
 								type="button"
 								className={styles.primary}
 								onClick={() => void apply()}
-								disabled={Boolean(state.draft) || !state.savedRevision}
+								disabled={busy || Boolean(state.draft) || !state.savedRevision}
 							>
-								Aplicar revisión guardada
+								Aplicar cambios
 							</button>
+							{hasChanges ? (
+								<button
+									type="button"
+									className={styles.secondary}
+									onClick={() => setShowDiff((value) => !value)}
+								>
+									{showComparison ? 'Volver al código' : 'Ver cambios'}
+								</button>
+							) : null}
 							<button
 								type="button"
 								className={styles.secondary}
-								onClick={() => setShowDiff((value) => !value)}
-							>
-								Ver diferencias
-							</button>
-							<button
-								type="button"
-								className={styles.secondary}
-								onClick={() => void discard()}
-								disabled={!state.draft}
+								onClick={discard}
+								disabled={busy || !state.draft}
 							>
 								Descartar borrador
 							</button>
 						</div>
 					) : null}
 
-					{showDiff ? (
-						<pre className={styles.diff}>
-							{lines.length === appliedContent.split('\n').length &&
-							lines.every(
-								(line, index) => line === appliedContent.split('\n')[index],
-							)
-								? 'No hay cambios respecto de la revisión aplicada.'
-								: `Revisión aplicada:\n${appliedContent}\n\nPreparada:\n${content}`}
-						</pre>
-					) : null}
-
-					{message ? (
-						<p role="status" className={styles.message}>
-							{message}
-						</p>
-					) : null}
 					{error ? (
 						<p role="alert" className={styles.error}>
 							{error}

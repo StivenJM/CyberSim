@@ -47,7 +47,7 @@ describe('investigated exercise catalog', () => {
 		const biblioteca = scenarioCatalog.getById(102)
 		expect(biblioteca?.titulo).toBe('BibliotecaViva: un historial inesperado')
 		expect(biblioteca?.descripcion).toBe(
-			'La biblioteca recibió un reporte sobre resultados inesperados en el historial de préstamos. Investiga lo ocurrido, realiza una intervención y comprueba sus efectos.',
+			'Una estudiante encontró préstamos de otras personas en su historial. Investiga qué ocurrió y comprueba los efectos de tu cambio.',
 		)
 		const card =
 			`${biblioteca?.titulo} ${biblioteca?.descripcion}`.toLowerCase()
@@ -93,18 +93,18 @@ describe('investigated exercise catalog', () => {
 		const talento = scenarioCatalog.getById(103)
 		expect(talento?.titulo).toBe('TalentoAndino: archivos inesperados')
 		expect(talento?.descripcion).toBe(
-			'Reclutamiento reportó páginas inesperadas y archivos que no reconoce. Investiga la carga de documentos, realiza una intervención y comprueba que las postulaciones legítimas sigan funcionando.',
+			'Reclutamiento encontró archivos que no reconoce. Investiga qué ocurrió y comprueba que las postulaciones válidas sigan funcionando.',
 		)
 		const card = `${talento?.titulo} ${talento?.descripcion}`.toLowerCase()
 		expect(card).not.toContain('implantar admisión')
 		expect(card).not.toContain('cuarentena')
 		expect(card).not.toContain('entrega mediada')
 		expect(talento?.fases.map((phase) => phase.nombre)).toEqual([
-			'Conocer el caso',
-			'Diagnóstico inicial',
+			'Encargo',
+			'Investigación',
 			'Intervención',
-			'Verificación y entrega técnica',
-			'Informe y cierre',
+			'Comprobación',
+			'Entrega',
 		])
 		const devices = talento?.zonas[0]?.oficinas.flatMap((office) =>
 			office.espacios.flatMap((space) => space.dispositivos),
@@ -127,6 +127,19 @@ describe('investigated exercise catalog', () => {
 
 	it('builds AndeanLogix and NubeAndina with a realistic office network', () => {
 		const andeanLogix = scenarioCatalog.getById(104)
+		expect(andeanLogix?.titulo).toBe(
+			'AndeanLogix: cancelaciones sin explicación',
+		)
+		expect(andeanLogix?.descripcion).toBe(
+			'Soporte encontró envíos cancelados que Operaciones no reconoce. Investiga qué ocurrió y comprueba que el personal autorizado pueda seguir trabajando.',
+		)
+		expect(andeanLogix?.fases.map((phase) => phase.nombre)).toEqual([
+			'Encargo',
+			'Investigación',
+			'Intervención',
+			'Comprobación',
+			'Entrega',
+		])
 		const andeanZone = andeanLogix?.zonas[0]
 		expect(andeanZone?.redes.map((network) => network.nombre)).toEqual([
 			'LAB',
@@ -153,6 +166,17 @@ describe('investigated exercise catalog', () => {
 		).toBe(true)
 
 		const nubeAndina = scenarioCatalog.getById(105)
+		expect(nubeAndina?.titulo).toBe('NubeAndina: cambios al retomar sesiones')
+		expect(nubeAndina?.descripcion).toBe(
+			'Operaciones reportó cambios inesperados al retomar sesiones. Investiga qué ocurrió y comprueba que las sesiones legítimas se puedan retomar.',
+		)
+		expect(nubeAndina?.fases.map((phase) => phase.nombre)).toEqual([
+			'Encargo',
+			'Investigación',
+			'Intervención',
+			'Comprobación',
+			'Entrega',
+		])
 		const nubeZone = nubeAndina?.zonas[0]
 		expect(nubeZone?.redes.map((network) => network.nombre)).toEqual([
 			'NubeAndina',

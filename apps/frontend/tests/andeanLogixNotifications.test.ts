@@ -7,7 +7,11 @@ import {
 } from '@cybersim/exercises'
 import { describe, expect, it } from 'vitest'
 import type { AndeanLogixSnapshot } from '../src/visual/features/andeanlogix/state/caseProgress'
-import { andeanLogixNotificationFacts } from '../src/visual/features/case-notifications/andeanLogixNotifications'
+import {
+	ANDEANLOGIX_RESOLVED_IDS,
+	ANDEANLOGIX_RESOLVED_PREFIXES,
+	andeanLogixNotificationFacts,
+} from '../src/visual/features/case-notifications/andeanLogixNotifications'
 
 const ATTEMPT = { attemptId: 'attempt-1', explored: false }
 
@@ -30,39 +34,32 @@ function ids(facts: ReturnType<typeof andeanLogixNotificationFacts>) {
 }
 
 describe('andeanLogix notification facts', () => {
-	it('starts with the incident guidance and acknowledges the real mail', () => {
-		expect(ids(andeanLogixNotificationFacts(snapshot(), ATTEMPT))).toEqual([
-			'al:notice',
-		])
-		const read = andeanLogixNotificationFacts(
+	it('emits only the initial Soporte notice with its literal text', () => {
+		const facts = andeanLogixNotificationFacts(snapshot(), ATTEMPT)
+		expect(ids(facts)).toEqual(['al:notice'])
+		expect(facts[0]).toMatchObject({
+			title: 'Nuevo mensaje de Soporte',
+			text: 'Hay un aviso sobre cancelaciones que Operaciones no reconoce. Puedes leerlo en Correo, en el PC de AndeanLogix.',
+			tone: 'pending',
+			pending: true,
+		})
+	})
+
+	it('emits only the read confirmation after the notice is read', () => {
+		const facts = andeanLogixNotificationFacts(
 			snapshot({ noticeRead: true }),
 			ATTEMPT,
 		)
-		expect(ids(read)).toEqual(['al:mail-read', 'al:resources'])
-		expect(read[0]?.tone).toBe('confirmed')
-		expect(read[1]?.tone).toBe('pending')
-	})
-
-	it('recognizes exploration and requests an initial explanation', () => {
-		const facts = andeanLogixNotificationFacts(snapshot({ noticeRead: true }), {
-			...ATTEMPT,
-			explored: true,
+		expect(ids(facts)).toEqual(['al:mail-read'])
+		expect(facts[0]).toMatchObject({
+			title: 'Aviso consultado',
+			text: 'Ya consultaste el aviso.',
+			tone: 'confirmed',
+			pending: false,
 		})
-		expect(ids(facts)).toContain('al:exploration')
-		expect(ids(facts)).toContain('al:diagnosis-pending')
 	})
 
-	it('moves from diagnosis to intervention guidance', () => {
-		const facts = andeanLogixNotificationFacts(
-			snapshot({ noticeRead: true, sealedDiagnosis: 'Falta sesión.' }),
-			ATTEMPT,
-		)
-		expect(ids(facts)).toContain('al:diagnosis-received')
-		expect(ids(facts)).toContain('al:intervention-pending')
-		expect(ids(facts)).not.toContain('al:resources')
-	})
-
-	it('reports saved, applied and executed events with revision scope', () => {
+	it('does not emit automatic notices for updates, executions, reviews or delivery', () => {
 		const revision = {
 			...AL_INITIAL_REVISION,
 			id: 'R1',
@@ -95,58 +92,54 @@ describe('andeanLogix notification facts', () => {
 					appliedRevision: revision,
 					revisions: [revision],
 					executions: [execution],
-				},
-				{ interventionReady: true, decision: 'Aplicar política.' },
-			),
-			ATTEMPT,
-		)
-		expect(ids(facts)).toContain('al:saved:R1')
-		expect(ids(facts)).toContain('al:applied:R1:2026-03-02T09:06:00Z')
-		expect(ids(facts)).toContain('al:execution:E1')
-		expect(ids(facts)).toContain('al:decision:R1')
-	})
-
-	it('separates the closure outcome by B, Q and C', () => {
-		const report = {
-			caseId: 'cwe-306-andeanlogix',
-			B: true,
-			Q: true,
-			C: { C306: false },
-			checks: [],
-			residualExposure: true,
-		}
-		const facts = andeanLogixNotificationFacts(
-			snapshot(
-				{
-					noticeRead: true,
-					sealedDiagnosis: 'Falta sesión.',
+					reviews: [],
 					artifactSubmitted: true,
 					reportSubmitted: true,
 				},
-				{ verification: report },
 				{
-					activityAttemptId: ATTEMPT.attemptId,
-					attemptId: 'ledger-1',
-					serverRevision: 5,
-					contentHash: 'hash',
-					status: 'synchronized',
-					message: null,
-					receipts: [
-						{
-							operationId: 'op-report',
-							checkpoint: 'report',
-							revision: 4,
-							contentHash: 'hash',
-							requestHash: 'request-hash',
-							storedAt: '2026-03-02T09:20:00Z',
-						},
-					],
-					pendingCheckpoint: null,
-					finalReceipt: { id: 'r1', contentHash: 'hash' },
+					decision: 'Aplicar política.',
+					interpretation: 'Interpretación.',
+					interventionReady: true,
+					reportDraft: 'Informe.',
+					verification: {
+						caseId: 'cwe-306-andeanlogix',
+						B: true,
+						Q: true,
+						C: { C306: true },
+						checks: [],
+						residualExposure: false,
+					},
 				},
 			),
-			ATTEMPT,
+			{ attemptId: ATTEMPT.attemptId, explored: true },
 		)
-		expect(ids(facts)).toContain('al:outcome:exposure')
+		expect(ids(facts)).toEqual(['al:mail-read'])
+	})
+
+	it('stays silent without an attempt scope and resolves historical families', () => {
+		expect(
+			andeanLogixNotificationFacts(snapshot(), {
+				attemptId: null,
+			}),
+		).toEqual([])
+		expect(ANDEANLOGIX_RESOLVED_PREFIXES).toEqual(
+			expect.arrayContaining([
+				'al:verification:',
+				'al:applied:',
+				'al:saved:',
+				'al:execution:',
+				'al:outcome:',
+			]),
+		)
+		expect(ANDEANLOGIX_RESOLVED_IDS).toEqual(
+			expect.arrayContaining([
+				'al:notice',
+				'al:resources',
+				'al:diagnosis-pending',
+				'al:intervention-pending',
+				'al:report-pending',
+				'al:confirmation-pending',
+			]),
+		)
 	})
 })

@@ -228,7 +228,6 @@ body[data-annotation-mode="true"]
 	[data-annotation-target].annotation-target-hover {
 	outline: 2px solid #7aa7d9;
 	outline-offset: 2px;
-	background-color: rgba(122, 167, 217, 0.08);
 }
 
 /* Para botones relacionados a IA */

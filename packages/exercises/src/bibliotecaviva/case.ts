@@ -13,16 +13,23 @@ import {
 import type { ExerciseReport } from '../core.js'
 import {
 	BV_CODE_INITIAL,
+	BV_FLOW_VERSION,
 	BV_INITIAL_CONFIG,
+	BV_PREVIOUS_REVIEW_VERSION,
 	BV_REPORT_TITLE,
+	BV_REVIEW_CONDITIONS,
+	BV_REVIEW_VERSION,
 	BV_SIMPLIFIED_FIXTURES,
 	BV_SIMPLIFIED_VERIFIER,
 	type BvConstructor,
 	type BvLoanRow,
 	type BvQueryConfig,
+	type BvReviewConditionResult,
+	type BvReviewIncident,
 	type BvSearchStatus,
 	type BvSqlParams,
 	type BvSqlPortFactory,
+	evaluateBibliotecaVivaReview,
 	runBvSearch,
 	verifyBibliotecaVivaSimplified,
 } from './simplified.js'
@@ -70,16 +77,51 @@ export interface BvFinalReceipt {
 	readonly contentHash: string
 }
 
+export interface BvReview {
+	readonly reviewId: string
+	readonly at: string
+	readonly verifierVersion: string
+	readonly dataVersion: string
+	readonly appliedRevisionId: string
+	readonly appliedRevisionNumber: number
+	readonly savedRevisionId: string | null
+	readonly configurationSignature: string
+	readonly conditions: readonly BvReviewConditionResult[]
+	readonly incidents: readonly BvReviewIncident[]
+	readonly revision: number
+}
+
+export interface BvFinalClosure {
+	readonly revision: number
+	readonly report: string
+	readonly diagnosis: string
+	readonly decision: string
+	readonly appliedRevision: BvRevision
+	readonly deliverables: CaseDeliverables
+	readonly executions: readonly BvExecution[]
+	readonly reviews: readonly BvReview[]
+	readonly verification: ExerciseReport | null
+	readonly presentedAt: string
+	readonly versions: {
+		readonly flow: string
+		readonly review: string
+		readonly fixtures: string
+		readonly verifier: string
+	}
+}
+
 export interface BibliotecaVivaCaseState {
 	readonly noticeRead: boolean
 	readonly noticeShown: boolean
 	readonly sessionId: string | null
 	readonly executions: readonly BvExecution[]
 	readonly seedReady: boolean
+	readonly serviceStatus: 'running' | 'stopped'
 	readonly draftRevision: BvRevision | null
 	readonly savedRevision: BvRevision | null
 	readonly appliedRevision: BvRevision
 	readonly revisions: readonly BvRevision[]
+	readonly reviews: readonly BvReview[]
 	readonly sealedDiagnosis: string | null
 	readonly artifactSubmitted: boolean
 	readonly reportSubmitted: boolean
@@ -103,6 +145,7 @@ export interface BibliotecaVivaCaseWork {
 	readonly selectedRoutineExecutionId: string | null
 	readonly selectedReportExecutionId: string | null
 	readonly closureReceipt: BvFinalReceipt | null
+	readonly closure: BvFinalClosure | null
 }
 
 export interface BibliotecaVivaCaseSnapshot {
@@ -129,10 +172,12 @@ export function createBibliotecaVivaCaseState(): BibliotecaVivaCaseState {
 		sessionId: 'S101',
 		executions: [],
 		seedReady: false,
+		serviceStatus: 'running',
 		draftRevision: null,
 		savedRevision: null,
 		appliedRevision: BV_INITIAL_REVISION,
 		revisions: [],
+		reviews: [],
 		sealedDiagnosis: null,
 		artifactSubmitted: false,
 		reportSubmitted: false,
@@ -158,7 +203,45 @@ export function emptyBibliotecaVivaWork(): BibliotecaVivaCaseWork {
 		selectedRoutineExecutionId: null,
 		selectedReportExecutionId: null,
 		closureReceipt: null,
+		closure: null,
 	}
+}
+
+export function bvRevisionLabel(revision: Pick<BvRevision, 'number'>): string {
+	return revision.number === 0
+		? 'Versión inicial'
+		: `Versión ${revision.number}`
+}
+
+export function bvReviewConfigurationSignature(
+	appliedRevision: BvRevision,
+	savedRevisionId: string | null,
+): string {
+	return computeAttemptContentHash({
+		appliedRevisionId: appliedRevision.id,
+		appliedRevisionNumber: appliedRevision.number,
+		appliedConfig: appliedRevision.config,
+		savedRevisionId,
+	})
+		.replace('sha256:', '')
+		.slice(0, 16)
+}
+
+export function isBvReviewCurrent(
+	review: BvReview,
+	state: BibliotecaVivaCaseState,
+): boolean {
+	const savedRevisionId = state.savedRevision?.id ?? null
+	return (
+		state.serviceStatus === 'running' &&
+		review.verifierVersion === BV_REVIEW_VERSION &&
+		review.dataVersion === BV_SIMPLIFIED_FIXTURES &&
+		review.appliedRevisionId === state.appliedRevision.id &&
+		review.appliedRevisionNumber === state.appliedRevision.number &&
+		review.savedRevisionId === savedRevisionId &&
+		review.configurationSignature ===
+			bvReviewConfigurationSignature(state.appliedRevision, savedRevisionId)
+	)
 }
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -285,6 +368,158 @@ function validReceipt(value: unknown): value is BvFinalReceipt {
 	)
 }
 
+const REVIEW_CONDITION_IDS = BV_REVIEW_CONDITIONS.map(
+	(condition) => condition.id,
+)
+const REVIEW_STATUSES = ['met', 'not_met', 'incident']
+
+function validReview(value: unknown): value is BvReview {
+	if (!isCaseObject(value)) return false
+	const fields = [
+		'reviewId',
+		'at',
+		'verifierVersion',
+		'dataVersion',
+		'appliedRevisionId',
+		'appliedRevisionNumber',
+		'savedRevisionId',
+		'configurationSignature',
+		'conditions',
+		'incidents',
+		'revision',
+	]
+	if (
+		Object.keys(value).length !== fields.length ||
+		!Object.keys(value).every((key) => fields.includes(key))
+	)
+		return false
+	if (
+		typeof value.reviewId !== 'string' ||
+		!value.reviewId.trim() ||
+		value.reviewId.length > 100 ||
+		typeof value.at !== 'string' ||
+		!Number.isFinite(Date.parse(value.at)) ||
+		(value.verifierVersion !== BV_REVIEW_VERSION &&
+			value.verifierVersion !== BV_PREVIOUS_REVIEW_VERSION) ||
+		value.dataVersion !== BV_SIMPLIFIED_FIXTURES ||
+		typeof value.appliedRevisionId !== 'string' ||
+		value.appliedRevisionId.length > 20 ||
+		!Number.isSafeInteger(value.appliedRevisionNumber) ||
+		Number(value.appliedRevisionNumber) < 0 ||
+		(value.savedRevisionId !== null &&
+			(typeof value.savedRevisionId !== 'string' ||
+				value.savedRevisionId.length > 20)) ||
+		typeof value.configurationSignature !== 'string' ||
+		!value.configurationSignature ||
+		value.configurationSignature.length > 128 ||
+		!Number.isSafeInteger(value.revision) ||
+		Number(value.revision) < 1
+	)
+		return false
+	if (
+		!Array.isArray(value.conditions) ||
+		value.conditions.length !== REVIEW_CONDITION_IDS.length ||
+		!value.conditions.every(
+			(condition, index) =>
+				isCaseObject(condition) &&
+				Object.keys(condition).length === 3 &&
+				condition.conditionId === REVIEW_CONDITION_IDS[index] &&
+				typeof condition.status === 'string' &&
+				REVIEW_STATUSES.includes(condition.status) &&
+				typeof condition.summary === 'string' &&
+				condition.summary.length > 0 &&
+				condition.summary.length <= 300,
+		)
+	)
+		return false
+	const incidentConditions = new Set(
+		value.conditions
+			.filter((condition) => condition.status === 'incident')
+			.map((condition) => condition.conditionId),
+	)
+	if (
+		!Array.isArray(value.incidents) ||
+		value.incidents.length > REVIEW_CONDITION_IDS.length ||
+		!value.incidents.every(
+			(incident) =>
+				isCaseObject(incident) &&
+				Object.keys(incident).length === 3 &&
+				REVIEW_CONDITION_IDS.includes(
+					incident.conditionId as BvReviewConditionResult['conditionId'],
+				) &&
+				(incident.source === 'client' || incident.source === 'server') &&
+				typeof incident.detail === 'string' &&
+				incident.detail.length > 0 &&
+				incident.detail.length <= 300 &&
+				incidentConditions.has(
+					incident.conditionId as BvReviewConditionResult['conditionId'],
+				),
+		)
+	)
+		return false
+	const covered = new Set(
+		value.incidents.map(
+			(incident) => (incident as BvReviewIncident).conditionId,
+		),
+	)
+	return [...incidentConditions].every((id) => covered.has(id))
+}
+
+function validClosure(value: unknown): value is BvFinalClosure {
+	if (!isCaseObject(value)) return false
+	const fields = [
+		'revision',
+		'report',
+		'diagnosis',
+		'decision',
+		'appliedRevision',
+		'deliverables',
+		'executions',
+		'reviews',
+		'verification',
+		'presentedAt',
+		'versions',
+	]
+	if (
+		Object.keys(value).length !== fields.length ||
+		!Object.keys(value).every((key) => fields.includes(key))
+	)
+		return false
+	if (
+		!Number.isSafeInteger(value.revision) ||
+		Number(value.revision) < 1 ||
+		typeof value.report !== 'string' ||
+		value.report.length > 5000 ||
+		typeof value.diagnosis !== 'string' ||
+		value.diagnosis.length > 5000 ||
+		typeof value.decision !== 'string' ||
+		value.decision.length > 5000 ||
+		!validRevision(value.appliedRevision) ||
+		!Array.isArray(value.executions) ||
+		value.executions.length > 500 ||
+		!value.executions.every(validExecution) ||
+		!Array.isArray(value.reviews) ||
+		value.reviews.length > 100 ||
+		!value.reviews.every(validReview) ||
+		(value.verification !== null && !validReport(value.verification)) ||
+		typeof value.presentedAt !== 'string' ||
+		!Number.isFinite(Date.parse(value.presentedAt)) ||
+		!isCaseObject(value.versions) ||
+		Object.keys(value.versions).sort().join(',') !==
+			'fixtures,flow,review,verifier' ||
+		!Object.values(value.versions).every(
+			(entry) => typeof entry === 'string' && entry.length > 0,
+		)
+	)
+		return false
+	try {
+		assertCaseDeliverables(value.deliverables, 'closure.deliverables')
+	} catch {
+		return false
+	}
+	return true
+}
+
 function validateState(value: unknown): BibliotecaVivaCaseState {
 	assert(isCaseObject(value), 'Falta el estado del caso.')
 	const expected = Object.keys(createBibliotecaVivaCaseState())
@@ -317,6 +552,10 @@ function validateState(value: unknown): BibliotecaVivaCaseState {
 	)
 	assert(typeof state.seedReady === 'boolean', 'Estado de registros inválido.')
 	assert(
+		state.serviceStatus === 'running' || state.serviceStatus === 'stopped',
+		'Estado del servicio web inválido.',
+	)
+	assert(
 		state.draftRevision === null || validRevision(state.draftRevision),
 		'Borrador de revisión inválido.',
 	)
@@ -330,6 +569,15 @@ function validateState(value: unknown): BibliotecaVivaCaseState {
 			state.revisions.length <= 100 &&
 			state.revisions.every(validRevision),
 		'Historial de revisiones inválido.',
+	)
+	assert(
+		Array.isArray(state.reviews) &&
+			state.reviews.length <= 100 &&
+			state.reviews.every(validReview) &&
+			new Set(state.reviews.map((review) => review.reviewId)).size ===
+				state.reviews.length &&
+			state.reviews.every((review, index) => review.revision === index + 1),
+		'Revisiones automáticas inválidas.',
 	)
 	assert(
 		state.sealedDiagnosis === null ||
@@ -421,6 +669,10 @@ function validateWork(value: unknown): BibliotecaVivaCaseWork {
 		'Prueba del reporte inválida.',
 	)
 	assert(validReceipt(work.closureReceipt), 'Recibo de cierre inválido.')
+	assert(
+		work.closure === null || validClosure(work.closure),
+		'Cierre final inválido.',
+	)
 	return work
 }
 
@@ -489,12 +741,102 @@ function stable(value: unknown): string {
 	return computeAttemptContentHash(value)
 }
 
+function knownRevision(
+	state: BibliotecaVivaCaseState,
+	id: string,
+	number?: number,
+): BvRevision | undefined {
+	return [
+		state.appliedRevision,
+		...(state.savedRevision ? [state.savedRevision] : []),
+		...state.revisions,
+		BV_INITIAL_REVISION,
+	].find(
+		(revision) =>
+			revision.id === id &&
+			(number === undefined || revision.number === number),
+	)
+}
+
+function validateBvReviews(
+	reviews: readonly BvReview[],
+	state: BibliotecaVivaCaseState,
+	createPort: BvSqlPortFactory,
+): void {
+	for (const review of reviews) {
+		const applied = knownRevision(
+			state,
+			review.appliedRevisionId,
+			review.appliedRevisionNumber,
+		)
+		assert(
+			applied,
+			'La revisión automática referencia una revisión conocida inexistente.',
+		)
+		assert(
+			review.savedRevisionId === null ||
+				knownRevision(state, review.savedRevisionId) !== undefined,
+			'La revisión automática referencia un cambio guardado inexistente.',
+		)
+		assert(
+			review.configurationSignature ===
+				bvReviewConfigurationSignature(applied, review.savedRevisionId),
+			'La identidad de la configuración revisada no coincide.',
+		)
+		const expected = evaluateBibliotecaVivaReview(
+			applied.config,
+			review.appliedRevisionId,
+			review.savedRevisionId,
+			createPort,
+			'server',
+			review.verifierVersion,
+		)
+		expected.conditions.forEach((expectedCondition, index) => {
+			const stored = review.conditions[index]
+			if (stored.status === 'incident') return
+			assert(
+				expectedCondition.status !== 'incident',
+				'No se pudo verificar el resultado declarado por la revisión automática.',
+			)
+			assert(
+				stored.status === expectedCondition.status &&
+					stored.summary === expectedCondition.summary,
+				'Los resultados de la revisión no coinciden con la configuración comprobada.',
+			)
+		})
+	}
+}
+
+function validateBvExecutions(
+	state: BibliotecaVivaCaseState,
+	createPort: BvSqlPortFactory,
+): void {
+	for (const execution of state.executions) {
+		const revision = knownRevision(
+			state,
+			execution.revisionId,
+			execution.revisionNumber,
+		)
+		assert(
+			revision,
+			'Una búsqueda conservada referencia una revisión conocida inexistente.',
+		)
+		if (execution.status === 'technical_error') continue
+		const replay = verifyExecution(execution, revision, createPort)
+		assert(
+			replay.ok,
+			`Una búsqueda conservada no coincide con la revisión usada. ${replay.detail}`,
+		)
+	}
+}
+
 /**
  * Server-side normalization for the simplified BibliotecaViva case.
  *
- * The server freezes the selected revision and replays the student's two chosen
- * executions against the same fixture. The technical report always comes from
- * the server verifier, never from the browser payload.
+ * The new flow closes once with the final report, validates automatic reviews
+ * and saved searches against their known revisions, and generates the teacher
+ * battery from the applied configuration. The legacy flow keeps its frozen
+ * technical checkpoint behavior.
  */
 export function prepareBibliotecaVivaSnapshot(input: {
 	readonly snapshot: unknown
@@ -503,12 +845,29 @@ export function prepareBibliotecaVivaSnapshot(input: {
 	readonly serverRevision: number
 	readonly storedAt: string
 	readonly createPort: BvSqlPortFactory
+	readonly flow?: string
 }): {
 	readonly snapshot: BibliotecaVivaCaseSnapshot
 	readonly report: ExerciseReport | null
 } {
 	const candidate = parseBibliotecaVivaSnapshot(input.snapshot)
 	const previous = input.previous
+	assert(
+		!previous?.state.reportSubmitted,
+		'El expediente final está cerrado y no puede modificarse.',
+	)
+	const newFlow = input.flow === BV_FLOW_VERSION
+	assert(
+		previous === undefined ||
+			(candidate.state.reviews.length >= previous.state.reviews.length &&
+				previous.state.reviews.every(
+					(review, index) =>
+						stable(review) === stable(candidate.state.reviews[index]),
+				)),
+		'Las revisiones automáticas anteriores deben conservarse.',
+	)
+	validateBvReviews(candidate.state.reviews, candidate.state, input.createPort)
+	if (newFlow) validateBvExecutions(candidate.state, input.createPort)
 	const diagnosis =
 		previous?.state.sealedDiagnosis ?? candidate.state.sealedDiagnosis
 	if (
@@ -545,6 +904,7 @@ export function prepareBibliotecaVivaSnapshot(input: {
 			report: previous?.work.deliverables.report ?? null,
 		},
 		closureReceipt: previous?.work.closureReceipt ?? null,
+		closure: previous?.work.closure ?? null,
 	}
 
 	for (const kind of [
@@ -570,155 +930,214 @@ export function prepareBibliotecaVivaSnapshot(input: {
 	}
 
 	let report: ExerciseReport | null = null
-	if (input.checkpoint === 'technical') {
-		assert(
-			diagnosis !== null &&
-				work.decision.trim() &&
-				work.interventionReady &&
-				work.interpretation.trim(),
-			'Conserva diagnóstico, decisión, pruebas e interpretación antes de entregar.',
-		)
-		assert(
-			state.appliedRevision.number >= 1,
-			'Aplica una revisión del bloque de consulta antes de entregar.',
-		)
-		const routine = executionById(
-			state.executions,
-			work.selectedRoutineExecutionId,
-		)
-		const reported = executionById(
-			state.executions,
-			work.selectedReportExecutionId,
-		)
-		assert(routine, 'Selecciona una búsqueda habitual ejecutada.')
-		assert(reported, 'Selecciona una ejecución de la búsqueda del reporte.')
-		assert(
-			routine.revisionId === state.appliedRevision.id &&
-				reported.revisionId === state.appliedRevision.id,
-			'Las pruebas seleccionadas deben corresponder a la revisión aplicada.',
-		)
-		assert(
-			routine.title.trim() !== BV_REPORT_TITLE,
-			'La búsqueda habitual no puede ser la búsqueda del reporte.',
-		)
-		assert(
-			reported.title.trim() === BV_REPORT_TITLE,
-			'La segunda ejecución debe ser la búsqueda del reporte.',
-		)
-		const replayRoutine = verifyExecution(
-			routine,
-			state.appliedRevision,
-			input.createPort,
-		)
-		const replayReport = verifyExecution(
-			reported,
-			state.appliedRevision,
-			input.createPort,
-		)
-		assert(
-			replayRoutine.ok && replayReport.ok,
-			`Las ejecuciones seleccionadas no coinciden con la revisión aplicada. ${replayRoutine.detail}; ${replayReport.detail}`,
-		)
-		report = verifyBibliotecaVivaSimplified(
-			state.appliedRevision.config,
-			input.createPort,
-		)
-		state = { ...state, artifactSubmitted: true }
-		const delivery: BvTechnicalDelivery = {
-			revision: input.serverRevision,
-			appliedRevision: state.appliedRevision,
-			selectedRoutineExecutionId: routine.id,
-			selectedReportExecutionId: reported.id,
-			decision: work.decision,
-			interpretation: work.interpretation,
-			verification: report,
-			executions: [routine, reported],
-		}
-		work = {
-			...work,
-			verification: report,
-			submittedAt: input.storedAt,
-			delivery,
-			deliveryHash: stable(delivery),
-			deliverables: {
-				...work.deliverables,
+	if (newFlow) {
+		if (input.checkpoint === 'report') {
+			const reportText = work.reportDraft.trim()
+			assert(reportText, 'Escribe el informe antes de entregar.')
+			const deliverables: CaseDeliverables = {
+				diagnosis:
+					work.deliverables.diagnosis ??
+					work.deliverableDrafts.diagnosis ??
+					null,
 				decision:
 					work.deliverables.decision ?? work.deliverableDrafts.decision ?? null,
 				interpretation:
 					work.deliverables.interpretation ??
 					work.deliverableDrafts.interpretation ??
 					null,
-			},
-		}
-	}
-
-	if (previous?.state.artifactSubmitted) {
-		assert(
-			stable({
-				revision: candidate.state.appliedRevision,
-				decision: candidate.work.decision,
-				interpretation: candidate.work.interpretation,
-				routine: candidate.work.selectedRoutineExecutionId,
-				report: candidate.work.selectedReportExecutionId,
-			}) ===
-				stable({
-					revision: previous.state.appliedRevision,
-					decision: previous.work.decision,
-					interpretation: previous.work.interpretation,
-					routine: previous.work.selectedRoutineExecutionId,
-					report: previous.work.selectedReportExecutionId,
-				}),
-			'La entrega técnica está congelada.',
-		)
-		state = previous.state
-		work = {
-			...previous.work,
-			reportDraft: candidate.work.reportDraft,
-			deliverableDrafts: {
-				...previous.work.deliverableDrafts,
-				report: candidate.work.deliverableDrafts.report,
-			},
-		}
-	}
-
-	if (input.checkpoint === 'diagnosis') {
-		assert(
-			candidate.state.noticeRead && work.diagnosisDraft.trim(),
-			'Consulta el aviso y presenta una explicación o declara que no lo sabes.',
-		)
-		assert(
-			diagnosis === null || diagnosis === work.diagnosisDraft.trim(),
-			'El diagnóstico inicial anterior debe conservarse.',
-		)
-		state = { ...state, sealedDiagnosis: work.diagnosisDraft.trim() }
-		work = {
-			...work,
-			diagnosisDraft: work.diagnosisDraft.trim(),
-			deliverables: {
-				...work.deliverables,
-				diagnosis:
-					work.deliverables.diagnosis ??
-					work.deliverableDrafts.diagnosis ??
-					null,
-			},
-		}
-	}
-
-	if (input.checkpoint === 'report') {
-		assert(
-			previous?.state.artifactSubmitted && work.reportDraft.trim(),
-			'Primero entrega la versión técnica y después el informe.',
-		)
-		state = { ...state, reportSubmitted: true }
-		work = {
-			...work,
-			reportDraft: work.reportDraft.trim(),
-			reportAt: input.storedAt,
-			deliverables: {
-				...work.deliverables,
 				report:
 					work.deliverables.report ?? work.deliverableDrafts.report ?? null,
-			},
+			}
+			report = verifyBibliotecaVivaSimplified(
+				state.appliedRevision.config,
+				input.createPort,
+			)
+			const closure: BvFinalClosure = {
+				revision: input.serverRevision,
+				report: reportText,
+				diagnosis: work.diagnosisDraft.trim(),
+				decision: work.decision.trim(),
+				appliedRevision: state.appliedRevision,
+				deliverables,
+				executions: state.executions,
+				reviews: state.reviews,
+				verification: report,
+				presentedAt: input.storedAt,
+				versions: {
+					flow: BV_FLOW_VERSION,
+					review: BV_REVIEW_VERSION,
+					fixtures: BV_SIMPLIFIED_FIXTURES,
+					verifier: BV_SIMPLIFIED_VERIFIER,
+				},
+			}
+			state = {
+				...state,
+				artifactSubmitted: true,
+				reportSubmitted: true,
+			}
+			work = {
+				...work,
+				reportDraft: reportText,
+				reportAt: input.storedAt,
+				submittedAt: input.storedAt,
+				verification: report,
+				closure,
+				deliverables,
+			}
+		}
+	} else {
+		if (input.checkpoint === 'technical') {
+			assert(
+				diagnosis !== null &&
+					work.decision.trim() &&
+					work.interventionReady &&
+					work.interpretation.trim(),
+				'Conserva diagnóstico, decisión, pruebas e interpretación antes de entregar.',
+			)
+			assert(
+				state.appliedRevision.number >= 1,
+				'Aplica un cambio en la consulta antes de entregar.',
+			)
+			const routine = executionById(
+				state.executions,
+				work.selectedRoutineExecutionId,
+			)
+			const reported = executionById(
+				state.executions,
+				work.selectedReportExecutionId,
+			)
+			assert(routine, 'Selecciona una búsqueda habitual ejecutada.')
+			assert(reported, 'Selecciona una ejecución de la búsqueda del reporte.')
+			assert(
+				routine.revisionId === state.appliedRevision.id &&
+					reported.revisionId === state.appliedRevision.id,
+				'Las pruebas seleccionadas deben corresponder a los cambios aplicados.',
+			)
+			assert(
+				routine.title.trim() !== BV_REPORT_TITLE,
+				'La búsqueda habitual no puede ser la búsqueda del reporte.',
+			)
+			assert(
+				reported.title.trim() === BV_REPORT_TITLE,
+				'La segunda ejecución debe ser la búsqueda del reporte.',
+			)
+			const replayRoutine = verifyExecution(
+				routine,
+				state.appliedRevision,
+				input.createPort,
+			)
+			const replayReport = verifyExecution(
+				reported,
+				state.appliedRevision,
+				input.createPort,
+			)
+			assert(
+				replayRoutine.ok && replayReport.ok,
+				`Las ejecuciones seleccionadas no coinciden con los cambios aplicados. ${replayRoutine.detail}; ${replayReport.detail}`,
+			)
+			report = verifyBibliotecaVivaSimplified(
+				state.appliedRevision.config,
+				input.createPort,
+			)
+			state = { ...state, artifactSubmitted: true }
+			const delivery: BvTechnicalDelivery = {
+				revision: input.serverRevision,
+				appliedRevision: state.appliedRevision,
+				selectedRoutineExecutionId: routine.id,
+				selectedReportExecutionId: reported.id,
+				decision: work.decision,
+				interpretation: work.interpretation,
+				verification: report,
+				executions: [routine, reported],
+			}
+			work = {
+				...work,
+				verification: report,
+				submittedAt: input.storedAt,
+				delivery,
+				deliveryHash: stable(delivery),
+				deliverables: {
+					...work.deliverables,
+					decision:
+						work.deliverables.decision ??
+						work.deliverableDrafts.decision ??
+						null,
+					interpretation:
+						work.deliverables.interpretation ??
+						work.deliverableDrafts.interpretation ??
+						null,
+				},
+			}
+		}
+
+		if (previous?.state.artifactSubmitted) {
+			assert(
+				stable({
+					revision: candidate.state.appliedRevision,
+					decision: candidate.work.decision,
+					interpretation: candidate.work.interpretation,
+					routine: candidate.work.selectedRoutineExecutionId,
+					report: candidate.work.selectedReportExecutionId,
+				}) ===
+					stable({
+						revision: previous.state.appliedRevision,
+						decision: previous.work.decision,
+						interpretation: previous.work.interpretation,
+						routine: previous.work.selectedRoutineExecutionId,
+						report: previous.work.selectedReportExecutionId,
+					}),
+				'La entrega técnica está congelada.',
+			)
+			state = previous.state
+			work = {
+				...previous.work,
+				reportDraft: candidate.work.reportDraft,
+				deliverableDrafts: {
+					...previous.work.deliverableDrafts,
+					report: candidate.work.deliverableDrafts.report,
+				},
+			}
+		}
+
+		if (input.checkpoint === 'diagnosis') {
+			assert(
+				candidate.state.noticeRead && work.diagnosisDraft.trim(),
+				'Consulta el aviso y presenta una explicación o declara que no lo sabes.',
+			)
+			assert(
+				diagnosis === null || diagnosis === work.diagnosisDraft.trim(),
+				'El diagnóstico inicial anterior debe conservarse.',
+			)
+			state = { ...state, sealedDiagnosis: work.diagnosisDraft.trim() }
+			work = {
+				...work,
+				diagnosisDraft: work.diagnosisDraft.trim(),
+				deliverables: {
+					...work.deliverables,
+					diagnosis:
+						work.deliverables.diagnosis ??
+						work.deliverableDrafts.diagnosis ??
+						null,
+				},
+			}
+		}
+
+		if (input.checkpoint === 'report') {
+			assert(
+				previous?.state.artifactSubmitted && work.reportDraft.trim(),
+				'Primero entrega el trabajo técnico y después el informe.',
+			)
+			state = { ...state, reportSubmitted: true }
+			work = {
+				...work,
+				reportDraft: work.reportDraft.trim(),
+				reportAt: input.storedAt,
+				deliverables: {
+					...work.deliverables,
+					report:
+						work.deliverables.report ?? work.deliverableDrafts.report ?? null,
+				},
+			}
 		}
 	}
 
@@ -754,17 +1173,17 @@ export function bvClosureMessages(
 	const exposurePersists = verification.residualExposure
 	if (exposurePersists) {
 		messages.push(
-			'En las comprobaciones realizadas, la versión entregada todavía permitió consultar préstamos de otras personas.',
+			'En las comprobaciones realizadas, la entrega todavía permitió consultar préstamos de otras personas.',
 		)
 	}
 	if (bFailed) {
 		messages.push(
-			'La versión entregada interrumpe parte del funcionamiento esperado del historial. Revisa los resultados de las comprobaciones para identificar el alcance.',
+			'La entrega interrumpe parte del funcionamiento esperado del historial. Revisa los resultados de las comprobaciones para identificar el alcance.',
 		)
 	}
 	if (qFailed) {
 		messages.push(
-			'Las comprobaciones muestran que la versión entregada no cumple todas las propiedades declaradas para la consulta del historial. Revisa los hechos registrados.',
+			'Las comprobaciones muestran que la entrega no cumple todas las propiedades declaradas para la consulta del historial. Revisa los hechos registrados.',
 		)
 	}
 	if (messages.length === 0 && !bFailed && !qFailed && !exposurePersists) {
@@ -788,4 +1207,6 @@ export const BV_CASE_VERSIONS = {
 	verifier: BV_SIMPLIFIED_VERIFIER,
 	rubric: 'bibliotecaviva-rubric-1',
 	aids: 'A0-A3',
+	flow: BV_FLOW_VERSION,
+	review: BV_REVIEW_VERSION,
 } as const

@@ -24,6 +24,7 @@ import {
 	alBodyFromTemplate,
 	alDefaultBody,
 	alResultTitle,
+	alVersionLabel,
 } from '../engine'
 import { useAndeanLogixCase } from '../hooks/useAndeanLogixCase'
 import { andeanLogixStorageKey } from '../state/caseProgress'
@@ -211,8 +212,8 @@ export function AndeanLogixInspectorWindow() {
 			<header className={styles.toolHeader}>
 				<strong>Inspector de peticiones</strong>
 				<span>
-					Revisión aplicada {state.appliedRevision.id} ·{' '}
-					{state.appliedRevision.label}
+					Versión en uso: {alVersionLabel(state.appliedRevision)}. ·{' '}
+					{state.appliedRevision.id} · {state.appliedRevision.label}
 				</span>
 			</header>
 			<div className={styles.inspectorLayout}>

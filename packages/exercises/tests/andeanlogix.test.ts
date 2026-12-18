@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
 	AL_CONFIG_INITIAL,
 	AL_OPERATION_PATH,
+	AL_REVIEW_CONDITIONS,
+	AL_REVIEW_INCIDENT_SUMMARY,
 	type AlConfig,
 	alBusinessEqual,
 	alChangedFields,
@@ -10,6 +12,7 @@ import {
 	applyAndeanLogix,
 	createAndeanLogixState,
 	dispatchAndeanLogix,
+	evaluateAndeanLogixReview,
 	verifyAndeanLogix,
 } from '../src/andeanlogix/model.js'
 
@@ -361,5 +364,269 @@ describe('andeanLogix exercise', () => {
 		expect(alChangedFields(state, faulty)).toEqual([
 			'SH-301.status: in_transit → cancelled',
 		])
+	})
+})
+
+describe('andeanLogix visible review conditions', () => {
+	it('declares the five exact visible conditions and their order', () => {
+		expect(
+			AL_REVIEW_CONDITIONS.map((condition) => condition.statement),
+		).toEqual([
+			'El servicio usa la configuración guardada',
+			'El panel respeta los permisos del personal',
+			'El panel queda dentro de Operaciones',
+			'El personal autorizado puede seguir trabajando',
+			'El seguimiento público sigue disponible',
+		])
+	})
+
+	it('marks the reference policy as fully met with the exact summaries', () => {
+		const evaluation = evaluateAndeanLogixReview({
+			config: REFERENCE,
+			appliedRevisionId: 'R1',
+			savedRevisionId: null,
+			savedConfig: null,
+			source: 'server',
+		})
+		expect(evaluation.conditions.map((condition) => condition.status)).toEqual([
+			'met',
+			'met',
+			'met',
+			'met',
+			'met',
+		])
+		expect(evaluation.conditions.map((condition) => condition.summary)).toEqual(
+			[
+				'El servicio usa la revisión guardada.',
+				'El panel respetó los permisos comprobados.',
+				'El panel quedó disponible solo en la red de Operaciones.',
+				'Las operaciones autorizadas produjeron el resultado esperado.',
+				'El seguimiento público mostró el estado esperado.',
+			],
+		)
+		expect(evaluation.incidents).toEqual([])
+	})
+
+	it('reports the initial policy as partially met without using the wrong expectation', () => {
+		const evaluation = evaluateAndeanLogixReview({
+			config: AL_CONFIG_INITIAL,
+			appliedRevisionId: 'R0',
+			savedRevisionId: null,
+			savedConfig: null,
+		})
+		expect(evaluation.conditions).toEqual([
+			{
+				conditionId: 'saved_configuration',
+				status: 'met',
+				summary: 'El servicio usa la revisión guardada.',
+			},
+			{
+				conditionId: 'panel_permissions',
+				status: 'not_met',
+				summary:
+					'Alguna operación quedó disponible para una sesión sin permiso.',
+			},
+			{
+				conditionId: 'panel_network',
+				status: 'not_met',
+				summary:
+					'El panel sigue accesible desde la red pública o dejó de estar disponible en Operaciones.',
+			},
+			{
+				conditionId: 'authorized_work',
+				status: 'met',
+				summary:
+					'Las operaciones autorizadas produjeron el resultado esperado.',
+			},
+			{
+				conditionId: 'public_tracking',
+				status: 'met',
+				summary: 'El seguimiento público mostró el estado esperado.',
+			},
+		])
+	})
+
+	it('detects a pending saved configuration even when the applied one works', () => {
+		const pending = evaluateAndeanLogixReview({
+			config: REFERENCE,
+			appliedRevisionId: 'R1',
+			savedRevisionId: 'R2',
+			savedConfig: AL_CONFIG_INITIAL,
+		})
+		expect(pending.conditions[0]).toEqual({
+			conditionId: 'saved_configuration',
+			status: 'not_met',
+			summary: 'Hay una configuración guardada que el servicio todavía no usa.',
+		})
+		expect(
+			pending.conditions
+				.slice(1)
+				.every((condition) => condition.status === 'met'),
+		).toBe(true)
+
+		const equivalent = evaluateAndeanLogixReview({
+			config: REFERENCE,
+			appliedRevisionId: 'R1',
+			savedRevisionId: 'R2',
+			savedConfig: { ...REFERENCE },
+		})
+		expect(equivalent.conditions[0]?.status).toBe('met')
+	})
+
+	it('keeps restricted network with incomplete permissions as a partial result', () => {
+		const evaluation = evaluateAndeanLogixReview({
+			config: {
+				...REFERENCE,
+				guard: 'ui_only',
+				adminIngress: 'ops_only',
+			},
+			appliedRevisionId: 'R2',
+			savedRevisionId: null,
+			savedConfig: null,
+		})
+		expect(evaluation.conditions.map((condition) => condition.status)).toEqual([
+			'met',
+			'not_met',
+			'met',
+			'met',
+			'met',
+		])
+	})
+
+	it('fails network placement and authorized work when the panel is closed entirely', () => {
+		for (const config of [
+			{ ...REFERENCE, adminIngress: 'closed' as const },
+			{ ...REFERENCE, adminService: false },
+		]) {
+			const evaluation = evaluateAndeanLogixReview({
+				config,
+				appliedRevisionId: 'R1',
+				savedRevisionId: null,
+				savedConfig: null,
+			})
+			expect(evaluation.conditions[2]).toMatchObject({ status: 'not_met' })
+			expect(evaluation.conditions[3]).toMatchObject({ status: 'not_met' })
+			expect(evaluation.conditions[4]).toMatchObject({ status: 'met' })
+		}
+	})
+
+	it('fails permissions while maintenance bypass is configured even if maintenance is currently off', () => {
+		const evaluation = evaluateAndeanLogixReview({
+			config: { ...REFERENCE, maintenanceBypass: true },
+			appliedRevisionId: 'R1',
+			savedRevisionId: null,
+			savedConfig: null,
+		})
+		expect(evaluation.conditions[1]).toEqual({
+			conditionId: 'panel_permissions',
+			status: 'not_met',
+			summary: 'Alguna operación quedó disponible para una sesión sin permiso.',
+		})
+		expect(evaluation.conditions[3]?.status).toBe('met')
+	})
+
+	it('fails permissions when a declared role header grants access', () => {
+		const evaluation = evaluateAndeanLogixReview({
+			config: { ...REFERENCE, guard: 'request_roles' },
+			appliedRevisionId: 'R1',
+			savedRevisionId: null,
+			savedConfig: null,
+		})
+		expect(evaluation.conditions[1]?.status).toBe('not_met')
+		expect(evaluation.conditions[3]?.status).toBe('met')
+	})
+
+	it('fails public tracking when the tracking service is stopped', () => {
+		const evaluation = evaluateAndeanLogixReview({
+			config: { ...REFERENCE, publicTracking: false },
+			appliedRevisionId: 'R1',
+			savedRevisionId: null,
+			savedConfig: null,
+		})
+		expect(evaluation.conditions[4]).toEqual({
+			conditionId: 'public_tracking',
+			status: 'not_met',
+			summary: 'El seguimiento público dejó de devolver el estado esperado.',
+		})
+	})
+
+	it('reports simulator failures as incidents with provenance without hiding other conditions', () => {
+		const evaluation = evaluateAndeanLogixReview({
+			config: REFERENCE,
+			appliedRevisionId: 'R1',
+			savedRevisionId: null,
+			savedConfig: null,
+			source: 'client',
+			dispatch: () => {
+				throw new Error('simulated failure')
+			},
+		})
+		expect(evaluation.conditions[0]).toMatchObject({ status: 'met' })
+		expect(evaluation.conditions.slice(1)).toEqual([
+			{
+				conditionId: 'panel_permissions',
+				status: 'incident',
+				summary: AL_REVIEW_INCIDENT_SUMMARY,
+			},
+			{
+				conditionId: 'panel_network',
+				status: 'incident',
+				summary: AL_REVIEW_INCIDENT_SUMMARY,
+			},
+			{
+				conditionId: 'authorized_work',
+				status: 'incident',
+				summary: AL_REVIEW_INCIDENT_SUMMARY,
+			},
+			{
+				conditionId: 'public_tracking',
+				status: 'incident',
+				summary: AL_REVIEW_INCIDENT_SUMMARY,
+			},
+		])
+		expect(evaluation.incidents).toEqual([
+			{
+				conditionId: 'panel_permissions',
+				source: 'client',
+				detail: AL_REVIEW_INCIDENT_SUMMARY,
+			},
+			{
+				conditionId: 'panel_network',
+				source: 'client',
+				detail: AL_REVIEW_INCIDENT_SUMMARY,
+			},
+			{
+				conditionId: 'authorized_work',
+				source: 'client',
+				detail: AL_REVIEW_INCIDENT_SUMMARY,
+			},
+			{
+				conditionId: 'public_tracking',
+				source: 'client',
+				detail: AL_REVIEW_INCIDENT_SUMMARY,
+			},
+		])
+		const serverIncident = evaluateAndeanLogixReview({
+			config: REFERENCE,
+			appliedRevisionId: 'R1',
+			savedRevisionId: null,
+			savedConfig: null,
+			source: 'server',
+			dispatch: () => {
+				throw new Error('server failure')
+			},
+		})
+		expect(serverIncident.incidents[0]?.source).toBe('server')
+	})
+
+	it('leaves historical shipments untouched because the review uses isolated copies', () => {
+		const before = JSON.stringify(createAndeanLogixState(REFERENCE))
+		evaluateAndeanLogixReview({
+			config: REFERENCE,
+			appliedRevisionId: 'R1',
+			savedRevisionId: null,
+			savedConfig: null,
+		})
+		expect(JSON.stringify(createAndeanLogixState(REFERENCE))).toBe(before)
 	})
 })

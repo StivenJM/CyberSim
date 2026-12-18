@@ -5,9 +5,12 @@ import {
 	base64,
 	createNubeAndinaState,
 	documentById,
+	evaluateNubeAndinaReview,
 	hmacHex,
 	ND_DOCUMENTS,
 	ND_HMAC_KEY_HEX,
+	ND_REVIEW_CONDITIONS,
+	ND_REVIEW_INCIDENT_SUMMARY,
 	restoreSession,
 	sha256Document,
 	verifyNubeAndina,
@@ -351,5 +354,128 @@ describe('nubeAndina exercise', () => {
 		})
 		expect(depth.status).toBe('rejected')
 		expect(depth.reason).toBe('depth')
+	})
+})
+
+describe('nubeAndina visible review', () => {
+	const conditionIds = ND_REVIEW_CONDITIONS.map((condition) => condition.id)
+
+	it('evaluates the four conditions on admitted strategies with staged publication', async () => {
+		for (const revision of [
+			{ diff: 'N3', commit: 'staged', dependency: '1.4.0' },
+			{ diff: 'N3', commit: 'staged', dependency: '1.5.0' },
+			{ diff: 'N6', commit: 'staged', dependency: '1.4.0' },
+			{ diff: 'N4', commit: 'staged', dependency: '1.4.0' },
+		] as const) {
+			const evaluation = await evaluateNubeAndinaReview(revision, 'R1', null)
+			expect(evaluation.conditions.map((entry) => entry.conditionId)).toEqual(
+				conditionIds,
+			)
+			expect(
+				evaluation.conditions.every((entry) => entry.status === 'met'),
+			).toBe(true)
+			expect(evaluation.incidents).toEqual([])
+		}
+	})
+
+	it('keeps the initial flow and a dependency-only update pending', async () => {
+		const initial = await evaluateNubeAndinaReview(
+			{ diff: 'N0', commit: 'eager', dependency: '1.4.0' },
+			'R0',
+			null,
+		)
+		expect(initial.conditions.map((entry) => entry.status)).toEqual([
+			'met',
+			'met',
+			'not_met',
+			'not_met',
+		])
+		expect(initial.conditions[2]?.summary).toBe(
+			'Alguna sesión inválida produjo cambios o recibió permisos que no le correspondían.',
+		)
+		expect(initial.conditions[3]?.summary).toBe(
+			'La interrupción dejó cambios parciales en el espacio.',
+		)
+
+		const dependencyOnly = await evaluateNubeAndinaReview(
+			{ diff: 'N5', commit: 'staged', dependency: '1.5.0' },
+			'R1',
+			null,
+		)
+		expect(
+			dependencyOnly.conditions.every((entry) => entry.status === 'met'),
+		).toBe(false)
+		expect(dependencyOnly.conditions[2]?.status).toBe('not_met')
+		expect(dependencyOnly.conditions[3]?.status).toBe('not_met')
+	})
+
+	it('fails the interrupted restore when a valid restorer publishes eagerly', async () => {
+		for (const diff of ['N3', 'N4', 'N6'] as const) {
+			const evaluation = await evaluateNubeAndinaReview(
+				{ diff, commit: 'eager', dependency: '1.4.0' },
+				'R1',
+				null,
+			)
+			expect(evaluation.conditions[0]?.status).toBe('met')
+			expect(evaluation.conditions[1]?.status).toBe('met')
+			expect(evaluation.conditions[2]?.status).toBe('met')
+			expect(evaluation.conditions[3]).toEqual({
+				conditionId: 'interrupted_restore',
+				status: 'not_met',
+				summary: 'La interrupción dejó cambios parciales en el espacio.',
+			})
+		}
+	})
+
+	it('detects a pending saved change even when the applied revision works', async () => {
+		const evaluation = await evaluateNubeAndinaReview(
+			{ diff: 'N3', commit: 'staged', dependency: '1.4.0' },
+			'R1',
+			'R2',
+		)
+		expect(evaluation.conditions[0]).toEqual({
+			conditionId: 'saved_configuration',
+			status: 'not_met',
+			summary: 'Hay un cambio guardado que la aplicación todavía no usa.',
+		})
+		expect(
+			evaluation.conditions.slice(1).every((entry) => entry.status === 'met'),
+		).toBe(true)
+	})
+
+	it('reports simulator exceptions as incidents with their source', async () => {
+		const evaluation = await evaluateNubeAndinaReview(
+			{ diff: 'N3', commit: 'staged', dependency: '1.4.0' },
+			'R1',
+			null,
+			'client',
+			async () => {
+				throw new Error('simulador no disponible')
+			},
+		)
+		expect(evaluation.conditions.map((entry) => entry.status)).toEqual([
+			'met',
+			'incident',
+			'incident',
+			'incident',
+		])
+		expect(evaluation.conditions[1]?.summary).toBe(ND_REVIEW_INCIDENT_SUMMARY)
+		expect(evaluation.incidents).toEqual([
+			{
+				conditionId: 'valid_sessions',
+				source: 'client',
+				detail: ND_REVIEW_INCIDENT_SUMMARY,
+			},
+			{
+				conditionId: 'invalid_sessions',
+				source: 'client',
+				detail: ND_REVIEW_INCIDENT_SUMMARY,
+			},
+			{
+				conditionId: 'interrupted_restore',
+				source: 'client',
+				detail: ND_REVIEW_INCIDENT_SUMMARY,
+			},
+		])
 	})
 })

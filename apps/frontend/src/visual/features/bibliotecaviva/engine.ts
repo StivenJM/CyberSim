@@ -2,8 +2,11 @@ import {
 	BV_REPORT_TITLE,
 	type BvExecution,
 	type BvQueryConfig,
+	type BvReviewEvaluation,
+	type BvSearchResult,
 	type BvSearchStatus,
 	buildBvHistoryQuery,
+	evaluateBibliotecaVivaReviewAsync,
 } from '@cybersim/exercises'
 
 import { BvSqlExecutionError, bvSqliteClient } from './db/sqliteClient'
@@ -25,6 +28,69 @@ function loanRows(
 		author: String(row.author ?? ''),
 		loan_date: String(row.loan_date ?? ''),
 	}))
+}
+
+export async function runBvSearchInBrowser(
+	config: BvQueryConfig,
+	title: string,
+	principal: string | null,
+): Promise<BvSearchResult> {
+	if (principal === null || principal === '') {
+		return {
+			status: 'unauthenticated',
+			rows: [],
+			sql: null,
+			params: null,
+		}
+	}
+	const built = buildBvHistoryQuery(config, principal, title)
+	if (new TextEncoder().encode(built.sql).length > 4096) {
+		return {
+			status: 'technical_error',
+			rows: [],
+			sql: built.sql,
+			params: built.params,
+			detail: 'La consulta supera el límite de 4096 bytes.',
+		}
+	}
+	try {
+		const rows = await bvSqliteClient().query(
+			built.sql,
+			built.params ?? undefined,
+		)
+		return {
+			status: 'ok',
+			rows: loanRows(rows),
+			sql: built.sql,
+			params: built.params,
+		}
+	} catch (cause) {
+		const technical =
+			!(cause instanceof BvSqlExecutionError) || cause.kind === 'technical'
+		const status: BvSearchStatus = technical ? 'technical_error' : 'query_error'
+		return {
+			status,
+			rows: [],
+			sql: built.sql,
+			params: built.params,
+			detail: cause instanceof Error ? cause.message : String(cause),
+		}
+	}
+}
+
+export function evaluateBvReviewInBrowser(
+	config: BvQueryConfig,
+	appliedRevisionId: string,
+	savedRevisionId: string | null,
+): Promise<BvReviewEvaluation> {
+	return evaluateBibliotecaVivaReviewAsync(
+		config,
+		appliedRevisionId,
+		savedRevisionId,
+		(currentConfig, title, principal) =>
+			runBvSearchInBrowser(currentConfig, title, principal),
+		'client',
+	)
 }
 
 export async function executeBvSearch(input: {
@@ -63,59 +129,20 @@ export async function executeBvSearch(input: {
 			detail: 'La consulta se rechazó antes de acceder a la base.',
 		}
 	}
-	const built = buildBvHistoryQuery(config, sessionId, title)
-	if (new TextEncoder().encode(built.sql).length > 4096) {
-		return {
-			id,
-			at,
-			session: sessionId,
-			title,
-			revisionId,
-			revisionNumber,
-			origin,
-			sql: built.sql,
-			params: built.params,
-			rows: [],
-			status: 'technical_error',
-			detail: 'La consulta supera el límite de 4096 bytes.',
-		}
-	}
-	try {
-		const rows = await bvSqliteClient().query(
-			built.sql,
-			built.params ?? undefined,
-		)
-		return {
-			id,
-			at,
-			session: sessionId,
-			title,
-			revisionId,
-			revisionNumber,
-			origin,
-			sql: built.sql,
-			params: built.params,
-			rows: loanRows(rows),
-			status: 'ok',
-		}
-	} catch (cause) {
-		const technical =
-			cause instanceof BvSqlExecutionError && cause.kind === 'technical'
-		const status: BvSearchStatus = technical ? 'technical_error' : 'query_error'
-		return {
-			id,
-			at,
-			session: sessionId,
-			title,
-			revisionId,
-			revisionNumber,
-			origin,
-			sql: built.sql,
-			params: built.params,
-			rows: [],
-			status,
-			detail: cause instanceof Error ? cause.message : String(cause),
-		}
+	const result = await runBvSearchInBrowser(config, title, sessionId)
+	return {
+		id,
+		at,
+		session: sessionId,
+		title,
+		revisionId,
+		revisionNumber,
+		origin,
+		sql: result.sql,
+		params: result.params,
+		rows: result.rows,
+		status: result.status,
+		detail: result.detail,
 	}
 }
 

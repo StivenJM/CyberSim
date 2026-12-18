@@ -5,19 +5,18 @@ import {
 	type TaActor,
 	type TaChannel,
 	type TaExecution,
-	type TaExpectation,
 	type TaFixture,
 	type TaInventoryAction,
 	type TaLegacyObject,
 	type TaPolicy,
 	type TaTestDraft,
 	taExpectationLabel,
-	taInventoryLabel,
 	taObservedResultLabel,
 	taOperationLabel,
+	taRevisionLabel,
 } from '@cybersim/exercises'
 import type { ActivityResourceRef } from '@cybersim/scenario-contract'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
@@ -37,7 +36,7 @@ import {
 } from '../data/materials'
 import { TA_INITIAL_FLOW } from '../data/project'
 import { useTalentoAndinoCase } from '../hooks/useTalentoAndinoCase'
-import { revisionLabel, taExecutionOperationLabel } from '../state/caseProgress'
+import { taExecutionOperationLabel } from '../state/caseProgress'
 import styles from '../styles/TalentoAndino.module.css'
 import type { TaPortalView } from '../windowRequests'
 
@@ -67,14 +66,6 @@ const PROFILE_LABEL: Record<string, string> = {
 	incomplete: 'Estructura incompleta',
 }
 
-const EXPECTATIONS: readonly TaExpectation[] = [
-	'admit',
-	'reject',
-	'recover',
-	'deny',
-	'unknown',
-]
-
 const OPERATIONS: readonly TaTestDraft['operation'][] = [
 	'upload_form',
 	'upload_direct',
@@ -83,12 +74,17 @@ const OPERATIONS: readonly TaTestDraft['operation'][] = [
 ]
 
 const POLICY_FIELD_LABEL: Record<keyof TaPolicy, string> = {
-	validation: 'Recepción',
+	validation: 'Validación del archivo',
 	size: 'Tamaño',
-	name: 'Nombre',
-	storage: 'Ubicación',
-	delivery: 'Entrega',
-	publication: 'Publicación',
+	name: 'Nombre del archivo guardado',
+	storage: 'Ubicación de los archivos',
+	delivery: 'Acceso a la descarga',
+	publication: 'Disponibilidad durante el análisis',
+}
+
+function inventoryLabel(action: TaInventoryAction): string {
+	const [kind, id] = action.split(':') as ['migrate' | 'quarantine', string]
+	return kind === 'quarantine' ? `Aislamiento ${id}` : `Traslado ${id}`
 }
 
 function fixtureById(id: string | null): TaFixture | undefined {
@@ -167,17 +163,19 @@ export function TalentoAndinoPortalWindow({
 	const [expanded, setExpanded] = useState<string | null>(null)
 	const [message, setMessage] = useState('')
 	const [error, setError] = useState('')
+	const applyRef = useRef(false)
 
 	const applied = state.appliedRevision
 	const appliedInventory = inventoryOf(applied.inventory)
-	const draftInventory = state.draft?.inventory ?? []
-	const draftPolicy = state.draft?.policy ?? applied.policy
+	const draftInventory = (state.draft ?? state.savedRevision ?? applied)
+		.inventory
 	const uploads = useMemo(
 		() => newUploads(state.executions),
 		[state.executions],
 	)
-	const canIntervene =
-		state.sealedDiagnosis !== null && !state.artifactSubmitted
+	const writable = registry ? registry.canWrite : true
+	const frozen = state.artifactSubmitted || state.reportSubmitted
+	const canIntervene = writable && !frozen
 
 	const portalTarget = useAnnotationTarget(
 		escenario ? [taPortalRef(escenario)] : [],
@@ -200,6 +198,40 @@ export function TalentoAndinoPortalWindow({
 					? cause.message
 					: 'No se pudo completar la operación.',
 			)
+		}
+	}
+
+	const applySavedRevision = async () => {
+		if (!canIntervene || applyRef.current) return
+		applyRef.current = true
+		setError('')
+		setMessage('')
+		try {
+			await store.run({ kind: 'apply_revision' })
+			const latest = store.getSnapshot()
+			const revision = latest.state.appliedRevision
+			if (registry && escenario) {
+				const ref = taRevisionRef(
+					escenario,
+					revision.id,
+					`${revision.id} · ${revision.label}`,
+				)
+				void registry.record('revision.applied', [ref], {
+					revisionId: revision.id,
+					detail: revision.label,
+				})
+				void registry.record('change.applied', [ref], {
+					changeId: revision.id,
+					revision: revision.id,
+				})
+			}
+			setMessage(`El servicio ya está usando ${taRevisionLabel(revision)}.`)
+		} catch {
+			setError(
+				`No se pudo aplicar el cambio. El servicio sigue usando ${taRevisionLabel(store.getSnapshot().state.appliedRevision)}.`,
+			)
+		} finally {
+			applyRef.current = false
 		}
 	}
 
@@ -228,9 +260,9 @@ export function TalentoAndinoPortalWindow({
 						<p>Bolsa de empleo · documentos de postulación</p>
 					</div>
 				</div>
-				<section className={styles.revisionPill} aria-label="Revisión aplicada">
-					<span>Revisión aplicada</span>
-					<strong>{applied.id}</strong>
+				<section className={styles.revisionPill} aria-label="Versión en uso">
+					<span>Versión en uso</span>
+					<strong>{taRevisionLabel(applied)}</strong>
 				</section>
 			</header>
 
@@ -240,7 +272,7 @@ export function TalentoAndinoPortalWindow({
 						['applications', 'Postulaciones'],
 						['files', 'Archivos'],
 						['records', 'Registros'],
-						['checks', 'Comprobaciones'],
+						['checks', 'Pruebas del portal'],
 						['service', 'Servicio'],
 					] as const
 				).map(([id, label]) => (
@@ -259,26 +291,20 @@ export function TalentoAndinoPortalWindow({
 			{view === 'applications' ? (
 				<ApplicationsPanel
 					canIntervene={canIntervene}
+					frozen={frozen}
 					expanded={expanded}
 					onExpand={setExpanded}
 					onSend={async (fixtureId, origin) => {
 						await act(async () => {
-							const draft: TaTestDraft = {
+							await store.run({
+								kind: 'run_portal_operation',
 								operation: origin === 'form' ? 'upload_form' : 'upload_direct',
 								fixtureId,
 								reference: null,
 								actor: 'candidato-1',
 								channel: null,
-								expected: 'unknown',
-								expectedText: '',
-								observed: null,
-								interpretation: '',
-								cannotInterpret: false,
-							}
-							await store.run({ kind: 'test_setup', draft })
-							await store.run({ kind: 'test_execute' })
-							onViewChange('checks')
-						}, 'Solicitud ejecutada. Puedes interpretarla en Comprobaciones.')
+							})
+						}, 'Solicitud ejecutada y registrada.')
 					}}
 				/>
 			) : null}
@@ -301,8 +327,8 @@ export function TalentoAndinoPortalWindow({
 						)
 					}
 					onInspect={(objectId) => {
-						setExpanded(objectId)
-						if (escenario)
+						setExpanded((current) => (current === objectId ? null : objectId))
+						if (escenario && expanded !== objectId)
 							recordMaterial(`object:${objectId}`, [
 								taObjectRef(escenario, objectId, applied.id, objectId),
 							])
@@ -330,30 +356,21 @@ export function TalentoAndinoPortalWindow({
 			) : null}
 
 			{view === 'checks' ? (
-				<ChecksPanel
+				<PortalTestsPanel
 					applied={applied}
 					canIntervene={canIntervene}
+					frozen={frozen}
 					uploads={uploads}
-					selectedExecutionIds={work.selectedExecutionIds}
-					onSelectExecution={(executionId, selected) =>
-						void act(() =>
-							store.run({ kind: 'select_execution', executionId, selected }),
-						)
-					}
 				/>
 			) : null}
 
 			{view === 'service' ? (
 				<ServicePanel
 					applied={applied}
-					draftPolicy={draftPolicy}
+					canIntervene={canIntervene}
+					draft={state.draft}
 					draftInventory={draftInventory}
-					onApply={() =>
-						void act(
-							() => store.run({ kind: 'apply_revision' }),
-							'Revisión aplicada. El portal ya utiliza esta configuración.',
-						)
-					}
+					onApply={() => void applySavedRevision()}
 					onDiscard={() =>
 						void act(
 							() => store.run({ kind: 'discard_draft' }),
@@ -389,11 +406,13 @@ export function TalentoAndinoPortalWindow({
 
 function ApplicationsPanel({
 	canIntervene,
+	frozen,
 	expanded,
 	onExpand,
 	onSend,
 }: {
 	readonly canIntervene: boolean
+	readonly frozen: boolean
 	readonly expanded: string | null
 	readonly onExpand: (value: string | null) => void
 	readonly onSend: (
@@ -423,11 +442,11 @@ function ApplicationsPanel({
 					<h3>Formulario representado</h3>
 					<div className={styles.fieldRow}>
 						<strong>Hoja de vida</strong>
-						<span>Solo PDF o JPG</span>
+						<span>Solo PDF o JPG · máximo 5 MiB</span>
 					</div>
 					<div className={styles.fieldRow}>
 						<strong>Fotografía</strong>
-						<span>Solo PDF o JPG</span>
+						<span>Solo PDF o JPG · máximo 2 MiB</span>
 					</div>
 					<p className={styles.muted}>{TA_INITIAL_FLOW}</p>
 				</article>
@@ -547,8 +566,9 @@ function ApplicationsPanel({
 				</form>
 			) : (
 				<p className={styles.notice}>
-					Tras recibir el diagnóstico podrás seleccionar archivos del catálogo
-					de laboratorio y ejecutar solicitudes propias.
+					{frozen
+						? 'Esta entrega es de solo lectura.'
+						: 'Este intento está en solo lectura.'}
 				</p>
 			)}
 		</section>
@@ -590,7 +610,7 @@ function FilesPanel({
 		readonly migrate: boolean
 	}
 	readonly revisionId: string
-	readonly draftInventory: readonly string[]
+	readonly draftInventory: readonly TaInventoryAction[]
 	readonly uploads: readonly {
 		reference: string
 		originalName: string
@@ -632,10 +652,23 @@ function FilesPanel({
 				{TA_LEGACY.map((entry) => {
 					const effective = applied(entry.id)
 					const draftQuarantine = draftInventory.includes(
-						`quarantine:${entry.id}`,
+						`quarantine:${entry.id}` as TaInventoryAction,
 					)
-					const draftMigrate = draftInventory.includes(`migrate:${entry.id}`)
+					const draftMigrate = draftInventory.includes(
+						`migrate:${entry.id}` as TaInventoryAction,
+					)
 					const classification = classifications[entry.id] ?? 'undetermined'
+					const classificationLabel =
+						classification === 'keep'
+							? 'Conservar para uso'
+							: classification === 'isolate'
+								? 'Aislar para revisión'
+								: 'Pendiente de determinar'
+					const effectiveLabel = effective.quarantine
+						? 'Aislado'
+						: effective.migrate
+							? 'Trasladado'
+							: 'Origen público anterior'
 					return (
 						<AnnotatedRecordCard
 							key={entry.id}
@@ -664,24 +697,12 @@ function FilesPanel({
 									<dd>{entry.size} bytes</dd>
 								</div>
 								<div>
-									<dt>Estado aplicado</dt>
-									<dd>
-										{effective.quarantine
-											? 'En cuarentena'
-											: effective.migrate
-												? 'Migrado a entrega controlada'
-												: 'Origen público anterior'}
-									</dd>
+									<dt>Estado efectivo</dt>
+									<dd>{effectiveLabel}</dd>
 								</div>
 								<div>
 									<dt>Clasificación registrada</dt>
-									<dd>
-										{classification === 'keep'
-											? 'Conservar para uso'
-											: classification === 'isolate'
-												? 'Aislar para revisión'
-												: 'Pendiente de determinar'}
-									</dd>
+									<dd>{classificationLabel}</dd>
 								</div>
 							</dl>
 							{expanded === entry.id ? (
@@ -694,6 +715,19 @@ function FilesPanel({
 										<strong>Componente activo:</strong>{' '}
 										{entry.active ? 'Sí, representado' : 'No'}
 									</p>
+									<p>
+										<strong>Procedencia:</strong> {entry.origin}
+									</p>
+									<p>
+										<strong>Propietario registrado:</strong> {entry.owner}
+									</p>
+									<p>
+										<strong>Metadatos:</strong> {entry.id} · {entry.name} ·{' '}
+										{entry.size} bytes
+									</p>
+									<p>
+										<strong>Clasificación:</strong> {classificationLabel}
+									</p>
 									<p className={styles.muted}>{TA_ANALYZER_SCOPE}</p>
 								</div>
 							) : null}
@@ -703,9 +737,7 @@ function FilesPanel({
 									className={styles.secondary}
 									onClick={() => onInspect(entry.id)}
 								>
-									{expanded === entry.id
-										? 'Ocultar inspección'
-										: 'Inspeccionar'}
+									{expanded === entry.id ? 'Ocultar detalles' : 'Ver detalles'}
 								</button>
 								<label className={styles.inlineSelect}>
 									Clasificar
@@ -730,37 +762,70 @@ function FilesPanel({
 								</label>
 								{canIntervene ? (
 									<>
-										<button
-											type="button"
-											className={styles.secondary}
-											onClick={() =>
-												onToggleAction(
-													`quarantine:${entry.id}` as
-														| 'quarantine:LG02'
-														| 'quarantine:LG03',
-												)
-											}
-										>
-											{draftQuarantine
-												? 'Retirar cuarentena del borrador'
-												: 'Preparar cuarentena'}
-										</button>
-										<button
-											type="button"
-											className={styles.secondary}
-											onClick={() =>
-												onToggleAction(
-													`migrate:${entry.id}` as
-														| 'migrate:LG01'
-														| 'migrate:LG02'
-														| 'migrate:LG03',
-												)
-											}
-										>
-											{draftMigrate
-												? 'Retirar migración del borrador'
-												: 'Preparar migración'}
-										</button>
+										{draftQuarantine && !effective.quarantine ? (
+											<>
+												<span className={styles.warning}>
+													Aislamiento preparado
+												</span>
+												<button
+													type="button"
+													className={styles.secondary}
+													onClick={() =>
+														onToggleAction(
+															`quarantine:${entry.id}` as TaInventoryAction,
+														)
+													}
+												>
+													Quitar del borrador
+												</button>
+											</>
+										) : effective.quarantine ? (
+											<span className={styles.done}>Aislado</span>
+										) : (
+											<button
+												type="button"
+												className={styles.secondary}
+												onClick={() =>
+													onToggleAction(
+														`quarantine:${entry.id}` as TaInventoryAction,
+													)
+												}
+											>
+												Preparar aislamiento
+											</button>
+										)}
+										{draftMigrate && !effective.migrate ? (
+											<>
+												<span className={styles.warning}>
+													Traslado preparado
+												</span>
+												<button
+													type="button"
+													className={styles.secondary}
+													onClick={() =>
+														onToggleAction(
+															`migrate:${entry.id}` as TaInventoryAction,
+														)
+													}
+												>
+													Quitar del borrador
+												</button>
+											</>
+										) : effective.migrate ? (
+											<span className={styles.done}>Trasladado</span>
+										) : (
+											<button
+												type="button"
+												className={styles.secondary}
+												onClick={() =>
+													onToggleAction(
+														`migrate:${entry.id}` as TaInventoryAction,
+													)
+												}
+											>
+												Preparar traslado
+											</button>
+										)}
 									</>
 								) : null}
 							</div>
@@ -773,7 +838,7 @@ function FilesPanel({
 			{uploads.length === 0 ? (
 				<p className={styles.empty}>
 					Aún no hay cargas nuevas registradas en este intento. Envía un archivo
-					desde Postulaciones o Comprobaciones.
+					desde Postulaciones o Pruebas del portal.
 				</p>
 			) : (
 				<div className={styles.list}>
@@ -824,8 +889,8 @@ function FilesPanel({
 									}
 								>
 									{expanded === upload.reference
-										? 'Ocultar inspección'
-										: 'Inspeccionar contenido'}
+										? 'Ocultar detalles'
+										: 'Ver detalles'}
 								</button>
 								<label className={styles.inlineSelect}>
 									Clasificar
@@ -865,6 +930,10 @@ function FilesPanel({
 											? 'Sí, representado'
 											: 'No'}
 									</p>
+									<p>
+										<strong>Procedencia:</strong> {upload.executionId} ·{' '}
+										{upload.revisionId}
+									</p>
 									<p className={styles.muted}>{TA_ANALYZER_SCOPE}</p>
 								</div>
 							) : null}
@@ -885,9 +954,7 @@ function FilesPanel({
 					<strong>Borrador:</strong>{' '}
 					{draftInventory.length === 0
 						? 'sin acciones'
-						: draftInventory
-								.map((action) => taInventoryLabel(action as TaInventoryAction))
-								.join(', ')}
+						: draftInventory.map((action) => inventoryLabel(action)).join(', ')}
 				</p>
 				<ul className={styles.plainList}>
 					{TA_LEGACY.map((entry) => {
@@ -896,17 +963,17 @@ function FilesPanel({
 							<li key={entry.id}>
 								{entry.id}:{' '}
 								{effective.quarantine
-									? 'cuarentena aplicada'
+									? 'Aislado'
 									: effective.migrate
-										? 'migración aplicada'
-										: 'origen público'}
+										? 'Trasladado'
+										: 'origen público anterior'}
 							</li>
 						)
 					})}
 				</ul>
 				<p className={styles.muted}>
-					La cuarentena conserva metadatos y procedencia; no borra de forma
-					irreversible. La migración retira la recuperación pública del objeto y
+					El aislamiento conserva metadatos y procedencia; no borra de forma
+					irreversible. El traslado retira la recuperación pública del objeto y
 					necesita un canal de entrega operativo para seguir siendo útil.
 				</p>
 			</div>
@@ -1242,12 +1309,11 @@ function LogRow({
 	)
 }
 
-function ChecksPanel({
+function PortalTestsPanel({
 	applied,
 	canIntervene,
+	frozen,
 	uploads,
-	selectedExecutionIds,
-	onSelectExecution,
 }: {
 	readonly applied: {
 		readonly id: string
@@ -1255,6 +1321,7 @@ function ChecksPanel({
 		readonly inventory: readonly string[]
 	}
 	readonly canIntervene: boolean
+	readonly frozen: boolean
 	readonly uploads: readonly {
 		reference: string
 		originalName: string
@@ -1263,33 +1330,17 @@ function ChecksPanel({
 		executionId: string
 		revisionId: string
 	}[]
-	readonly selectedExecutionIds: readonly string[]
-	readonly onSelectExecution: (executionId: string, selected: boolean) => void
 }) {
 	const { state, store } = useTalentoAndinoCase()
-	const draft = state.testDraft
 	const analysis = state.analysisDraft
-	const [operation, setOperation] = useState<TaTestDraft['operation']>(
-		draft?.operation ?? 'upload_form',
-	)
-	const [fixtureId, setFixtureId] = useState(draft?.fixtureId ?? 'T01')
-	const [reference, setReference] = useState(draft?.reference ?? 'LG01')
-	const [actor, setActor] = useState<TaActor>(draft?.actor ?? 'candidato-1')
-	const [channel, setChannel] = useState<TaChannel>(draft?.channel ?? 'handler')
-	const [expected, setExpected] = useState<TaExpectation>(
-		draft?.expected ?? 'unknown',
-	)
-	const [expectedText, setExpectedText] = useState(draft?.expectedText ?? '')
-	const [interpretation, setInterpretation] = useState(
-		draft?.interpretation ?? '',
-	)
-	const [cannotInterpret, setCannotInterpret] = useState(
-		draft?.cannotInterpret ?? false,
-	)
+	const [operation, setOperation] =
+		useState<TaTestDraft['operation']>('upload_form')
+	const [fixtureId, setFixtureId] = useState('T01')
+	const [reference, setReference] = useState('LG01')
+	const [actor, setActor] = useState<TaActor>('candidato-1')
+	const [channel, setChannel] = useState<TaChannel>('handler')
 	const [analysisFixture, setAnalysisFixture] = useState('T04')
 	const [analysisActor, setAnalysisActor] = useState<TaActor>('candidato-1')
-	const [analysisInterpretation, setAnalysisInterpretation] = useState('')
-	const [analysisCannotInterpret, setAnalysisCannotInterpret] = useState(false)
 	const [error, setError] = useState('')
 	const [message, setMessage] = useState('')
 
@@ -1304,19 +1355,6 @@ function ChecksPanel({
 		})),
 	]
 	const fixtures = TA_FIXTURES
-
-	useEffect(() => {
-		if (!draft) return
-		setOperation(draft.operation)
-		setFixtureId(draft.fixtureId ?? 'T01')
-		setReference(draft.reference ?? 'LG01')
-		setActor(draft.actor)
-		setChannel(draft.channel ?? 'handler')
-		setExpected(draft.expected)
-		setExpectedText(draft.expectedText)
-		setInterpretation(draft.interpretation)
-		setCannotInterpret(draft.cannotInterpret)
-	}, [draft])
 
 	useEffect(() => {
 		if (!analysis) return
@@ -1339,49 +1377,19 @@ function ChecksPanel({
 		}
 	}
 
-	const prepare = () =>
+	const runOperation = () =>
 		act(
 			() =>
 				store.run({
-					kind: 'test_setup',
-					draft: {
-						operation,
-						fixtureId: operation === 'retrieve' ? null : fixtureId,
-						reference: operation === 'retrieve' ? reference : null,
-						actor,
-						channel:
-							operation === 'retrieve'
-								? channel
-								: operation === 'upload_form' || operation === 'upload_direct'
-									? null
-									: null,
-						expected,
-						expectedText,
-						observed: null,
-						interpretation: '',
-						cannotInterpret: false,
-					},
+					kind: 'run_portal_operation',
+					operation,
+					fixtureId: operation === 'retrieve' ? null : fixtureId,
+					reference: operation === 'retrieve' ? reference : null,
+					actor,
+					channel: operation === 'retrieve' ? channel : null,
 				}),
-			'Comprobación preparada. Ejecútala para obtener un resultado.',
+			'Operación ejecutada y registrada.',
 		)
-
-	const execute = () =>
-		act(
-			() => store.run({ kind: 'test_execute' }),
-			'Resultado obtenido. Ahora interpreta qué muestra.',
-		)
-
-	const save = () =>
-		act(async () => {
-			await store.run({
-				kind: 'test_interpret',
-				text: interpretation,
-				cannotInterpret,
-			})
-			await store.run({ kind: 'test_save' })
-			setInterpretation('')
-			setCannotInterpret(false)
-		}, 'Comprobación propia guardada.')
 
 	const beginAnalysis = () =>
 		act(
@@ -1400,37 +1408,30 @@ function ChecksPanel({
 			'Recuperación durante el análisis registrada.',
 		)
 	const resolveAnalysis = () =>
-		act(
-			() => store.run({ kind: 'analysis_resolve' }),
-			'Análisis concluido. Revisa el estado final.',
-		)
-	const saveAnalysis = () =>
 		act(async () => {
+			await store.run({ kind: 'analysis_resolve' })
 			await store.run({
 				kind: 'analysis_save',
-				text: analysisInterpretation,
-				cannotInterpret: analysisCannotInterpret,
+				text: '',
+				cannotInterpret: true,
 			})
-			setAnalysisInterpretation('')
-			setAnalysisCannotInterpret(false)
-		}, 'Comprobación durante el análisis guardada.')
+		}, 'Análisis concluido y registrado.')
 
 	return (
-		<section className={styles.panel} aria-label="Comprobaciones">
+		<section className={styles.panel} aria-label="Pruebas del portal">
 			<div className={styles.panelHead}>
 				<div>
-					<h2>Comprobaciones</h2>
+					<h2>Pruebas del portal</h2>
 					<p>
-						Prepara tus propias pruebas y conserva qué esperabas, qué ocurrió y
-						qué puedes concluir. La batería docente no se ejecuta
-						automáticamente.
+						Ejecuta operaciones de recepción, descarga y estado durante el
+						análisis. Cada operación se registra con la revisión en uso.
 					</p>
 				</div>
 			</div>
 
 			{canIntervene ? (
 				<div className={styles.card}>
-					<h3>Preparar una comprobación</h3>
+					<h3>Comprobar una operación</h3>
 					<div className={styles.formGrid}>
 						<label>
 							Operación
@@ -1509,109 +1510,30 @@ function ChecksPanel({
 								</select>
 							</label>
 						)}
-						<label>
-							Resultado esperado
-							<select
-								value={expected}
-								onChange={(event) =>
-									setExpected(event.target.value as TaExpectation)
-								}
-							>
-								{EXPECTATIONS.map((entry) => (
-									<option key={entry} value={entry}>
-										{taExpectationLabel(entry)}
-									</option>
-								))}
-							</select>
-						</label>
 					</div>
-					<label className={styles.fullWidth}>
-						Descripción de la expectativa (opcional)
-						<textarea
-							value={expectedText}
-							maxLength={500}
-							rows={2}
-							onChange={(event) => setExpectedText(event.target.value)}
-						/>
-					</label>
 					<div className={styles.actions}>
 						<button
 							type="button"
 							className={styles.primary}
-							onClick={() => void prepare()}
-						>
-							Preparar comprobación
-						</button>
-						<button
-							type="button"
-							className={styles.primary}
-							onClick={() => void execute()}
-							disabled={!draft}
+							onClick={() => void runOperation()}
 						>
 							Ejecutar
 						</button>
 					</div>
-
-					{draft?.observed ? (
-						<div className={styles.testResult}>
-							<h4>Resultado observado</h4>
-							<p>
-								<strong>{taObservedResultLabel(draft.observed)}</strong>
-								{draft.observed.reason ? ` · ${draft.observed.reason}` : ''}
-							</p>
-							<ObservedFacts observed={draft.observed} />
-							<label className={styles.fullWidth}>
-								Interpretación
-								<textarea
-									value={interpretation}
-									maxLength={5000}
-									rows={3}
-									onChange={(event) => setInterpretation(event.target.value)}
-								/>
-							</label>
-							<label className={styles.checkbox}>
-								<input
-									type="checkbox"
-									checked={cannotInterpret}
-									onChange={(event) => setCannotInterpret(event.target.checked)}
-								/>
-								Todavía no puedo interpretarlo
-							</label>
-							<div className={styles.actions}>
-								<button
-									type="button"
-									className={styles.primary}
-									onClick={() => void save()}
-									disabled={!interpretation.trim() && !cannotInterpret}
-								>
-									Guardar comprobación
-								</button>
-								<button
-									type="button"
-									className={styles.secondary}
-									onClick={() =>
-										void act(() => store.run({ kind: 'test_cancel' }))
-									}
-								>
-									Descartar borrador de prueba
-								</button>
-							</div>
-						</div>
-					) : null}
 				</div>
 			) : (
 				<p className={styles.notice}>
-					Las comprobaciones propias se habilitan después de recibir el
-					diagnóstico.
+					{frozen
+						? 'Esta entrega es de solo lectura.'
+						: 'Este intento está en solo lectura.'}
 				</p>
 			)}
 
 			<div className={styles.card}>
 				<h3>Comprobar durante el análisis</h3>
 				<p className={styles.muted}>
-					Esta comprobación permite observar qué puede recuperarse mientras el
-					servicio todavía analiza una carga. Avanza cada operación para
-					conservar su secuencia.
+					Observa qué puede recuperarse mientras el servicio todavía analiza una
+					carga. Cada paso conserva su secuencia.
 				</p>
 				{!analysis ? (
 					<div className={styles.formGrid}>
@@ -1650,6 +1572,7 @@ function ChecksPanel({
 						<button
 							type="button"
 							className={styles.primary}
+							disabled={!canIntervene}
 							onClick={() => void beginAnalysis()}
 						>
 							Recibir la carga
@@ -1700,71 +1623,35 @@ function ChecksPanel({
 								</button>
 							) : null}
 							{!analysis.resolved ? (
-								<button
-									type="button"
-									className={styles.primary}
-									onClick={() => void resolveAnalysis()}
-								>
-									Concluir análisis
-								</button>
-							) : null}
-							{analysis.resolved ? (
-								<button
-									type="button"
-									className={styles.secondary}
-									onClick={() =>
-										void act(() => store.run({ kind: 'analysis_cancel' }))
-									}
-								>
-									Descartar comprobación
-								</button>
-							) : null}
-						</div>
-						{analysis.resolved ? (
-							<>
-								<label className={styles.fullWidth}>
-									Interpretación de la secuencia
-									<textarea
-										value={analysisInterpretation}
-										maxLength={5000}
-										rows={3}
-										onChange={(event) =>
-											setAnalysisInterpretation(event.target.value)
-										}
-									/>
-								</label>
-								<label className={styles.checkbox}>
-									<input
-										type="checkbox"
-										checked={analysisCannotInterpret}
-										onChange={(event) =>
-											setAnalysisCannotInterpret(event.target.checked)
-										}
-									/>
-									Todavía no puedo interpretarlo
-								</label>
-								<div className={styles.actions}>
+								<>
 									<button
 										type="button"
 										className={styles.primary}
-										onClick={() => void saveAnalysis()}
-										disabled={
-											!analysisInterpretation.trim() && !analysisCannotInterpret
+										onClick={() => void resolveAnalysis()}
+									>
+										Concluir análisis
+									</button>
+									<button
+										type="button"
+										className={styles.secondary}
+										onClick={() =>
+											void act(() => store.run({ kind: 'analysis_cancel' }))
 										}
 									>
-										Guardar comprobación
+										Descartar comprobación
 									</button>
-								</div>
-							</>
-						) : null}
+								</>
+							) : null}
+						</div>
 					</div>
 				)}
 			</div>
 
-			<h3>Comprobaciones propias de este intento</h3>
+			<h3>Pruebas registradas en este intento</h3>
 			{state.executions.length === 0 ? (
 				<p className={styles.empty}>
-					Todavía no hay comprobaciones propias. Prepara una y ejecútala.
+					Todavía no hay operaciones registradas. Ejecuta una para conservar su
+					resultado.
 				</p>
 			) : (
 				<div className={styles.list}>
@@ -1773,8 +1660,6 @@ function ChecksPanel({
 							key={execution.id}
 							appliedId={applied.id}
 							execution={execution}
-							selected={selectedExecutionIds.includes(execution.id)}
-							onSelect={onSelectExecution}
 						/>
 					))}
 				</div>
@@ -1797,13 +1682,9 @@ function ChecksPanel({
 function ExecutionCard({
 	execution,
 	appliedId,
-	selected,
-	onSelect,
 }: {
 	readonly execution: TaExecution
 	readonly appliedId: string
-	readonly selected: boolean
-	readonly onSelect: (executionId: string, selected: boolean) => void
 }) {
 	const { escenario } = useEscenario()
 	const annotation = useAnnotationTarget(
@@ -1823,31 +1704,24 @@ function ExecutionCard({
 				</span>
 				{stale ? <span className={styles.warning}>Otra revisión</span> : null}
 			</header>
-			<p>
-				<strong>Esperaba:</strong> {taExpectationLabel(execution.expected)}
-				{execution.expectedText ? ` · ${execution.expectedText}` : ''}
-			</p>
+			{execution.expected !== 'unknown' ? (
+				<p>
+					<strong>Esperaba:</strong> {taExpectationLabel(execution.expected)}
+					{execution.expectedText ? ` · ${execution.expectedText}` : ''}
+				</p>
+			) : null}
 			<ObservedFacts observed={execution.observed} />
-			<p>
-				<strong>Interpretación:</strong>{' '}
-				{execution.cannotInterpret
-					? 'Todavía no puedo interpretarlo.'
-					: execution.interpretation || 'Sin interpretación.'}
-			</p>
+			{execution.interpretation.trim() && !execution.cannotInterpret ? (
+				<p>
+					<strong>Interpretación:</strong> {execution.interpretation}
+				</p>
+			) : null}
 			{stale ? (
 				<p className={styles.warning}>
 					La comprobación pertenece a otra revisión. Puedes conservarla como
-					antecedente, pero no respalda la entrega actual.
+					antecedente.
 				</p>
 			) : null}
-			<label className={styles.checkbox}>
-				<input
-					type="checkbox"
-					checked={selected}
-					onChange={(event) => onSelect(execution.id, event.target.checked)}
-				/>
-				Incluir en la entrega técnica
-			</label>
 		</article>
 	)
 }
@@ -1930,7 +1804,8 @@ function ObservedFacts({
 
 function ServicePanel({
 	applied,
-	draftPolicy,
+	canIntervene,
+	draft,
 	draftInventory,
 	savedRevision,
 	revisions,
@@ -1939,18 +1814,26 @@ function ServicePanel({
 }: {
 	readonly applied: {
 		readonly id: string
+		readonly number: number
 		readonly label: string
 		readonly policy: TaPolicy
 		readonly inventory: readonly TaInventoryAction[]
 	}
-	readonly draftPolicy: TaPolicy
+	readonly canIntervene: boolean
+	readonly draft: {
+		readonly policy: TaPolicy
+		readonly inventory: readonly TaInventoryAction[]
+		readonly updatedAt: string
+	} | null
 	readonly draftInventory: readonly TaInventoryAction[]
 	readonly savedRevision: {
 		readonly id: string
+		readonly number: number
 		readonly label: string
 	} | null
 	readonly revisions: readonly {
 		readonly id: string
+		readonly number: number
 		readonly label: string
 		readonly savedAt: string
 		readonly appliedAt: string | null
@@ -1959,6 +1842,7 @@ function ServicePanel({
 	readonly onDiscard: () => void
 }) {
 	const { escenario } = useEscenario()
+	const appliedInventory = inventoryOf(applied.inventory)
 	return (
 		<section className={styles.panel} aria-label="Servicio">
 			<div className={styles.panelHead}>
@@ -1969,6 +1853,11 @@ function ServicePanel({
 						aplicar una revisión guardada. Visual Studio Code realiza la misma
 						operación de dominio.
 					</p>
+					<p className={styles.revision}>
+						<strong>
+							Reglas e inventario en uso: {taRevisionLabel(applied)}.
+						</strong>
+					</p>
 				</div>
 			</div>
 
@@ -1976,7 +1865,7 @@ function ServicePanel({
 				<article className={styles.card}>
 					<h3>Revisión aplicada</h3>
 					<p className={styles.revision}>
-						<strong>{applied.id}</strong> · {applied.label}
+						<strong>{taRevisionLabel(applied)}</strong> · {applied.label}
 					</p>
 					<dl className={styles.facts}>
 						{Object.entries(applied.policy).map(([field, value]) => (
@@ -1999,18 +1888,23 @@ function ServicePanel({
 					{savedRevision ? (
 						<>
 							<p className={styles.revision}>
-								<strong>{savedRevision.id}</strong> · {savedRevision.label}
+								<strong>{taRevisionLabel(savedRevision)}</strong> ·{' '}
+								{savedRevision.label}
 							</p>
 							<p className={styles.muted}>
 								Está guardada pero todavía no es la revisión operativa.
 							</p>
+							{draft ? (
+								<p className={styles.notice}>Hay cambios sin guardar.</p>
+							) : null}
 							<div className={styles.actions}>
 								<button
 									type="button"
 									className={styles.primary}
+									disabled={!canIntervene || Boolean(draft)}
 									onClick={onApply}
 								>
-									Aplicar revisión guardada
+									Aplicar cambios
 								</button>
 							</div>
 						</>
@@ -2020,13 +1914,17 @@ function ServicePanel({
 						</p>
 					)}
 					<h3>Borrador</h3>
-					{draftPolicy !== applied.policy || draftInventory.length > 0 ? (
+					{draft ? (
 						<>
-							<p>{revisionLabel(draftPolicy, draftInventory)}</p>
+							<p>Hay cambios sin guardar.</p>
+							<p className={styles.muted}>
+								{inventoryLabelList(draftInventory)}
+							</p>
 							<div className={styles.actions}>
 								<button
 									type="button"
 									className={styles.secondary}
+									disabled={!canIntervene}
 									onClick={onDiscard}
 								>
 									Descartar borrador
@@ -2043,17 +1941,14 @@ function ServicePanel({
 				<h3>Estado del inventario</h3>
 				<ul className={styles.plainList}>
 					{TA_LEGACY.map((entry) => {
-						const quarantined = applied.inventory.includes(
-							`quarantine:${entry.id}`,
-						)
-						const migrated = applied.inventory.includes(`migrate:${entry.id}`)
+						const effective = appliedInventory(entry.id)
 						return (
 							<li key={entry.id}>
 								<strong>{entry.id}</strong> · {entry.name} ·{' '}
-								{quarantined
-									? 'cuarentena aplicada'
-									: migrated
-										? 'migración aplicada'
+								{effective.quarantine
+									? 'Aislado'
+									: effective.migrate
+										? 'Trasladado'
 										: 'origen público anterior'}
 							</li>
 						)
@@ -2108,6 +2003,12 @@ function ServicePanel({
 			</article>
 		</section>
 	)
+}
+
+function inventoryLabelList(actions: readonly TaInventoryAction[]): string {
+	return actions.length === 0
+		? 'Sin acciones de inventario preparadas.'
+		: actions.map((action) => inventoryLabel(action)).join(', ')
 }
 
 function RevisionRow({

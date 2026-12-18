@@ -203,7 +203,7 @@ export function alNetworkRef(
 
 export function alToolRef(
 	scenario: Escenario,
-	toolId: 'portal' | 'inspector' | 'vscode',
+	toolId: 'portal' | 'administracion' | 'despliegue' | 'inspector' | 'vscode',
 	label: string,
 ): ActivityResourceRef {
 	return makeRef({

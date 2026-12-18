@@ -46,8 +46,8 @@ export interface AlConfig {
 
 export const AL_CONFIG_INITIAL: AlConfig = {
 	guard: 'ui_only',
-	maintenanceBypass: true,
-	adminIngress: 'public_and_ops',
+	maintenanceBypass: false,
+	adminIngress: 'ops_only',
 	adminService: true,
 	publicTracking: true,
 }

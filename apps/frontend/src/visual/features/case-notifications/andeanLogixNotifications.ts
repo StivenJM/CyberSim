@@ -1,4 +1,9 @@
 import type { AndeanLogixSnapshot } from '../andeanlogix/state/caseProgress'
+import {
+	alCurrentTechnicalReview,
+	alHasAppliedChange,
+	alHasIncidentConsult,
+} from '../andeanlogix/state/reviewView'
 import type { NotificationFact } from './types'
 
 /**
@@ -9,6 +14,7 @@ export const ANDEANLOGIX_RESOLVED_PREFIXES = [
 	'al:verification:',
 	'al:applied:',
 	'al:saved:',
+	'al:change-saved:',
 	'al:other-revision:',
 	'al:decision:',
 	'al:execution:',
@@ -30,39 +36,121 @@ export const ANDEANLOGIX_RESOLVED_IDS = [
 	'al:complete',
 ] as const
 
-/**
- * AndeanLogix only emits the initial Soporte notice and its read
- * confirmation. Results live next to the operation that produced them and the
- * delivery confirmation lives in the activity itself.
- */
+const ORDER = {
+	notice: 10,
+	mailRead: 20,
+	caseTools: 30,
+	savedChange: 40,
+	appliedChange: 50,
+	resultAvailable: 60,
+	deliveryReceived: 70,
+} as const
+
+function hasProgress(snapshot: AndeanLogixSnapshot): boolean {
+	const { state } = snapshot
+	return (
+		state.savedRevision !== null ||
+		alHasAppliedChange(state) ||
+		state.revisions.some((revision) => revision.number > 0)
+	)
+}
+
 export function andeanLogixNotificationFacts(
 	snapshot: AndeanLogixSnapshot,
 	options: { readonly attemptId: string | null; readonly explored?: boolean },
 ): NotificationFact[] {
 	if (!options.attemptId) return []
-	if (!snapshot.state.noticeRead)
+	const { state } = snapshot
+	const facts: NotificationFact[] = []
+	if (!state.noticeRead) {
 		return [
 			{
 				id: 'al:notice',
-				order: 10,
+				order: ORDER.notice,
 				tone: 'pending',
 				title: 'Nuevo mensaje de Soporte',
-				text: 'Hay un aviso sobre cancelaciones que Operaciones no reconoce. Puedes leerlo en Correo, en el PC de AndeanLogix.',
+				text: 'Soporte dejó un aviso sobre envíos cancelados. Puedes leerlo en Correo, en el PC de AndeanLogix.',
 				occurredAt: null,
 				revision: null,
 				pending: true,
 			},
 		]
-	return [
-		{
-			id: 'al:mail-read',
-			order: 20,
-			tone: 'confirmed',
-			title: 'Aviso consultado',
-			text: 'Ya consultaste el aviso.',
+	}
+	facts.push({
+		id: 'al:mail-read',
+		order: ORDER.mailRead,
+		tone: 'confirmed',
+		title: 'Aviso consultado',
+		text: 'Ya abriste el mensaje. En Administración AndeanLogix puedes revisar los envíos y sus registros.',
+		occurredAt: null,
+		revision: null,
+		pending: false,
+	})
+	if (alHasIncidentConsult(state) && !hasProgress(snapshot)) {
+		facts.push({
+			id: 'al:case-tools',
+			order: ORDER.caseTools,
+			tone: 'pending',
+			title: 'Herramientas del caso',
+			text: 'Puedes comparar lo que viste en Envíos con los registros. El código del servicio está en Visual Studio Code.',
 			occurredAt: null,
 			revision: null,
 			pending: false,
-		},
-	]
+		})
+	}
+	if (state.savedRevision) {
+		facts.push({
+			id: `al:change-saved:${state.savedRevision.id}`,
+			order: ORDER.savedChange,
+			tone: 'pending',
+			title: 'Cambios guardados',
+			text: 'Tu cambio está guardado. Puedes ponerlo en uso desde Despliegue.',
+			occurredAt: state.savedRevision.savedAt,
+			revision: null,
+			pending: true,
+		})
+	}
+	if (alHasAppliedChange(state)) {
+		facts.push({
+			id: `al:change-applied:${state.appliedRevision.id}`,
+			order: ORDER.appliedChange,
+			tone: 'confirmed',
+			title: 'Cambios en uso',
+			text: 'El servicio ya usa tus cambios. Puedes revisar el seguimiento de un envío y probar una operación de Operaciones.',
+			occurredAt: state.appliedRevision.appliedAt,
+			revision: null,
+			pending: false,
+		})
+	}
+	const review = alCurrentTechnicalReview(state)
+	if (review) {
+		facts.push({
+			id: `al:result-available:${review.reviewId}`,
+			order: ORDER.resultAvailable,
+			tone: 'pending',
+			title: 'Resultado disponible',
+			text: 'Puedes revisar qué ocurrió en Comprobación y decidir qué resultados incluir en tu informe.',
+			occurredAt: review.at,
+			revision: null,
+			pending: false,
+		})
+	}
+	const persistence = snapshot.persistence
+	const reportReceipt = persistence?.receipts.find(
+		(receipt) => receipt.checkpoint === 'report',
+	)
+	const finalReceipt = persistence?.finalReceipt ?? null
+	if (state.reportSubmitted && reportReceipt && finalReceipt) {
+		facts.push({
+			id: `al:delivery-received:${finalReceipt.id}`,
+			order: ORDER.deliveryReceived,
+			tone: 'confirmed',
+			title: 'Entrega recibida',
+			text: 'Tu trabajo quedó guardado. La valoración queda pendiente del docente.',
+			occurredAt: reportReceipt.storedAt ?? null,
+			revision: null,
+			pending: false,
+		})
+	}
+	return facts
 }

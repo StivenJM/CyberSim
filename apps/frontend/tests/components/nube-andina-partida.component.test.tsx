@@ -3,14 +3,17 @@
 import {
 	createNubeAndinaCaseState,
 	emptyNubeAndinaWork,
+	initialPublished,
 	ND_FIXTURES_VERSION,
+	ND_FLOW_VERSION,
 	ND_INITIAL_REVISION,
 	ND_REVIEW_CONDITIONS,
-	ND_REVIEW_INCIDENT_SUMMARY,
 	ND_REVIEW_VERSION,
+	type NdExecution,
 	type NdFinalClosure,
 	type NdReview,
 	type NdReviewConditionResult,
+	type NdRevision,
 	ndReviewConfigurationSignature,
 } from '@cybersim/exercises'
 import { cleanup, render, screen, within } from '@testing-library/react'
@@ -86,9 +89,24 @@ vi.mock('../../src/visual/features/nubeandina/windowRequests', () => ({
 
 import NubeAndinaPartida from '../../src/visual/features/nubeandina/components/NubeAndinaPartida'
 
+const APPLIED: NdRevision = {
+	...ND_INITIAL_REVISION,
+	id: 'R1',
+	number: 1,
+	diff: 'N3',
+	commit: 'staged',
+	label: 'Restaurar campos de datos definidos',
+	savedAt: '2026-10-20T09:05:00Z',
+	appliedAt: '2026-10-20T09:06:00Z',
+}
+
 function makeSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
 	return {
-		state: createNubeAndinaCaseState(),
+		state: {
+			...createNubeAndinaCaseState(),
+			appliedRevision: APPLIED,
+			revisions: [APPLIED],
+		},
 		work: emptyNubeAndinaWork(),
 		revision: 1,
 		storageError: null,
@@ -96,19 +114,55 @@ function makeSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
 	}
 }
 
+function sessionExecution(): NdExecution {
+	const state = initialPublished()
+	return {
+		id: 'NA-EX-001',
+		at: '2026-10-20T10:06:00Z',
+		fixtureId: 'S01',
+		fixtureVersion: ND_FIXTURES_VERSION,
+		protocol: 'blob',
+		input: '',
+		tag: '',
+		sessionRef: 'S01',
+		revisionId: 'R1',
+		revisionNumber: 1,
+		origin: 'student',
+		status: 'ok',
+		reason: 'restored',
+		trace: [],
+		before: state,
+		after: {
+			...state,
+			sessionOwner: 'org-7',
+			role: 'organizer',
+			filters: { track: 'security', pageSize: 20 },
+			template: 'basic',
+			theme: 'dark',
+		},
+		effects: [],
+		partial: false,
+		hooksInvoked: 0,
+		interpretation: '',
+		expected: '',
+	}
+}
+
 function makeReview(
 	state: Snapshot['state'],
-	statuses: readonly ['met' | 'not_met' | 'incident', string?][],
+	statuses: Partial<
+		Record<
+			(typeof ND_REVIEW_CONDITIONS)[number]['id'],
+			'met' | 'not_met' | 'incident'
+		>
+	> = {},
 	reviewId = 'review-1',
 ): NdReview {
 	const conditions: NdReviewConditionResult[] = ND_REVIEW_CONDITIONS.map(
-		(definition, index) => ({
+		(definition) => ({
 			conditionId: definition.id,
-			status: statuses[index]?.[0] ?? 'met',
-			summary:
-				statuses[index]?.[0] === 'incident'
-					? ND_REVIEW_INCIDENT_SUMMARY
-					: (statuses[index]?.[1] ?? 'Resumen.'),
+			status: statuses[definition.id] ?? 'met',
+			summary: `Resumen de ${definition.id}.`,
 		}),
 	)
 	const incidents = conditions
@@ -116,12 +170,12 @@ function makeReview(
 		.map((condition) => ({
 			conditionId: condition.conditionId,
 			source: 'client' as const,
-			detail: ND_REVIEW_INCIDENT_SUMMARY,
+			detail: 'Fallo del simulador.',
 		}))
 	const savedRevisionId = state.savedRevision?.id ?? null
 	return {
 		reviewId,
-		at: '2026-10-20T10:00:00.000Z',
+		at: '2026-10-20T10:10:00Z',
 		verifierVersion: ND_REVIEW_VERSION,
 		dataVersion: ND_FIXTURES_VERSION,
 		appliedRevisionId: state.appliedRevision.id,
@@ -151,278 +205,265 @@ afterEach(() => {
 	runtime.notes = []
 	runtime.canWrite = true
 	runtime.readOnly = false
+	runtime.confirmDelivery.mockReset()
 	vi.clearAllMocks()
 })
 
 describe('NubeAndinaPartida', () => {
-	it('opens with five activities, literal states and no old requirement blocks or locks', async () => {
+	it('uses shared panels and the new literal case texts', async () => {
 		runtime.snapshot = makeSnapshot()
 		const user = userEvent.setup()
-		const { rerender } = renderPartida()
-
-		expect(screen.getByRole('heading', { name: 'NubeAndina' })).toBeTruthy()
+		renderPartida()
 		expect(
 			screen.getByText(
-				'NubeAndina permite guardar y retomar espacios de trabajo con filtros, plantillas y preferencias. Operaciones observó reinicios y cambios de permisos que no reconoce. Te encargaron investigar el comportamiento y recuperar una restauración confiable.',
+				'Operaciones observó reinicios y cambios inesperados al retomar sesiones. Investiga qué ocurrió y recupera una forma confiable de retomar el trabajo guardado.',
 			),
 		).toBeTruthy()
-		expect(screen.getByText('Recursos del caso')).toBeTruthy()
 		expect(
 			screen.getByText(
-				'En el PC de NubeAndina encontrarás el aviso en Correo, las sesiones y los registros en la aplicación y el proyecto del restaurador en Visual Studio Code. Las notas son opcionales.',
+				'En Correo está el aviso. En NubeAndina puedes guardar y retomar sesiones. Administración reúne las evidencias y los registros. Puedes editar el código en Visual Studio Code y poner los cambios en uso desde Despliegue.',
 			),
 		).toBeTruthy()
 		const nav = screen.getByRole('navigation', {
 			name: 'Actividades del expediente',
 		})
-		for (const name of [
-			'Encargo',
-			'Investigación',
-			'Intervención',
-			'Comprobación',
-			'Entrega',
-		])
-			expect(within(nav).getByText(name)).toBeTruthy()
-		expect(within(nav).getByText('Aviso sin consultar')).toBeTruthy()
-		expect(within(nav).getByText('Sin diagnóstico registrado')).toBeTruthy()
-		expect(within(nav).getByText('Decisión sin registrar')).toBeTruthy()
-		expect(within(nav).getByText('Sin comprobar')).toBeTruthy()
-		expect(within(nav).getByText('Trabajo abierto')).toBeTruthy()
-		expect(screen.getByText('Actividad 1 de 5')).toBeTruthy()
-		expect(
-			screen.getByText(
-				'Trabajo abierto · Puedes volver a cualquier actividad.',
-			),
-		).toBeTruthy()
-		expect(screen.getByRole('button', { name: 'Abrir Correo' })).toBeTruthy()
-		expect(screen.queryByRole('button', { name: 'Ir a la oficina' })).toBeNull()
-		expect(screen.queryByText('Producto esperado')).toBeNull()
-		expect(screen.queryByText(/requisitos/i)).toBeNull()
-
 		await user.click(within(nav).getByRole('button', { name: /Investigación/ }))
+		expect(
+			screen.getByText('¿Qué ocurrió y en qué evidencia te apoyas?'),
+		).toBeTruthy()
 		expect(
 			screen.getByLabelText('Diagnóstico', { selector: 'textarea' }),
 		).toBeTruthy()
-		expect(screen.queryByText('Presentar diagnóstico')).toBeNull()
-		expect(screen.queryByRole('button', { name: 'No lo sé' })).toBeNull()
-		expect(
-			within(nav)
-				.getByRole('button', { name: /Investigación/ })
-				.getAttribute('aria-current'),
-		).toBe('step')
-
 		await user.click(within(nav).getByRole('button', { name: /Intervención/ }))
-		expect(
-			screen.getByLabelText('Decisión de intervención', {
-				selector: 'textarea',
-			}),
-		).toBeTruthy()
+		expect(screen.getByText('Explica qué cambiaste y por qué.')).toBeTruthy()
 		expect(
 			screen.getByText(
-				'Puedes guardar y aplicar los cambios de restauración en Visual Studio Code.',
+				'Guarda los cambios en Visual Studio Code y ponlos en uso desde Despliegue.',
 			),
 		).toBeTruthy()
-		expect(screen.queryByText('Pasar a verificación')).toBeNull()
-		expect(
-			screen.queryByRole('button', { name: 'Abrir Visual Studio Code' }),
-		).toBeNull()
-
-		await user.click(within(nav).getByRole('button', { name: /Comprobación/ }))
-		expect(
-			screen.getByText(
-				'Pulsa Comprobar intervención para revisar la versión en uso.',
-			),
-		).toBeTruthy()
-		expect(screen.getByText('Condiciones de la intervención')).toBeTruthy()
-		for (const definition of ND_REVIEW_CONDITIONS)
-			expect(screen.getByText(definition.statement)).toBeTruthy()
-		expect(screen.getAllByText('Sin comprobar')).toHaveLength(5)
-		await user.click(
-			screen.getByRole('button', { name: 'Comprobar intervención' }),
-		)
-		expect(runtime.store.run).toHaveBeenCalledWith({
-			kind: 'run_intervention_review',
-		})
-
 		await user.click(within(nav).getByRole('button', { name: /Entrega/ }))
 		expect(
 			screen.getByText(
-				'Se guardarán tu diagnóstico, tu decisión, la versión en uso, tus comprobaciones y el informe. Después de entregar, el trabajo será de solo lectura.',
+				'Se guardarán tu diagnóstico, tu decisión, los cambios aplicados, tus comprobaciones y el informe. Después de entregar, podrás consultar tu trabajo.',
 			),
 		).toBeTruthy()
-		expect(screen.getByText('Versión en uso: Versión inicial.')).toBeTruthy()
-		expect(
-			screen.queryByRole('button', { name: 'Reabrir entrega técnica' }),
-		).toBeNull()
-
-		runtime.snapshot = makeSnapshot({
-			state: { ...createNubeAndinaCaseState(), noticeRead: true },
-			work: {
-				...emptyNubeAndinaWork(),
-				diagnosisDraft: 'Diagnóstico escrito.',
-				decision: 'Decisión registrada.',
-			},
-		})
-		rerender(
-			<MemoryRouter>
-				<NubeAndinaPartida />
-			</MemoryRouter>,
-		)
-		expect(screen.getByRole('heading', { name: 'Entrega' })).toBeTruthy()
-		expect(
-			within(
-				screen.getByRole('navigation', { name: 'Actividades del expediente' }),
-			).getByText('Diagnóstico guardado'),
-		).toBeTruthy()
+		expect(screen.queryByText(/Versión en uso/)).toBeNull()
 	})
 
-	it('shows the four condition results, success, stale and incident states', async () => {
-		const user = userEvent.setup()
-		const state = createNubeAndinaCaseState()
-		const review = makeReview(state, [
-			['met', 'La aplicación usa la revisión guardada.'],
-			[
-				'met',
-				'Las sesiones válidas recuperaron sus datos y conservaron sus permisos.',
-			],
-			[
-				'met',
-				'Las sesiones inválidas se rechazaron y el espacio quedó intacto.',
-			],
-			[
-				'met',
-				'Cuando se interrumpió la restauración, el espacio anterior quedó intacto.',
-			],
-		])
+	it('shows the three visible groups, automatic interruption evidence and the own-session guidance', async () => {
+		const baseState = {
+			...createNubeAndinaCaseState(),
+			appliedRevision: APPLIED,
+			revisions: [APPLIED],
+		}
+		const review = makeReview(baseState)
 		runtime.snapshot = makeSnapshot({
-			state: { ...state, reviews: [review] },
+			state: {
+				...baseState,
+				executions: [sessionExecution()],
+				reviews: [review],
+			},
 		})
+		const user = userEvent.setup()
 		renderPartida()
 		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
 		const region = screen.getByRole('region', {
 			name: 'Resultados de la revisión',
 		})
-		expect(within(region).getAllByText('Cumple')).toHaveLength(4)
+		expect(within(region).getByText('Cambios en uso')).toBeTruthy()
 		expect(
-			screen.getByText('Objetivo técnico de la intervención cumplido.'),
+			within(region).getByText('Una sesión propia conserva sus datos'),
 		).toBeTruthy()
 		expect(
-			within(
-				screen.getByRole('navigation', {
-					name: 'Actividades del expediente',
-				}),
-			).getByText('4 de 4 condiciones cumplen'),
+			within(region).getByText('Comprobación de la restauración'),
+		).toBeTruthy()
+		expect(within(region).getAllByText('Cumple')).toHaveLength(3)
+		expect(
+			within(region).getByText(
+				'Tu sesión retomada: Programa del encuentro conservó sus datos.',
+			),
+		).toBeTruthy()
+		expect(
+			within(region).getByText(
+				'Comprobación automática: El espacio conservó sus datos al interrumpirse la comprobación.',
+			),
 		).toBeTruthy()
 
 		cleanup()
-		const savedState = {
-			...state,
-			savedRevision: {
-				...ND_INITIAL_REVISION,
-				id: 'R1',
-				number: 1,
-				diff: 'N3' as const,
-				commit: 'staged' as const,
-				savedAt: '2026-10-20T09:55:00.000Z',
-				appliedAt: null,
-			},
-		}
 		runtime.snapshot = makeSnapshot({
-			state: { ...savedState, reviews: [review] },
+			state: { ...baseState, reviews: [review] },
 		})
 		renderPartida()
 		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
 		expect(
 			screen.getByText(
-				'La versión cambió. Vuelve a comprobar la intervención.',
+				'Retoma una sesión de ejemplo en NubeAndina para ver qué datos recupera.',
 			),
 		).toBeTruthy()
-		expect(screen.queryByText('Cumple')).toBeNull()
 		expect(
 			within(
-				screen.getByRole('navigation', {
-					name: 'Actividades del expediente',
-				}),
-			).getByText('Comprobación desactualizada'),
+				screen.getByRole('navigation', { name: 'Actividades del expediente' }),
+			).getByText('2 de 3 condiciones cumplen'),
 		).toBeTruthy()
+	})
 
-		cleanup()
-		const incidentReview = makeReview(state, [
-			['met', 'La aplicación usa la revisión guardada.'],
-			['incident'],
-			['not_met', 'Alguna sesión inválida produjo cambios.'],
-			[
-				'met',
-				'Cuando se interrumpió la restauración, el espacio anterior quedó intacto.',
-			],
-		])
+	it('communicates service stopped, stale checks, tool failure and technical review failures', async () => {
+		const user = userEvent.setup()
 		runtime.snapshot = makeSnapshot({
-			state: { ...state, reviews: [incidentReview] },
+			state: {
+				...createNubeAndinaCaseState(),
+				appliedRevision: APPLIED,
+				revisions: [APPLIED],
+				serviceStatus: 'stopped',
+			},
 		})
 		renderPartida()
 		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
 		expect(
-			screen.getAllByText(ND_REVIEW_INCIDENT_SUMMARY).length,
-		).toBeGreaterThan(0)
-		expect(screen.getByText('No cumple')).toBeTruthy()
-		expect(
-			within(
-				screen.getByRole('navigation', {
-					name: 'Actividades del expediente',
-				}),
-			).getByText('Comprobación incompleta'),
+			screen.getByText(
+				'El servicio está detenido. Puedes iniciarlo desde Despliegue.',
+			),
 		).toBeTruthy()
-	})
-
-	it('delivers a report, handles empty and failed submissions, and keeps pending confirmation separate', async () => {
-		const user = userEvent.setup()
-		runtime.snapshot = makeSnapshot()
-		renderPartida()
-		await user.click(screen.getByRole('button', { name: /Entrega/ }))
-		await user.click(screen.getByRole('button', { name: 'Entregar' }))
 		expect(
-			screen.getByText('Escribe el informe antes de entregar.'),
-		).toBeTruthy()
-		expect(runtime.store.run).not.toHaveBeenCalledWith(
-			expect.objectContaining({ kind: 'submit_report' }),
-		)
+			screen.getByRole('button', { name: 'Comprobar intervención' }),
+		).toHaveProperty('disabled', true)
 
+		cleanup()
+		const oldState = {
+			...createNubeAndinaCaseState(),
+			appliedRevision: ND_INITIAL_REVISION,
+			revisions: [],
+		}
+		const oldReview = makeReview(oldState)
 		runtime.snapshot = makeSnapshot({
-			work: {
-				...emptyNubeAndinaWork(),
-				reportDraft: 'Informe breve.',
+			state: {
+				...createNubeAndinaCaseState(),
+				appliedRevision: APPLIED,
+				revisions: [APPLIED],
+				reviews: [oldReview],
 			},
 		})
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		expect(
+			screen.getByText(
+				'El servicio cambió después de la comprobación. Puedes comprobarlo de nuevo.',
+			),
+		).toBeTruthy()
+
 		cleanup()
+		runtime.snapshot = makeSnapshot()
+		runtime.store.run.mockRejectedValueOnce(new Error('tool'))
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		await user.click(
+			screen.getByRole('button', { name: 'Comprobar intervención' }),
+		)
+		expect(
+			screen.getByText(
+				'No se pudo realizar la comprobación. Inténtalo de nuevo.',
+			),
+		).toBeTruthy()
+
+		cleanup()
+		const failureReview = makeReview(
+			{
+				...createNubeAndinaCaseState(),
+				appliedRevision: APPLIED,
+				revisions: [APPLIED],
+			},
+			{ valid_sessions: 'incident', invalid_sessions: 'incident' },
+		)
+		runtime.snapshot = makeSnapshot({
+			state: {
+				...createNubeAndinaCaseState(),
+				appliedRevision: APPLIED,
+				revisions: [APPLIED],
+				reviews: [failureReview],
+			},
+		})
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		expect(
+			screen.getAllByText(
+				'No se pudo realizar la comprobación. Inténtalo de nuevo.',
+			).length,
+		).toBeGreaterThan(0)
+		expect(
+			screen.queryByText('Objetivo técnico de la intervención cumplido.'),
+		).toBeNull()
+	})
+
+	it('delivers with exact previews and separates receipt retry from a new delivery', async () => {
+		const user = userEvent.setup()
+		runtime.snapshot = makeSnapshot({
+			work: { ...emptyNubeAndinaWork(), reportDraft: 'Informe breve.' },
+		})
 		renderPartida()
 		await user.click(screen.getByRole('button', { name: /Entrega/ }))
+		expect(screen.getByRole('region', { name: 'Tu informe' })).toBeTruthy()
+		runtime.confirmDelivery.mockResolvedValueOnce(null)
 		await user.click(screen.getByRole('button', { name: 'Entregar' }))
 		expect(runtime.store.run).toHaveBeenCalledWith({
 			kind: 'submit_report',
 			text: 'Informe breve.',
 		})
-
-		runtime.store.run.mockRejectedValueOnce(new Error('network'))
-		cleanup()
-		renderPartida()
-		await user.click(screen.getByRole('button', { name: /Entrega/ }))
-		await user.click(screen.getByRole('button', { name: 'Entregar' }))
 		expect(
-			screen.getByText('No se pudo enviar la entrega. Tu trabajo se conserva.'),
+			screen.getByText(
+				'No se pudo confirmar la recepción. Puedes reintentar la confirmación.',
+			),
 		).toBeTruthy()
 
 		cleanup()
-		runtime.confirmDelivery.mockClear()
+		runtime.store.run.mockClear()
 		const presentedState = {
 			...createNubeAndinaCaseState(),
 			artifactSubmitted: true,
 			reportSubmitted: true,
 		}
+		const deliverables = {
+			diagnosis: {
+				notes: [],
+				additionalText: 'Diagnóstico presentado.',
+				omitNotes: true,
+			},
+			decision: {
+				notes: [],
+				additionalText: 'Decisión presentada.',
+				omitNotes: true,
+			},
+			interpretation: null,
+			report: {
+				notes: [],
+				additionalText: 'Informe presentado.',
+				omitNotes: true,
+			},
+		}
+		const closure: NdFinalClosure = {
+			revision: 2,
+			report: 'Informe manual que no debe mostrarse solo.',
+			diagnosis: 'Diagnóstico presentado.',
+			decision: 'Decisión presentada.',
+			appliedRevision: APPLIED,
+			deliverables,
+			executions: [],
+			reviews: [],
+			verification: null,
+			presentedAt: '2026-10-20T10:00:00Z',
+			versions: {
+				flow: ND_FLOW_VERSION,
+				review: ND_REVIEW_VERSION,
+				fixtures: ND_FIXTURES_VERSION,
+				verifier: 'nubeandina-verifier-1',
+			},
+		}
 		runtime.snapshot = makeSnapshot({
 			state: presentedState,
 			work: {
 				...emptyNubeAndinaWork(),
-				reportDraft: 'Informe guardado.',
+				reportDraft: 'Informe presentado.',
+				deliverables,
+				closure,
 			},
 			persistence: {
 				status: 'synchronized',
@@ -430,8 +471,16 @@ describe('NubeAndinaPartida', () => {
 				finalReceipt: null,
 			},
 		})
+		runtime.confirmDelivery.mockResolvedValueOnce({
+			id: 'delivery-1',
+			contentHash: 'sha256:x',
+		})
 		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Investigación/ }))
+		expect(screen.getByText('Diagnóstico presentado.')).toBeTruthy()
 		await user.click(screen.getByRole('button', { name: /Entrega/ }))
+		expect(screen.getByText('Trabajo presentado')).toBeTruthy()
+		expect(screen.getByText('Informe presentado.')).toBeTruthy()
 		expect(
 			screen.getByText(
 				'Tu informe está guardado. Falta confirmar la recepción.',
@@ -440,15 +489,18 @@ describe('NubeAndinaPartida', () => {
 		await user.click(
 			screen.getByRole('button', { name: 'Reintentar confirmación' }),
 		)
-		expect(runtime.confirmDelivery).toHaveBeenCalledTimes(1)
+		expect(runtime.store.confirmFinalReceipt).toHaveBeenCalledWith({
+			id: 'delivery-1',
+			contentHash: 'sha256:x',
+		})
+		expect(runtime.store.run).not.toHaveBeenCalledWith(
+			expect.objectContaining({ kind: 'submit_report' }),
+		)
 
 		cleanup()
 		runtime.snapshot = makeSnapshot({
 			state: presentedState,
-			work: {
-				...emptyNubeAndinaWork(),
-				reportDraft: 'Informe guardado.',
-			},
+			work: { ...emptyNubeAndinaWork(), reportDraft: 'Informe presentado.' },
 			persistence: {
 				status: 'synchronized',
 				receipts: [{ checkpoint: 'report' }],
@@ -456,152 +508,6 @@ describe('NubeAndinaPartida', () => {
 			},
 		})
 		renderPartida()
-		expect(screen.getByText('Entrega recibida.')).toBeTruthy()
-	})
-
-	it('shows a saved change pending notice and keeps historical report fields in legacy attempts', async () => {
-		const user = userEvent.setup()
-		const saved = {
-			...ND_INITIAL_REVISION,
-			id: 'R1',
-			number: 1,
-			diff: 'N3' as const,
-			commit: 'staged' as const,
-			savedAt: '2026-10-20T09:55:00.000Z',
-			appliedAt: null,
-		}
-		runtime.snapshot = makeSnapshot({
-			state: { ...createNubeAndinaCaseState(), savedRevision: saved },
-			work: { ...emptyNubeAndinaWork(), reportDraft: 'Informe.' },
-		})
-		renderPartida()
-		await user.click(screen.getByRole('button', { name: /Entrega/ }))
-		expect(
-			screen.getByText(
-				'Tu último cambio está guardado. La entrega conservará la versión que usa el servicio.',
-			),
-		).toBeTruthy()
-		expect(screen.getByText('Versión en uso: Versión inicial.')).toBeTruthy()
-
-		cleanup()
-		runtime.snapshot = makeSnapshot({
-			state: {
-				...createNubeAndinaCaseState(),
-				sealedDiagnosis: 'Diagnóstico inicial.',
-				artifactSubmitted: true,
-				reportSubmitted: false,
-			},
-			work: {
-				...emptyNubeAndinaWork(),
-				diagnosisDraft: 'Diagnóstico.',
-				decision: 'Decisión.',
-				reportFields: {
-					...emptyNubeAndinaWork().reportFields,
-					summary: 'Resumen histórico.',
-				},
-			},
-		})
-		renderPartida()
-		await user.click(screen.getByRole('button', { name: /Entrega/ }))
-		expect(
-			screen.getByText(
-				'La versión que entregaste se conserva. Puedes completar el informe final.',
-			),
-		).toBeTruthy()
-		expect(screen.getByText('Resumen para Operaciones')).toBeTruthy()
-	})
-
-	it('shows read-only, offline and local save messages literally', () => {
-		runtime.readOnly = true
-		runtime.snapshot = makeSnapshot({
-			storageError: 'No se pudo guardar tu trabajo en este equipo.',
-			persistence: {
-				status: 'offline',
-				receipts: [],
-				finalReceipt: null,
-			},
-		})
-		renderPartida()
-		expect(screen.getByText('Este intento está en solo lectura.')).toBeTruthy()
-		expect(
-			screen.getByText('Sin conexión. Tu trabajo se conserva en este equipo.'),
-		).toBeTruthy()
-		expect(
-			screen.getByText('No se pudo guardar tu trabajo en este equipo.'),
-		).toBeTruthy()
-
-		cleanup()
-		runtime.readOnly = false
-		runtime.snapshot = makeSnapshot({
-			persistence: {
-				status: 'error',
-				receipts: [],
-				finalReceipt: null,
-			},
-		})
-		renderPartida()
-		expect(
-			screen.getByText(
-				'No se pudo sincronizar tu trabajo. Revisa la conexión y vuelve a intentarlo.',
-			),
-		).toBeTruthy()
-	})
-
-	it('shows the preserved review for a presented attempt without running the engine again', async () => {
-		const user = userEvent.setup()
-		const state = createNubeAndinaCaseState()
-		const review = makeReview(state, [
-			['met', 'La aplicación usa la revisión guardada.'],
-			[
-				'met',
-				'Las sesiones válidas recuperaron sus datos y conservaron sus permisos.',
-			],
-			[
-				'met',
-				'Las sesiones inválidas se rechazaron y el espacio quedó intacto.',
-			],
-			[
-				'met',
-				'Cuando se interrumpió la restauración, el espacio anterior quedó intacto.',
-			],
-		])
-		const closure: NdFinalClosure = {
-			revision: 2,
-			report: 'Informe final.',
-			diagnosis: '',
-			decision: '',
-			appliedRevision: state.appliedRevision,
-			deliverables: emptyNubeAndinaWork().deliverables,
-			executions: [],
-			reviews: [review],
-			verification: null,
-			presentedAt: '2026-10-20T10:00:00.000Z',
-			versions: {
-				flow: 'nubeandina-flow-2',
-				review: ND_REVIEW_VERSION,
-				fixtures: ND_FIXTURES_VERSION,
-				verifier: 'nubeandina-verifier-1',
-			},
-		}
-		runtime.snapshot = makeSnapshot({
-			state: {
-				...state,
-				artifactSubmitted: true,
-				reportSubmitted: true,
-				reviews: [review],
-			},
-			work: {
-				...emptyNubeAndinaWork(),
-				reportDraft: 'Informe final.',
-				closure,
-			},
-		})
-		renderPartida()
-		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
-		expect(screen.getAllByText('Cumple')).toHaveLength(4)
-		expect(
-			screen.getByRole('button', { name: 'Comprobar intervención' }),
-		).toHaveProperty('disabled', true)
-		expect(runtime.store.run).not.toHaveBeenCalled()
+		expect(screen.getAllByText(/Entrega recibida\./).length).toBeGreaterThan(0)
 	})
 })

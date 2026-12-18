@@ -1,6 +1,11 @@
-import { ND_INITIAL_REVISION, type NdRevision } from '@cybersim/exercises'
+import {
+	documentById,
+	ND_INITIAL_REVISION,
+	type NdRevision,
+} from '@cybersim/exercises'
 import { describe, expect, it } from 'vitest'
 import {
+	executeNdSample,
 	executeNdSavedSession,
 	issueNdSavedSession,
 	ND_SAVED_FORM_DEFAULT,
@@ -57,6 +62,64 @@ describe('NubeAndina saved sessions', () => {
 			expect(execution.after.role).toBe('organizer')
 			expect(execution.effects).toEqual([])
 		}
+	})
+
+	it('runs benign closed checks without effects and links interruption to staged publication', async () => {
+		const expiredDocument = documentById('S06')
+		const validDocument = documentById('S02')
+		if (!expiredDocument || !validDocument) throw new Error('missing fixture')
+		const expired = await executeNdSample({
+			id: 'NA-CHECK-S06',
+			at: '2026-10-20T10:06:00Z',
+			document: expiredDocument,
+			revision: N3_REVISION,
+			origin: 'student',
+			savedSessions: [],
+		})
+		expect(expired).toMatchObject({
+			status: 'rejected',
+			reason: 'expiry',
+			effects: [],
+			hooksInvoked: 0,
+			partial: false,
+		})
+		expect(expired.after).toEqual(expired.before)
+
+		const interrupted = await executeNdSample({
+			id: 'NA-CHECK-FAULT',
+			at: '2026-10-20T10:06:00Z',
+			document: validDocument,
+			revision: N3_REVISION,
+			origin: 'student',
+			faultAfterFirstField: true,
+			savedSessions: [],
+		})
+		expect(interrupted).toMatchObject({
+			status: 'rejected',
+			reason: 'fault',
+			effects: [],
+			hooksInvoked: 0,
+			partial: false,
+		})
+		expect(interrupted.after).toEqual(interrupted.before)
+
+		const eager = await executeNdSample({
+			id: 'NA-CHECK-EAGER',
+			at: '2026-10-20T10:06:00Z',
+			document: validDocument,
+			revision: {
+				...N3_REVISION,
+				id: 'R3',
+				number: 3,
+				commit: 'eager',
+			},
+			origin: 'student',
+			faultAfterFirstField: true,
+			savedSessions: [],
+		})
+		expect(eager.status).toBe('rejected')
+		expect(eager.reason).toBe('fault')
+		expect(eager.partial).toBe(true)
 	})
 
 	it('refuses a non-integer page size before issuing a session', async () => {

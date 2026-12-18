@@ -6,16 +6,14 @@ import { useAnnotationTarget } from '../../activity-registry/annotationTarget'
 import { CaseVsCodeShell } from '../../case-workbench/components/CaseVsCodeShell'
 import { alBlockRef, alFileRef } from '../activity'
 import {
-	AL_GUARD_ALTERNATIVES,
 	AL_PROJECT_FILES,
 	AL_README_PATH,
 	AL_ROUTES_PATH,
 	alFileLines,
-	alGuardSnippet,
 } from '../data/project'
-import { alVersionLabel } from '../engine'
 import { useAndeanLogixCase } from '../hooks/useAndeanLogixCase'
 import styles from '../styles/AndeanLogix.module.css'
+import { ServiceConfigEditor } from './ServiceConfigEditor'
 
 function languageOf(path: string): string {
 	if (path.endsWith('.ts')) return 'TypeScript'
@@ -30,15 +28,14 @@ export function AndeanLogixVsCodeWindow() {
 	const { state } = useAndeanLogixCase()
 	const [selected, setSelected] = useState<string>(AL_README_PATH)
 	const lastOpened = useRef<string | null>(null)
-	const activeDisplay = state.appliedRevision
+	const activeDisplay =
+		state.draftRevision ?? state.savedRevision ?? state.appliedRevision
 	const lines = useMemo(
 		() => alFileLines(selected, activeDisplay.config),
 		[activeDisplay.config, selected],
 	)
 	const frozen = state.artifactSubmitted || state.reportSubmitted
 	const annotationRevision = activeDisplay.id
-	const versionLabel = alVersionLabel(activeDisplay)
-
 	const fileTarget = useAnnotationTarget(
 		escenario
 			? [alFileRef(escenario, selected, annotationRevision, selected)]
@@ -91,35 +88,15 @@ export function AndeanLogixVsCodeWindow() {
 			</CaseVsCodeShell>
 
 			<div className={styles.editorAside}>
-				<p className={styles.meta}>Versión en uso: {versionLabel}.</p>
-				<p className={styles.configHint}>
-					Los cambios se preparan en Configuración del servicio, dentro del
-					portal.
-				</p>
-				{frozen ? (
+				{state.serviceStatus === 'stopped' ? (
+					<p role="status" className={styles.notice}>
+						El servicio está detenido. Puedes iniciarlo desde Despliegue.
+					</p>
+				) : null}
+				{frozen && selected !== AL_ROUTES_PATH ? (
 					<p className={styles.notice}>Esta entrega es de solo lectura.</p>
 				) : null}
-				{selected === AL_ROUTES_PATH ? (
-					<section aria-label="Alternativas de control de acceso">
-						<h3>Alternativas de control de acceso</h3>
-						<p className={styles.configHint}>
-							Consulta cómo opera cada opción en el código en uso. Las
-							alternativas son de lectura en esta vista.
-						</p>
-						<div className={styles.alternatives}>
-							{AL_GUARD_ALTERNATIVES.map((alternative) => (
-								<article key={alternative.value} className={styles.alternative}>
-									<h4>{alternative.optionLabel}</h4>
-									<p>
-										<strong>{alternative.title}</strong>
-									</p>
-									<p>{alternative.mechanism}</p>
-									<pre>{alGuardSnippet(alternative.value)}</pre>
-								</article>
-							))}
-						</div>
-					</section>
-				) : null}
+				{selected === AL_ROUTES_PATH ? <ServiceConfigEditor /> : null}
 			</div>
 		</div>
 	)

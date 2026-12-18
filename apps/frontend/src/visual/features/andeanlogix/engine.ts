@@ -227,7 +227,15 @@ export function alRevisionLabel(revision: AlRevision): string {
 }
 
 export function alResultOrigin(execution: AlExecution): string {
-	return execution.origin === 'panel' ? 'Panel interno' : 'Inspector'
+	return execution.origin === 'panel' ? 'Administración' : 'Comprobaciones'
+}
+
+/**
+ * The Inspector's restriction contrast evaluates an unauthorized account
+ * against a harmless, closed target. It never selects a real mutation.
+ */
+export function alIsRestrictionCheck(execution: AlExecution): boolean {
+	return execution.action === 'reassign' && execution.actor === 'customer'
 }
 
 export function alMethodForAction(action: AlAction): 'GET' | 'POST' {

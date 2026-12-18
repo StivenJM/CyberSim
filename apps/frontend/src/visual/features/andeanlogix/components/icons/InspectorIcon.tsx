@@ -5,7 +5,7 @@ export function InspectorIcon({ size = 48 }: { readonly size?: number }) {
 			height={size}
 			viewBox="0 0 64 64"
 			role="img"
-			aria-label="Inspector de peticiones"
+			aria-label="Comprobaciones AndeanLogix"
 		>
 			<rect width="64" height="64" rx="10" fill="#5b3fa0" />
 			<path

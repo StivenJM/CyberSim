@@ -174,6 +174,8 @@ export interface NubeAndinaCaseState {
 	readonly reportSubmitted: boolean
 	readonly reopenCount: number
 	readonly technicalFailure: string | null
+	readonly serviceStatus: 'running' | 'stopped'
+	readonly materialsSeen: readonly string[]
 }
 
 export interface NubeAndinaCaseWork {
@@ -239,6 +241,8 @@ export function createNubeAndinaCaseState(): NubeAndinaCaseState {
 		reportSubmitted: false,
 		reopenCount: 0,
 		technicalFailure: null,
+		serviceStatus: 'running',
+		materialsSeen: [],
 	}
 }
 
@@ -761,6 +765,16 @@ function validateState(value: unknown): NubeAndinaCaseState {
 		state.technicalFailure === null ||
 			typeof state.technicalFailure === 'string',
 		'Incidencia técnica inválida.',
+	)
+	assert(
+		state.serviceStatus === 'running' || state.serviceStatus === 'stopped',
+		'Estado del servicio inválido.',
+	)
+	assert(
+		Array.isArray(state.materialsSeen) &&
+			state.materialsSeen.length <= 100 &&
+			state.materialsSeen.every((entry) => typeof entry === 'string'),
+		'Evidencia consultada inválida.',
 	)
 	return state
 }

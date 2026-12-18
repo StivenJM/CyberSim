@@ -49,4 +49,4 @@ export const ND_MAIL: readonly CaseMail[] = [
 
 export const ND_NOTICE_TITLE = 'Nuevo mensaje de Operaciones'
 export const ND_NOTICE_BODY =
-	'Hay un aviso sobre cambios al retomar sesiones. Puedes leerlo en Correo, en el PC de NubeAndina.'
+	'Operaciones dejó un aviso sobre cambios inesperados al retomar sesiones. Puedes leerlo en Correo, en el PC de NubeAndina.'

@@ -175,6 +175,8 @@ export interface AlCaseState {
 	readonly artifactSubmitted: boolean
 	readonly reportSubmitted: boolean
 	readonly technicalFailure: string | null
+	readonly serviceStatus: 'running' | 'stopped'
+	readonly materialsSeen: readonly string[]
 }
 
 export interface AlCaseWork {
@@ -240,6 +242,8 @@ export function createAndeanLogixCaseState(): AlCaseState {
 		artifactSubmitted: false,
 		reportSubmitted: false,
 		technicalFailure: null,
+		serviceStatus: 'running',
+		materialsSeen: [],
 	}
 }
 
@@ -767,6 +771,16 @@ function validateState(value: unknown): AlCaseState {
 		state.technicalFailure === null ||
 			typeof state.technicalFailure === 'string',
 		'Incidencia técnica inválida.',
+	)
+	assert(
+		state.serviceStatus === 'running' || state.serviceStatus === 'stopped',
+		'Estado del servicio inválido.',
+	)
+	assert(
+		Array.isArray(state.materialsSeen) &&
+			state.materialsSeen.length <= 100 &&
+			state.materialsSeen.every((entry) => typeof entry === 'string'),
+		'Evidencia consultada inválida.',
 	)
 	return state
 }

@@ -62,6 +62,7 @@ export interface AndeanLogixSnapshot extends AlCaseSnapshot {
 export type AlCommand =
 	| { readonly kind: 'mark_notice_read' }
 	| { readonly kind: 'mark_notice_shown' }
+	| { readonly kind: 'mark_material_seen'; readonly materialId: string }
 	| { readonly kind: 'record_execution'; readonly execution: AlExecution }
 	| {
 			readonly kind: 'annotate_execution'
@@ -78,6 +79,9 @@ export type AlCommand =
 	| { readonly kind: 'save_revision' }
 	| { readonly kind: 'discard_draft' }
 	| { readonly kind: 'apply_revision' }
+	| { readonly kind: 'start_service' }
+	| { readonly kind: 'stop_service' }
+	| { readonly kind: 'restart_service' }
 	| { readonly kind: 'keep_initial_revision' }
 	| { readonly kind: 'submit_diagnosis'; readonly text: string }
 	| {
@@ -125,6 +129,11 @@ function normalizeSnapshot(
 			...createAndeanLogixCaseState(),
 			...(saved?.state ?? {}),
 			reviews: Array.isArray(saved?.state?.reviews) ? saved.state.reviews : [],
+			serviceStatus:
+				saved?.state?.serviceStatus === 'stopped' ? 'stopped' : 'running',
+			materialsSeen: Array.isArray(saved?.state?.materialsSeen)
+				? [...saved.state.materialsSeen]
+				: [],
 		},
 		work: {
 			...emptyAndeanLogixWork(),
@@ -597,6 +606,13 @@ export function createAndeanLogixStore(
 			case 'mark_notice_shown':
 				nextState = { ...state, noticeShown: true }
 				break
+			case 'mark_material_seen':
+				if (state.materialsSeen.includes(value.materialId)) return snapshot
+				nextState = {
+					...state,
+					materialsSeen: [...state.materialsSeen, value.materialId],
+				}
+				break
 			case 'record_execution':
 				if (frozen) throw new Error('La entrega técnica está congelada.')
 				nextState = {
@@ -679,6 +695,36 @@ export function createAndeanLogixStore(
 				const applied: AlRevision = { ...saved, appliedAt: nowIso() }
 				nextState = {
 					...state,
+					serviceStatus: 'running',
+					savedRevision: null,
+					appliedRevision: applied,
+					revisions: state.revisions.map((entry) =>
+						entry.id === applied.id ? applied : entry,
+					),
+				}
+				break
+			}
+			case 'stop_service': {
+				if (frozen) throw new Error('La entrega técnica está congelada.')
+				if (state.serviceStatus === 'stopped') return snapshot
+				nextState = { ...state, serviceStatus: 'stopped' }
+				break
+			}
+			case 'start_service':
+			case 'restart_service': {
+				if (frozen) throw new Error('La entrega técnica está congelada.')
+				const running = state.serviceStatus !== 'stopped'
+				if (running && value.kind === 'start_service') return snapshot
+				const saved = state.savedRevision
+				if (!saved) {
+					if (running && value.kind === 'restart_service') return snapshot
+					nextState = { ...state, serviceStatus: 'running' }
+					break
+				}
+				const applied: AlRevision = { ...saved, appliedAt: nowIso() }
+				nextState = {
+					...state,
+					serviceStatus: 'running',
 					savedRevision: null,
 					appliedRevision: applied,
 					revisions: state.revisions.map((entry) =>

@@ -62,6 +62,7 @@ export interface NubeAndinaSnapshot extends NubeAndinaCaseSnapshot {
 export type NdCommand =
 	| { readonly kind: 'mark_notice_read' }
 	| { readonly kind: 'mark_notice_shown' }
+	| { readonly kind: 'mark_material_seen'; readonly materialId: string }
 	| {
 			readonly kind: 'seed_executions'
 			readonly executions: readonly NdExecution[]
@@ -81,6 +82,9 @@ export type NdCommand =
 	| { readonly kind: 'save_revision' }
 	| { readonly kind: 'discard_draft' }
 	| { readonly kind: 'apply_revision' }
+	| { readonly kind: 'start_service' }
+	| { readonly kind: 'stop_service' }
+	| { readonly kind: 'restart_service' }
 	| { readonly kind: 'reset_revision' }
 	| { readonly kind: 'reopen_technical' }
 	| { readonly kind: 'add_saved_session'; readonly session: NdSavedSession }
@@ -121,6 +125,11 @@ function normalizeSnapshot(
 			...createNubeAndinaCaseState(),
 			...(saved?.state ?? {}),
 			reviews: Array.isArray(saved?.state?.reviews) ? saved.state.reviews : [],
+			serviceStatus:
+				saved?.state?.serviceStatus === 'stopped' ? 'stopped' : 'running',
+			materialsSeen: Array.isArray(saved?.state?.materialsSeen)
+				? [...saved.state.materialsSeen]
+				: [],
 		},
 		work: {
 			...defaults,
@@ -612,6 +621,13 @@ export function createNubeAndinaStore(
 			case 'mark_notice_shown':
 				nextState = { ...state, noticeShown: true }
 				break
+			case 'mark_material_seen':
+				if (state.materialsSeen.includes(value.materialId)) return snapshot
+				nextState = {
+					...state,
+					materialsSeen: [...state.materialsSeen, value.materialId],
+				}
+				break
 			case 'seed_executions':
 				if (state.seedReady || state.executions.length > 0) return snapshot
 				nextState = {
@@ -690,6 +706,36 @@ export function createNubeAndinaStore(
 				const appliedRevision: NdRevision = { ...saved, appliedAt: nowIso() }
 				nextState = {
 					...state,
+					serviceStatus: 'running',
+					savedRevision: null,
+					appliedRevision,
+					revisions: state.revisions.map((entry) =>
+						entry.id === appliedRevision.id ? appliedRevision : entry,
+					),
+				}
+				break
+			}
+			case 'stop_service': {
+				if (frozen) throw new Error('La entrega técnica está congelada.')
+				if (state.serviceStatus === 'stopped') return snapshot
+				nextState = { ...state, serviceStatus: 'stopped' }
+				break
+			}
+			case 'start_service':
+			case 'restart_service': {
+				if (frozen) throw new Error('La entrega técnica está congelada.')
+				const running = state.serviceStatus !== 'stopped'
+				if (running && value.kind === 'start_service') return snapshot
+				const saved = state.savedRevision
+				if (!saved) {
+					if (running && value.kind === 'restart_service') return snapshot
+					nextState = { ...state, serviceStatus: 'running' }
+					break
+				}
+				const appliedRevision: NdRevision = { ...saved, appliedAt: nowIso() }
+				nextState = {
+					...state,
+					serviceStatus: 'running',
 					savedRevision: null,
 					appliedRevision,
 					revisions: state.revisions.map((entry) =>

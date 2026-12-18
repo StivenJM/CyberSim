@@ -19,7 +19,7 @@ export const NUBEANDINA_PHASES: readonly {
 	},
 	{
 		name: 'Comprobación',
-		description: 'Pulsa Comprobar intervención para revisar la versión en uso.',
+		description: 'Pulsa Comprobar intervención para revisar el estado actual.',
 	},
 	{
 		name: 'Entrega',

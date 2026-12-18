@@ -5,12 +5,7 @@ import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { useAnnotationTarget } from '../../activity-registry/annotationTarget'
 import { alConfigRef } from '../activity'
-import {
-	AL_GUARD_ALTERNATIVES,
-	AL_SERVICE_OPTIONS,
-	alGuardSnippet,
-} from '../data/project'
-import { alVersionLabel } from '../engine'
+import { AL_GUARD_ALTERNATIVES } from '../data/project'
 import { useAndeanLogixCase } from '../hooks/useAndeanLogixCase'
 import styles from '../styles/AndeanLogix.module.css'
 
@@ -29,20 +24,12 @@ function optionLabel(field: keyof AlConfig, value: string | boolean): string {
 		)
 		return index >= 0 ? `Opción ${index + 1}` : String(value)
 	}
-	const options = AL_SERVICE_OPTIONS[field] as readonly {
-		readonly value: string | boolean
-		readonly label: string
-	}[]
-	return options.find((entry) => entry.value === value)?.label ?? String(value)
+	return String(value)
 }
 
-export function ServiceConfigEditor({
-	compact = false,
-}: {
-	readonly compact?: boolean
-}) {
+export function ServiceConfigEditor() {
 	const snapshot = useAndeanLogixCase()
-	const { state, work, store } = snapshot
+	const { state, store } = snapshot
 	const registry = useOptionalActivityRegistry()
 	const { escenario } = useEscenario()
 	const applied = state.appliedRevision
@@ -50,8 +37,6 @@ export function ServiceConfigEditor({
 	const frozen = state.artifactSubmitted || state.reportSubmitted
 	const writable = registry ? registry.canWrite !== false : true
 	const disabled = frozen || (registry?.readOnly ?? false) || !writable
-	const portalVersion = alVersionLabel(applied)
-	const displayVersion = alVersionLabel(display)
 	const selectedAlternative =
 		AL_GUARD_ALTERNATIVES.find(
 			(entry) => entry.value === display.config.guard,
@@ -62,46 +47,10 @@ export function ServiceConfigEditor({
 	const busyRef = useRef(false)
 	const appliedTarget = useAnnotationTarget(
 		escenario
-			? [
-					alConfigRef(
-						escenario,
-						applied.id,
-						`Configuración aplicada ${applied.id}`,
-					),
-				]
+			? [alConfigRef(escenario, applied.id, 'Configuración vigente')]
 			: [],
-		`Anotación · configuración aplicada ${applied.id}`,
+		'Anotación · configuración',
 	)
-
-	const recordEvent = (kind: 'saved' | 'applied') => {
-		if (!registry || !escenario) return
-		const latest = store.getSnapshot()
-		const revision =
-			kind === 'saved'
-				? latest.state.savedRevision
-				: latest.state.appliedRevision
-		if (!revision) return
-		const ref = alConfigRef(
-			escenario,
-			revision.id,
-			`${alVersionLabel(revision)} · ${revision.label}`,
-		)
-		if (kind === 'saved') {
-			void registry.record('revision.saved', [ref], {
-				revisionId: revision.id,
-				detail: revision.label,
-			})
-			return
-		}
-		void registry.record('revision.applied', [ref], {
-			revisionId: revision.id,
-			detail: revision.label,
-		})
-		void registry.record('change.applied', [ref], {
-			changeId: revision.id,
-			revision: revision.id,
-		})
-	}
 
 	const perform = async (
 		action: () => Promise<void>,
@@ -126,12 +75,21 @@ export function ServiceConfigEditor({
 		}
 	}
 
-	const update = (patch: Partial<AlConfig>) => {
+	const update = (guard: AlConfig['guard']) => {
 		if (disabled) return
-		const next: AlConfig = { ...display.config, ...patch }
+		const next: AlConfig = { ...display.config, guard }
+		if (alConfigEqual(next, display.config)) return
+		if (alConfigEqual(next, applied.config) && !state.savedRevision) {
+			if (state.draftRevision) {
+				void perform(async () => {
+					await store.run({ kind: 'discard_draft' })
+				}, 'No se pudo preparar el cambio.')
+			}
+			return
+		}
 		const label =
 			AL_GUARD_ALTERNATIVES.find((entry) => entry.value === next.guard)
-				?.title ?? 'Configuración del servicio'
+				?.title ?? 'Permisos de Operaciones'
 		void perform(async () => {
 			await store.run({ kind: 'select_draft', config: next, label })
 		}, 'No se pudo preparar el cambio.')
@@ -140,14 +98,15 @@ export function ServiceConfigEditor({
 	const save = () =>
 		perform(async () => {
 			await store.run({ kind: 'save_revision' })
-			recordEvent('saved')
+			const latest = store.getSnapshot().state.savedRevision
+			if (latest && registry && escenario) {
+				const ref = alConfigRef(escenario, latest.id, 'Cambios guardados')
+				void registry.record('revision.saved', [ref], {
+					revisionId: latest.id,
+					detail: 'Cambios guardados',
+				})
+			}
 		}, 'No se pudieron guardar los cambios.')
-
-	const apply = () =>
-		perform(async () => {
-			await store.run({ kind: 'apply_revision' })
-			recordEvent('applied')
-		}, `No se pudo aplicar el cambio. El servicio sigue usando ${portalVersion}.`)
 
 	const discard = () =>
 		perform(async () => {
@@ -157,10 +116,8 @@ export function ServiceConfigEditor({
 	const statusText = state.draftRevision
 		? 'Hay cambios sin guardar.'
 		: state.savedRevision
-			? `Cambio guardado. El servicio sigue usando ${portalVersion}.`
-			: state.appliedRevision.number >= 1
-				? `El servicio ya está usando ${portalVersion}.`
-				: null
+			? 'Cambios guardados. Puedes ponerlos en uso desde Despliegue.'
+			: null
 	const changedFields = (
 		Object.keys(FIELD_LABELS) as (keyof AlConfig)[]
 	).filter((field) => applied.config[field] !== display.config[field])
@@ -168,13 +125,15 @@ export function ServiceConfigEditor({
 
 	return (
 		<section
-			className={compact ? styles.configCompact : styles.config}
-			aria-label="Configuración del servicio"
+			className={styles.config}
+			aria-label="Permisos para gestionar envíos"
 		>
-			<h3>Configuración del servicio</h3>
+			<h3>Permisos para gestionar envíos</h3>
+			<p className={styles.configHint}>
+				Revisa qué comprobaciones hace el servicio antes de aceptar una
+				operación interna.
+			</p>
 			<div {...appliedTarget}>
-				<p className={styles.configDraft}>{displayVersion}</p>
-				<p className={styles.meta}>Versión en uso: {portalVersion}.</p>
 				{statusText ? (
 					<p className={styles.configHint} aria-live="polite">
 						{statusText}
@@ -184,101 +143,32 @@ export function ServiceConfigEditor({
 			{frozen || registry?.readOnly || !writable ? (
 				<p className={styles.notice}>Esta entrega es de solo lectura.</p>
 			) : null}
-			<label className={styles.field}>
-				<span>{FIELD_LABELS.guard}</span>
-				<select
-					value={display.config.guard}
-					disabled={disabled || busy}
-					onChange={(event) =>
-						update({ guard: event.target.value as AlConfig['guard'] })
-					}
-				>
-					{AL_GUARD_ALTERNATIVES.map((option, index) => (
-						<option key={option.value} value={option.value}>
-							{option.optionLabel ?? `Opción ${index + 1}`}
-						</option>
+			<fieldset className={styles.alternatives}>
+				<legend>Control de acceso del panel</legend>
+				<div className={styles.altList}>
+					{AL_GUARD_ALTERNATIVES.map((option) => (
+						<label
+							key={option.value}
+							className={styles.alt}
+							data-active={display.config.guard === option.value}
+							title={option.mechanism}
+						>
+							<input
+								type="radio"
+								name="al-guard"
+								checked={display.config.guard === option.value}
+								disabled={disabled || busy}
+								onChange={() => update(option.value)}
+							/>
+							<span>{option.optionLabel}</span>
+						</label>
 					))}
-				</select>
-			</label>
-			<section
-				className={styles.configHint}
-				aria-label="Descripción de la opción seleccionada"
-			>
-				<p>
-					<strong>{selectedAlternative.title}</strong>
-				</p>
-				<p>{selectedAlternative.mechanism}</p>
-				<details>
-					<summary>Ver código de la opción</summary>
-					<pre>{alGuardSnippet(selectedAlternative.value)}</pre>
-				</details>
-			</section>
-			<label className={styles.field}>
-				<span>{FIELD_LABELS.maintenanceBypass}</span>
-				<select
-					value={String(display.config.maintenanceBypass)}
-					disabled={disabled || busy}
-					onChange={(event) =>
-						update({ maintenanceBypass: event.target.value === 'true' })
-					}
-				>
-					{AL_SERVICE_OPTIONS.maintenanceBypass.map((option) => (
-						<option key={String(option.value)} value={String(option.value)}>
-							{option.label}
-						</option>
-					))}
-				</select>
-			</label>
-			<label className={styles.field}>
-				<span>{FIELD_LABELS.adminIngress}</span>
-				<select
-					value={display.config.adminIngress}
-					disabled={disabled || busy}
-					onChange={(event) =>
-						update({
-							adminIngress: event.target.value as AlConfig['adminIngress'],
-						})
-					}
-				>
-					{AL_SERVICE_OPTIONS.adminIngress.map((option) => (
-						<option key={option.value} value={option.value}>
-							{option.label}
-						</option>
-					))}
-				</select>
-			</label>
-			<label className={styles.field}>
-				<span>{FIELD_LABELS.adminService}</span>
-				<select
-					value={String(display.config.adminService)}
-					disabled={disabled || busy}
-					onChange={(event) =>
-						update({ adminService: event.target.value === 'true' })
-					}
-				>
-					{AL_SERVICE_OPTIONS.adminService.map((option) => (
-						<option key={String(option.value)} value={String(option.value)}>
-							{option.label}
-						</option>
-					))}
-				</select>
-			</label>
-			<label className={styles.field}>
-				<span>{FIELD_LABELS.publicTracking}</span>
-				<select
-					value={String(display.config.publicTracking)}
-					disabled={disabled || busy}
-					onChange={(event) =>
-						update({ publicTracking: event.target.value === 'true' })
-					}
-				>
-					{AL_SERVICE_OPTIONS.publicTracking.map((option) => (
-						<option key={String(option.value)} value={String(option.value)}>
-							{option.label}
-						</option>
-					))}
-				</select>
-			</label>
+				</div>
+			</fieldset>
+			<p className={styles.configHint}>
+				Opción seleccionada: {selectedAlternative.title}.{' '}
+				{selectedAlternative.mechanism}
+			</p>
 			<div className={styles.configActions}>
 				<button
 					type="button"
@@ -286,18 +176,6 @@ export function ServiceConfigEditor({
 					onClick={() => void save()}
 				>
 					Guardar cambios
-				</button>
-				<button
-					type="button"
-					disabled={
-						disabled ||
-						busy ||
-						Boolean(state.draftRevision) ||
-						!state.savedRevision
-					}
-					onClick={() => void apply()}
-				>
-					Aplicar cambios
 				</button>
 				<button
 					type="button"
@@ -317,7 +195,6 @@ export function ServiceConfigEditor({
 					className={styles.configHint}
 					aria-label="Cambios de la configuración"
 				>
-					<p>Preparando: {displayVersion}</p>
 					<ul className={styles.revisionList}>
 						{changedFields.map((field) => (
 							<li key={field}>
@@ -330,9 +207,6 @@ export function ServiceConfigEditor({
 						))}
 					</ul>
 				</section>
-			) : null}
-			{work.keepInitialRevision ? (
-				<p className={styles.notice}>Entrego el estado inicial sin cambios.</p>
 			) : null}
 			{error ? (
 				<p role="alert" className={styles.error}>

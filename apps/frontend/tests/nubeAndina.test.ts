@@ -133,6 +133,40 @@ describe('NubeAndina local case store', () => {
 		expect(state.savedRevision).toBeNull()
 	})
 
+	it('keeps drafts while Despliegue starts, stops and loads a saved change', async () => {
+		const { instance } = store()
+		await instance.run({
+			kind: 'select_draft',
+			diff: 'N3',
+			commit: 'staged',
+			dependency: '1.4.0',
+		})
+		await instance.run({ kind: 'save_revision' })
+		expect(instance.getSnapshot().state.savedRevision?.id).toBe('R1')
+		expect(instance.getSnapshot().state.appliedRevision.id).toBe('R0')
+		await instance.run({ kind: 'restart_service' })
+		expect(instance.getSnapshot().state.appliedRevision.id).toBe('R1')
+		expect(instance.getSnapshot().state.savedRevision).toBeNull()
+		await instance.run({ kind: 'stop_service' })
+		expect(instance.getSnapshot().state.serviceStatus).toBe('stopped')
+		await instance.run({
+			kind: 'select_draft',
+			diff: 'N3',
+			commit: 'eager',
+			dependency: '1.4.0',
+		})
+		await instance.run({ kind: 'start_service' })
+		expect(instance.getSnapshot().state.serviceStatus).toBe('running')
+		expect(instance.getSnapshot().state.draftRevision?.commit).toBe('eager')
+		await instance.run({
+			kind: 'mark_material_seen',
+			materialId: 'nd:evidence:S04',
+		})
+		expect(instance.getSnapshot().state.materialsSeen).toEqual([
+			'nd:evidence:S04',
+		])
+	})
+
 	it('requires a draft to save and a saved revision without draft to apply', async () => {
 		const { instance } = store()
 		await expect(instance.run({ kind: 'save_revision' })).rejects.toThrow(

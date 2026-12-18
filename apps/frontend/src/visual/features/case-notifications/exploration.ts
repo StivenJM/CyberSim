@@ -13,10 +13,17 @@ const CASE_RESOURCE_TOOLS: Record<CaseNotificationScope, readonly string[]> = {
 	],
 	andeanlogix: [
 		'andeanlogixPortal',
+		'andeanlogixAdministracion',
+		'andeanlogixDespliegue',
 		'andeanlogixVsCode',
 		'andeanlogixInspector',
 	],
-	nubeandina: ['nubeandinaPortal', 'nubeandinaVsCode'],
+	nubeandina: [
+		'nubeandinaPortal',
+		'nubeandinaAdministracion',
+		'nubeandinaDespliegue',
+		'nubeandinaVsCode',
+	],
 }
 
 /**

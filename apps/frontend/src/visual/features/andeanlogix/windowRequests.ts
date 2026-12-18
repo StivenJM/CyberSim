@@ -1,14 +1,20 @@
 export type AlWindowId =
 	| 'andeanlogixCorreo'
 	| 'andeanlogixPortal'
+	| 'andeanlogixAdministracion'
 	| 'andeanlogixVsCode'
 	| 'andeanlogixInspector'
+	| 'andeanlogixDespliegue'
 
-export type AlPortalView = 'tracking' | 'panel' | 'expediente' | 'config'
+export type AlPortalView = 'tracking'
+export type AlAdministracionView = 'envios' | 'registros'
+
+/** Legacy view names kept only to route old requests to the new destinations. */
+export type AlLegacyPortalView = 'tracking' | 'panel' | 'expediente' | 'config'
 
 export interface AlWindowRequest {
 	readonly window: AlWindowId
-	readonly view?: AlPortalView
+	readonly view?: AlPortalView | AlAdministracionView | AlLegacyPortalView
 }
 
 let pendingWindow: AlWindowRequest | null = null
@@ -16,8 +22,32 @@ let pendingLaunch = false
 const windowListeners = new Set<() => void>()
 const launchListeners = new Set<() => void>()
 
+function normalizeRequest(request: AlWindowRequest): AlWindowRequest {
+	if (request.window === 'andeanlogixPortal') {
+		const view = request.view as AlLegacyPortalView | undefined
+		if (view === 'panel' || view === 'expediente') {
+			return { window: 'andeanlogixAdministracion', view: 'envios' }
+		}
+		if (view === 'config') return { window: 'andeanlogixVsCode' }
+		return { window: 'andeanlogixPortal' }
+	}
+	if (request.window === 'andeanlogixAdministracion') {
+		const view = request.view as
+			| AlLegacyPortalView
+			| AlAdministracionView
+			| undefined
+		if (view === 'config') return { window: 'andeanlogixVsCode' }
+		if (view === 'panel' || view === 'expediente')
+			return { window: 'andeanlogixAdministracion', view: 'envios' }
+		if (view === 'registros' || view === 'envios')
+			return { window: 'andeanlogixAdministracion', view }
+		return { window: 'andeanlogixAdministracion', view: 'envios' }
+	}
+	return request
+}
+
 export function requestAlWindow(request: AlWindowRequest) {
-	pendingWindow = request
+	pendingWindow = normalizeRequest(request)
 	for (const listener of windowListeners) listener()
 }
 

@@ -1,22 +1,29 @@
 import {
-	AL_REVIEW_CONDITIONS,
 	type CaseDeliverableKind,
 	type CaseNoteSelection,
 	caseSelectionText,
 } from '@cybersim/exercises'
 import type { ActivityNoteType } from '@cybersim/scenario-contract'
 import { useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
 
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { DeliverableNotesPanel } from '../../case-partida/components/DeliverableNotesPanel'
+import { PresentedDeliverablePreview } from '../../case-partida/components/PresentedDeliverablePreview'
 import { ReviewConditionsSection } from '../../case-partida/components/ReviewConditionsSection'
 import styles from '../../case-partida/styles/CasePartida.module.css'
-import { alVersionLabel } from '../engine'
 import { useAndeanLogixCase } from '../hooks/useAndeanLogixCase'
 import { currentAndeanLogixReview } from '../state/caseProgress'
 import { ANDEANLOGIX_PHASES } from '../state/phases'
-import { requestAlLaunch, requestAlWindow } from '../windowRequests'
+import {
+	AL_CHECK_FAILED_MESSAGE,
+	AL_GUIDANCE_EVIDENCE,
+	AL_NO_EVIDENCE_MESSAGE,
+	AL_SERVICE_STOPPED_MESSAGE,
+	AL_STALE_MESSAGE,
+	AL_TECHNICAL_SCOPE_NOTE,
+	AL_VISIBLE_REVIEW_CONDITIONS,
+	buildAlVisibleReview,
+} from '../state/reviewView'
 
 const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
 	{
@@ -27,16 +34,22 @@ const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
 	}
 
 const INTRO =
-	'AndeanLogix usa un panel interno para gestionar envíos y un portal público para seguirlos. Soporte encontró dos envíos cancelados que Operaciones no reconoce. Te encargaron investigar qué ocurrió y conservar el trabajo legítimo del servicio.'
+	'Operaciones encontró dos envíos cancelados que no reconoce. Investiga qué ocurrió y comprueba que el personal autorizado y los clientes puedan seguir usando el servicio.'
 
 const RESOURCES =
-	'En el PC de AndeanLogix encontrarás Correo, el portal con el seguimiento, el panel y la configuración del servicio, y Visual Studio Code con el proyecto. El Inspector permite revisar operaciones simuladas. Las notas son opcionales.'
+	'En Correo está el aviso. Administración reúne los envíos y registros. En Visual Studio Code puedes revisar el código y en Despliegue poner los cambios en uso.'
 
 const DECISION_FOOTER =
-	'Puedes guardar y aplicar el cambio en Configuración del servicio, dentro del portal.'
+	'Puedes editar en Visual Studio Code y poner los cambios en uso desde Despliegue.'
 
 const DELIVERY_NOTICE =
-	'Se guardarán tu diagnóstico, tu decisión, la versión en uso, tus comprobaciones y el informe. Después de entregar, el trabajo será de solo lectura.'
+	'Se guardarán tu diagnóstico, tu decisión, los cambios aplicados, tus comprobaciones y el informe. Después de entregar, podrás consultar tu trabajo.'
+
+const PENDING_DELIVERY_NOTICE =
+	'Hay cambios guardados pendientes de aplicar. La entrega conservará los cambios que usa el servicio.'
+
+const CONFIRMATION_FAILED =
+	'No se pudo confirmar la recepción. Puedes reintentar la confirmación.'
 
 function diagnosisTextOf(
 	work: ReturnType<typeof useAndeanLogixCase>['work'],
@@ -65,10 +78,10 @@ export default function AndeanLogixPartida() {
 	const [error, setError] = useState('')
 	const [message, setMessage] = useState('')
 	const registry = useOptionalActivityRegistry()
-	const navigate = useNavigate()
 	const notes = registry?.notes ?? []
 	const writable = registry ? registry.canWrite : true
 	const presented = state.reportSubmitted
+	const serviceStopped = state.serviceStatus === 'stopped'
 	const legacyFrozenTechnical =
 		state.artifactSubmitted && !state.reportSubmitted && work.closure === null
 	const openForEditing = !presented && !state.artifactSubmitted && writable
@@ -84,43 +97,43 @@ export default function AndeanLogixPartida() {
 			) ??
 		closure?.reviews.at(-1) ??
 		null
-	const activeReview = presented
+	const displayedReview = presented
 		? (preservedReview ?? currentReview)
 		: currentReview
-	const staleReview = !presented && state.reviews.length > 0 && !currentReview
+	const visibleReview = buildAlVisibleReview(
+		snapshot,
+		presented ? displayedReview : null,
+	)
 	const reportReceipt = snapshot.persistence
 		? snapshot.persistence.receipts.some(
 				(receipt) => receipt.checkpoint === 'report',
 			)
 		: true
-	const finalReceipt = Boolean(snapshot.persistence?.finalReceipt)
+	const finalReceipt = Boolean(
+		snapshot.persistence?.finalReceipt ?? work.closureReceipt,
+	)
 	const complete = presented && reportReceipt && finalReceipt
-	const portalVersion = alVersionLabel(state.appliedRevision)
 
 	const activitySummary = (index: number): string => {
 		if (index === 0)
 			return state.noticeRead ? 'Aviso consultado' : 'Aviso sin consultar'
-		if (index === 1)
+		if (index === 1) {
+			if (presented) return 'Diagnóstico presentado'
 			return diagnosisText
 				? 'Diagnóstico guardado'
 				: 'Sin diagnóstico registrado'
+		}
 		if (index === 2)
 			return work.decision.trim()
 				? 'Decisión registrada'
 				: 'Decisión sin registrar'
 		if (index === 3) {
-			if (!activeReview)
-				return staleReview ? 'Comprobación desactualizada' : 'Sin comprobar'
-			if (
-				activeReview.conditions.some(
-					(condition) => condition.status === 'incident',
-				)
-			)
-				return 'Comprobación incompleta'
-			const met = activeReview.conditions.filter(
+			if (state.reviews.length === 0 && !presented) return 'Sin comprobar'
+			if (visibleReview.stale) return 'Comprobación desactualizada'
+			const met = visibleReview.conditions.filter(
 				(condition) => condition.status === 'met',
 			).length
-			return `${met} de ${AL_REVIEW_CONDITIONS.length} condiciones cumplen`
+			return `${met} de ${visibleReview.conditions.length} condiciones cumplen`
 		}
 		if (complete) return 'Entrega recibida'
 		if (presented) return 'Confirmación pendiente'
@@ -144,19 +157,14 @@ export default function AndeanLogixPartida() {
 			>['work']['deliverableDrafts']
 			diagnosisDraft?: string
 			decision?: string
+			interpretation?: string
 			reportDraft?: string
 		} = { deliverableDrafts }
 		if (kind === 'diagnosis') patch.diagnosisDraft = text
 		if (kind === 'decision') patch.decision = text
+		if (kind === 'interpretation') patch.interpretation = text
 		if (kind === 'report') patch.reportDraft = text
 		store.updateWork(patch)
-	}
-
-	const openMail = () => {
-		store.updateWork({ briefingAcknowledged: true })
-		requestAlWindow({ window: 'andeanlogixCorreo' })
-		requestAlLaunch()
-		navigate('/')
 	}
 
 	const checkReview = async () => {
@@ -166,6 +174,7 @@ export default function AndeanLogixPartida() {
 			busy ||
 			presented ||
 			legacyFrozenTechnical ||
+			serviceStopped ||
 			!writable
 		)
 			return
@@ -175,16 +184,26 @@ export default function AndeanLogixPartida() {
 		setMessage('')
 		try {
 			await store.run({ kind: 'run_intervention_review' })
-		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause.message
-					: 'No se pudo completar la comprobación.',
-			)
+		} catch {
+			setError(AL_CHECK_FAILED_MESSAGE)
 		} finally {
 			checkingRef.current = false
 			setChecking(false)
 		}
+	}
+
+	const confirmDeliveryReceipt = async (): Promise<boolean> => {
+		let receipt: Awaited<
+			ReturnType<NonNullable<typeof registry>['confirmDelivery']>
+		> | null = null
+		try {
+			receipt = (await registry?.confirmDelivery()) ?? null
+		} catch {
+			receipt = null
+		}
+		if (!receipt) return false
+		store.confirmFinalReceipt(receipt)
+		return true
 	}
 
 	const deliver = async () => {
@@ -200,21 +219,16 @@ export default function AndeanLogixPartida() {
 		setMessage('')
 		try {
 			await store.run({ kind: 'submit_report', text: reportText })
-			let receipt: Awaited<
-				ReturnType<NonNullable<typeof registry>['confirmDelivery']>
-			> | null = null
-			try {
-				receipt = (await registry?.confirmDelivery()) ?? null
-			} catch {
-				receipt = null
-			}
-			if (receipt) store.confirmFinalReceipt(receipt)
 		} catch {
 			setError('No se pudo enviar la entrega. Tu trabajo se conserva.')
-		} finally {
 			busyRef.current = false
 			setBusy(false)
+			return
 		}
+		const confirmed = await confirmDeliveryReceipt()
+		if (!confirmed) setError(CONFIRMATION_FAILED)
+		busyRef.current = false
+		setBusy(false)
 	}
 
 	const retryConfirmation = async () => {
@@ -223,15 +237,8 @@ export default function AndeanLogixPartida() {
 		setBusy(true)
 		setError('')
 		try {
-			let receipt: Awaited<
-				ReturnType<NonNullable<typeof registry>['confirmDelivery']>
-			> | null = null
-			try {
-				receipt = (await registry?.confirmDelivery()) ?? null
-			} catch {
-				receipt = null
-			}
-			if (receipt) store.confirmFinalReceipt(receipt)
+			const confirmed = await confirmDeliveryReceipt()
+			if (!confirmed) setError(CONFIRMATION_FAILED)
 		} finally {
 			busyRef.current = false
 			setBusy(false)
@@ -337,49 +344,75 @@ export default function AndeanLogixPartida() {
 
 					{selected === 0 ? (
 						<div className={styles.form}>
-							<button type="button" onClick={openMail}>
-								Abrir Correo
-							</button>
+							<p className={styles.notice}>
+								Puedes abrir Comprobaciones para reunir el resultado de tus
+								actuaciones y la comprobación automática.
+							</p>
 						</div>
 					) : null}
 
 					{selected === 1 ? (
 						<div className={styles.form}>
-							<DeliverableNotesPanel
-								kind="diagnosis"
-								variant="simplified"
-								allowedTypes={ALLOWED_TYPES.diagnosis}
-								notes={notes}
-								selection={
-									work.deliverableDrafts.diagnosis ??
-									work.deliverables.diagnosis
-								}
-								initialText={diagnosisText}
-								onChange={(selection) =>
-									updateDeliverable('diagnosis', selection)
-								}
-								disabled={busy || !openForEditing}
-							/>
+							{presented ? (
+								<PresentedDeliverablePreview
+									label="Diagnóstico presentado"
+									selection={work.deliverables.diagnosis}
+									fallbackText={diagnosisText}
+								/>
+							) : (
+								<>
+									<p className={styles.meta}>
+										¿Qué ocurrió y en qué evidencia te apoyas?
+									</p>
+									<DeliverableNotesPanel
+										kind="diagnosis"
+										allowedTypes={ALLOWED_TYPES.diagnosis}
+										notes={notes}
+										selection={
+											work.deliverableDrafts.diagnosis ??
+											work.deliverables.diagnosis
+										}
+										initialText={diagnosisText}
+										onChange={(selection) =>
+											updateDeliverable('diagnosis', selection)
+										}
+										disabled={busy || !openForEditing}
+									/>
+								</>
+							)}
 						</div>
 					) : null}
 
 					{selected === 2 ? (
 						<div className={styles.form}>
-							<DeliverableNotesPanel
-								kind="decision"
-								variant="simplified"
-								allowedTypes={ALLOWED_TYPES.decision}
-								notes={notes}
-								selection={
-									work.deliverableDrafts.decision ?? work.deliverables.decision
-								}
-								initialText={work.decision}
-								onChange={(selection) =>
-									updateDeliverable('decision', selection)
-								}
-								disabled={busy || !openForEditing}
-							/>
-							<p className={styles.meta}>{DECISION_FOOTER}</p>
+							{presented ? (
+								<PresentedDeliverablePreview
+									label="Decisión conservada"
+									selection={work.deliverables.decision}
+									fallbackText={work.decision}
+								/>
+							) : (
+								<>
+									<p className={styles.meta}>
+										Explica qué decidiste cambiar y por qué.
+									</p>
+									<DeliverableNotesPanel
+										kind="decision"
+										allowedTypes={ALLOWED_TYPES.decision}
+										notes={notes}
+										selection={
+											work.deliverableDrafts.decision ??
+											work.deliverables.decision
+										}
+										initialText={work.decision}
+										onChange={(selection) =>
+											updateDeliverable('decision', selection)
+										}
+										disabled={busy || !openForEditing}
+									/>
+									<p className={styles.meta}>{DECISION_FOOTER}</p>
+								</>
+							)}
 						</div>
 					) : null}
 
@@ -392,21 +425,60 @@ export default function AndeanLogixPartida() {
 									checking ||
 									presented ||
 									legacyFrozenTechnical ||
+									serviceStopped ||
 									!writable
 								}
 								onClick={() => void checkReview()}
 							>
 								{checking ? 'Comprobando…' : 'Comprobar intervención'}
 							</button>
-							{staleReview ? (
+							{serviceStopped && !presented ? (
 								<p role="status" className={styles.notice}>
-									La versión cambió. Vuelve a comprobar la intervención.
+									{AL_SERVICE_STOPPED_MESSAGE}
 								</p>
 							) : null}
+							{visibleReview.stale ? (
+								<p role="status" className={styles.notice}>
+									{AL_STALE_MESSAGE}
+								</p>
+							) : null}
+							{!presented &&
+							visibleReview.stale === null &&
+							!visibleReview.hasStudentEvidence &&
+							state.reviews.length === 0 ? (
+								<p role="status" className={styles.notice}>
+									{AL_NO_EVIDENCE_MESSAGE}
+								</p>
+							) : null}
+							{!presented && visibleReview.needsEvidenceGuidance ? (
+								<p className={styles.meta}>{AL_GUIDANCE_EVIDENCE}</p>
+							) : null}
 							<ReviewConditionsSection
-								definitions={AL_REVIEW_CONDITIONS}
-								review={activeReview}
+								definitions={AL_VISIBLE_REVIEW_CONDITIONS}
+								review={{
+									conditions: visibleReview.conditions,
+									incidents: [],
+								}}
+								successNote={AL_TECHNICAL_SCOPE_NOTE}
 							/>
+							{visibleReview.automaticObservation ? (
+								<p
+									role={
+										visibleReview.automaticObservation ===
+										AL_CHECK_FAILED_MESSAGE
+											? 'alert'
+											: 'status'
+									}
+									className={
+										visibleReview.automaticObservation ===
+										AL_CHECK_FAILED_MESSAGE
+											? styles.error
+											: styles.notice
+									}
+								>
+									{visibleReview.automaticObservation}
+								</p>
+							) : null}
 						</div>
 					) : null}
 
@@ -414,15 +486,16 @@ export default function AndeanLogixPartida() {
 						<div className={styles.form}>
 							{presented ? (
 								<>
-									<div className={styles.deliverablePreview}>
-										<p className={styles.label}>Informe final</p>
-										<p className={styles.previewText}>
-											{closure?.report ?? work.reportDraft}
-										</p>
-									</div>
+									<PresentedDeliverablePreview
+										label="Trabajo presentado"
+										selection={work.deliverables.report}
+										fallbackText={closure?.report ?? work.reportDraft}
+										notesAriaLabel="Notas adjuntas al informe final"
+									/>
 									{complete ? (
 										<p role="status" className={styles.reviewSuccess}>
-											<strong>Entrega recibida.</strong>
+											<strong>Entrega recibida.</strong> La valoración queda
+											pendiente del docente.
 										</p>
 									) : (
 										<div className={styles.actions}>
@@ -443,13 +516,12 @@ export default function AndeanLogixPartida() {
 								<>
 									{legacyFrozenTechnical ? (
 										<p className={styles.notice}>
-											La versión que entregaste se conserva. Puedes completar el
-											informe final.
+											La entrega técnica que realizaste se conserva. Puedes
+											completar el informe final.
 										</p>
 									) : null}
 									<DeliverableNotesPanel
 										kind="report"
-										variant="simplified"
 										allowedTypes={ALLOWED_TYPES.report}
 										notes={notes}
 										selection={reportSelection}
@@ -458,16 +530,11 @@ export default function AndeanLogixPartida() {
 											updateDeliverable('report', selection)
 										}
 										disabled={busy || !writable}
+										showLead={false}
 									/>
 									<p className={styles.notice}>{DELIVERY_NOTICE}</p>
-									<p className={styles.meta}>
-										Versión en uso: {portalVersion}.
-									</p>
 									{state.savedRevision ? (
-										<p className={styles.notice}>
-											Tu último cambio está guardado. La entrega conservará la
-											versión que usa el servicio.
-										</p>
+										<p className={styles.notice}>{PENDING_DELIVERY_NOTICE}</p>
 									) : null}
 									<button
 										type="button"

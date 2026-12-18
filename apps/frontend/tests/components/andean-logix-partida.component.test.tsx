@@ -2,9 +2,11 @@
 
 import {
 	AL_FIXTURES_VERSION,
+	AL_FLOW_VERSION,
 	AL_INITIAL_REVISION,
 	AL_REVIEW_CONDITIONS,
 	AL_REVIEW_VERSION,
+	type AlExecution,
 	type AlFinalClosure,
 	type AlReview,
 	type AlReviewConditionResult,
@@ -12,19 +14,12 @@ import {
 	alReviewConfigurationSignature,
 	createAndeanLogixCaseState,
 	emptyAndeanLogixWork,
+	runAndeanLogixExecution,
 } from '@cybersim/exercises'
-import {
-	act,
-	cleanup,
-	fireEvent,
-	render,
-	screen,
-	within,
-} from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ActivityNote } from '../../src/visual/features/activity-registry/ActivityRegistryProvider'
 
 type Snapshot = {
 	state: ReturnType<typeof createAndeanLogixCaseState>
@@ -32,9 +27,9 @@ type Snapshot = {
 	revision: number
 	storageError: string | null
 	persistence?: {
-		readonly status?: string
-		readonly receipts?: readonly { readonly checkpoint: string }[]
-		readonly finalReceipt?: {
+		readonly status: string
+		readonly receipts: readonly { readonly checkpoint: string }[]
+		readonly finalReceipt: {
 			readonly id: string
 			readonly contentHash: string
 		} | null
@@ -43,12 +38,12 @@ type Snapshot = {
 
 const runtime = vi.hoisted(() => ({
 	snapshot: null as Snapshot | null,
-	notes: [] as readonly ActivityNote[],
+	notes: [] as readonly unknown[],
 	canWrite: true,
 	readOnly: false,
 	confirmDelivery: vi.fn(),
 	store: {
-		run: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({})),
+		run: vi.fn(async (): Promise<unknown> => ({})),
 		updateWork: vi.fn((patch: Record<string, unknown>) => {
 			if (!runtime.snapshot) return
 			runtime.snapshot = {
@@ -57,6 +52,7 @@ const runtime = vi.hoisted(() => ({
 			}
 		}),
 		confirmFinalReceipt: vi.fn(),
+		getSnapshot: () => runtime.snapshot,
 	},
 }))
 
@@ -89,9 +85,67 @@ vi.mock('../../src/visual/features/andeanlogix/windowRequests', () => ({
 
 import AndeanLogixPartida from '../../src/visual/features/andeanlogix/components/AndeanLogixPartida'
 
+const REFERENCE_CONFIG = {
+	guard: 'server_roles',
+	maintenanceBypass: false,
+	adminIngress: 'ops_only',
+	adminService: true,
+	publicTracking: true,
+} as const
+
+function revision(number = 1): AlRevision {
+	return {
+		...AL_INITIAL_REVISION,
+		id: `R${number}`,
+		number,
+		config: REFERENCE_CONFIG,
+		label: 'Sesión y política del servicio',
+		savedAt: '2026-03-02T09:05:00Z',
+		appliedAt: '2026-03-02T09:06:00Z',
+	}
+}
+
+function execution(
+	revisionValue: AlRevision,
+	action: 'tracking' | 'reassign',
+	id: string,
+): AlExecution {
+	return runAndeanLogixExecution({
+		at: '2026-03-02T10:00:00Z',
+		id,
+		origin: action === 'tracking' ? 'panel' : 'student',
+		revision: revisionValue,
+		request:
+			action === 'tracking'
+				? {
+						action: 'tracking',
+						method: 'GET',
+						network: 'public',
+						actor: 'anonymous',
+						target: 'SH-301',
+					}
+				: {
+						action: 'reassign',
+						method: 'POST',
+						network: 'ops',
+						actor: 'dispatcher',
+						target: 'SH-302',
+						payload: { route: 'R3' },
+					},
+		maintenance: false,
+		precondition: 'clean',
+		expectation: '',
+		expectationRecordedAfterRun: false,
+	})
+}
+
 function makeSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
 	return {
-		state: createAndeanLogixCaseState(),
+		state: {
+			...createAndeanLogixCaseState(),
+			appliedRevision: revision(1),
+			revisions: [revision(1)],
+		},
 		work: emptyAndeanLogixWork(),
 		revision: 1,
 		storageError: null,
@@ -101,14 +155,19 @@ function makeSnapshot(overrides: Partial<Snapshot> = {}): Snapshot {
 
 function makeReview(
 	state: Snapshot['state'],
-	statuses: readonly ['met' | 'not_met' | 'incident', string][],
+	statuses: Partial<
+		Record<
+			(typeof AL_REVIEW_CONDITIONS)[number]['id'],
+			'met' | 'not_met' | 'incident'
+		>
+	> = {},
 	reviewId = 'review-1',
 ): AlReview {
 	const conditions: AlReviewConditionResult[] = AL_REVIEW_CONDITIONS.map(
-		(definition, index) => ({
+		(definition) => ({
 			conditionId: definition.id,
-			status: statuses[index]?.[0] ?? 'met',
-			summary: statuses[index]?.[1] ?? 'Resumen.',
+			status: statuses[definition.id] ?? 'met',
+			summary: `Resumen de ${definition.id}.`,
 		}),
 	)
 	const incidents = conditions
@@ -121,7 +180,7 @@ function makeReview(
 	const savedRevisionId = state.savedRevision?.id ?? null
 	return {
 		reviewId,
-		at: '2026-03-02T10:00:00Z',
+		at: '2026-03-02T10:10:00Z',
 		verifierVersion: AL_REVIEW_VERSION,
 		dataVersion: AL_FIXTURES_VERSION,
 		appliedRevisionId: state.appliedRevision.id,
@@ -151,245 +210,297 @@ afterEach(() => {
 	runtime.notes = []
 	runtime.canWrite = true
 	runtime.readOnly = false
+	runtime.confirmDelivery.mockReset()
 	vi.clearAllMocks()
 })
 
 describe('AndeanLogixPartida', () => {
-	it('opens with five activities, literal texts and no old locks or intermediate forms', async () => {
+	it('uses the shared editable panels and the new literal case texts', async () => {
 		runtime.snapshot = makeSnapshot()
 		const user = userEvent.setup()
-		const { rerender } = renderPartida()
-
-		expect(screen.getByRole('heading', { name: 'AndeanLogix' })).toBeTruthy()
+		renderPartida()
 		expect(
 			screen.getByText(
-				'AndeanLogix usa un panel interno para gestionar envíos y un portal público para seguirlos. Soporte encontró dos envíos cancelados que Operaciones no reconoce. Te encargaron investigar qué ocurrió y conservar el trabajo legítimo del servicio.',
+				'Operaciones encontró dos envíos cancelados que no reconoce. Investiga qué ocurrió y comprueba que el personal autorizado y los clientes puedan seguir usando el servicio.',
 			),
 		).toBeTruthy()
-		expect(screen.getByText('Recursos del caso')).toBeTruthy()
 		expect(
 			screen.getByText(
-				'En el PC de AndeanLogix encontrarás Correo, el portal con el seguimiento, el panel y la configuración del servicio, y Visual Studio Code con el proyecto. El Inspector permite revisar operaciones simuladas. Las notas son opcionales.',
+				'En Correo está el aviso. Administración reúne los envíos y registros. En Visual Studio Code puedes revisar el código y en Despliegue poner los cambios en uso.',
 			),
 		).toBeTruthy()
+		expect(
+			screen.getByText(
+				'Puedes abrir Comprobaciones para reunir el resultado de tus actuaciones y la comprobación automática.',
+			),
+		).toBeTruthy()
+		expect(screen.queryByRole('button', { name: 'Abrir Correo' })).toBeNull()
 		const nav = screen.getByRole('navigation', {
 			name: 'Actividades del expediente',
 		})
-		for (const name of [
-			'Encargo',
-			'Investigación',
-			'Intervención',
-			'Comprobación',
-			'Entrega',
-		])
-			expect(within(nav).getByText(name)).toBeTruthy()
-		expect(within(nav).getByText('Aviso sin consultar')).toBeTruthy()
-		expect(within(nav).getByText('Sin diagnóstico registrado')).toBeTruthy()
-		expect(within(nav).getByText('Decisión sin registrar')).toBeTruthy()
-		expect(within(nav).getByText('Sin comprobar')).toBeTruthy()
-		expect(within(nav).getByText('Trabajo abierto')).toBeTruthy()
-		expect(screen.getByText('Actividad 1 de 5')).toBeTruthy()
-		expect(
-			screen.getByText(
-				'Trabajo abierto · Puedes volver a cualquier actividad.',
-			),
-		).toBeTruthy()
-		expect(screen.getByRole('button', { name: 'Abrir Correo' })).toBeTruthy()
-		expect(screen.queryByRole('button', { name: 'Ir a la oficina' })).toBeNull()
-		expect(screen.queryByText('Producto esperado')).toBeNull()
-		expect(screen.queryByText(/requisitos/i)).toBeNull()
-
 		await user.click(within(nav).getByRole('button', { name: /Investigación/ }))
+		expect(
+			screen.getByText('¿Qué ocurrió y en qué evidencia te apoyas?'),
+		).toBeTruthy()
 		expect(
 			screen.getByLabelText('Diagnóstico', { selector: 'textarea' }),
 		).toBeTruthy()
-		expect(screen.queryByText('Presentar diagnóstico')).toBeNull()
-		expect(screen.queryByRole('button', { name: /No lo sé/ })).toBeNull()
-		expect(
-			within(nav)
-				.getByRole('button', { name: /Investigación/ })
-				.getAttribute('aria-current'),
-		).toBe('step')
-
-		// A remote/state change must not move the chosen activity.
-		runtime.snapshot = makeSnapshot({
-			state: { ...createAndeanLogixCaseState(), noticeRead: true },
-		})
-		rerender(
-			<MemoryRouter>
-				<AndeanLogixPartida />
-			</MemoryRouter>,
-		)
-		expect(screen.getByRole('heading', { name: 'Investigación' })).toBeTruthy()
-
+		expect(screen.queryByText(/variant/i)).toBeNull()
 		await user.click(within(nav).getByRole('button', { name: /Intervención/ }))
 		expect(
-			screen.getByLabelText('Decisión de intervención', {
-				selector: 'textarea',
-			}),
-		).toBeTruthy()
+			screen.getAllByText('Explica qué decidiste cambiar y por qué.').length,
+		).toBeGreaterThan(0)
 		expect(
 			screen.getByText(
-				'Puedes guardar y aplicar el cambio en Configuración del servicio, dentro del portal.',
+				'Puedes editar en Visual Studio Code y poner los cambios en uso desde Despliegue.',
 			),
 		).toBeTruthy()
-		expect(screen.queryByText('Pasar a verificación')).toBeNull()
-		expect(screen.queryByText('Conservar revisión inicial')).toBeNull()
-
-		await user.click(within(nav).getByRole('button', { name: /Comprobación/ }))
-		expect(screen.getByText('Condiciones de la intervención')).toBeTruthy()
-		for (const definition of AL_REVIEW_CONDITIONS)
-			expect(screen.getByText(definition.statement)).toBeTruthy()
-		expect(screen.getAllByText('Sin comprobar')).toHaveLength(6)
-		await user.click(
-			screen.getByRole('button', { name: 'Comprobar intervención' }),
-		)
-		expect(runtime.store.run).toHaveBeenCalledWith({
-			kind: 'run_intervention_review',
-		})
-
 		await user.click(within(nav).getByRole('button', { name: /Entrega/ }))
 		expect(
-			screen.getByLabelText('Informe final', { selector: 'textarea' }),
-		).toBeTruthy()
-		expect(
 			screen.getByText(
-				'Se guardarán tu diagnóstico, tu decisión, la versión en uso, tus comprobaciones y el informe. Después de entregar, el trabajo será de solo lectura.',
+				'Se guardarán tu diagnóstico, tu decisión, los cambios aplicados, tus comprobaciones y el informe. Después de entregar, podrás consultar tu trabajo.',
 			),
 		).toBeTruthy()
-		expect(screen.getByText('Versión en uso: Versión inicial.')).toBeTruthy()
-		expect(screen.queryByText('Presentar informe y cerrar')).toBeNull()
-		expect(screen.queryByText(/Qué ocurrió según la evidencia/)).toBeNull()
+		expect(screen.queryByText(/Versión en uso/)).toBeNull()
 	})
 
-	it('shows five condition results, success, stale and incident states', async () => {
+	it('shows the three visible groups and separates the student evidence from automatic checks', async () => {
+		const applied = revision(1)
+		const tracking = execution(applied, 'tracking', 'EX-1')
+		const operation = execution(applied, 'reassign', 'EX-2')
+		const baseState = {
+			...createAndeanLogixCaseState(),
+			appliedRevision: applied,
+			revisions: [applied],
+			executions: [tracking, operation],
+		}
+		const review = makeReview(baseState)
+		runtime.snapshot = makeSnapshot({
+			state: { ...baseState, reviews: [review] },
+		})
 		const user = userEvent.setup()
-		const state = createAndeanLogixCaseState()
-		const review = makeReview(state, [
-			['met', 'El servicio usa la revisión guardada.'],
-			['met', 'El panel respetó los permisos comprobados.'],
-			['met', 'El panel quedó disponible solo en la red de Operaciones.'],
-			['met', 'Las operaciones autorizadas produjeron el resultado esperado.'],
-			['met', 'El seguimiento público mostró el estado esperado.'],
-		])
-		runtime.snapshot = makeSnapshot({ state: { ...state, reviews: [review] } })
 		renderPartida()
 		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
 		const region = screen.getByRole('region', {
 			name: 'Resultados de la revisión',
 		})
-		expect(within(region).getAllByText('Cumple')).toHaveLength(5)
+		expect(within(region).getByText('Cambios en uso')).toBeTruthy()
 		expect(
-			screen.getByText('Objetivo técnico de la intervención cumplido.'),
+			within(region).getByText('Permisos y trabajo de Operaciones'),
+		).toBeTruthy()
+		expect(within(region).getByText('Seguimiento de envíos')).toBeTruthy()
+		expect(within(region).getAllByText('Cumple')).toHaveLength(3)
+		expect(
+			within(region).getByText('La operación autorizada se completó: SH-302.'),
 		).toBeTruthy()
 		expect(
+			within(region).getByText(
+				'Tu consulta de seguimiento: SH-301 respondió correctamente.',
+			),
+		).toBeTruthy()
+		expect(screen.getByText(/^Comprobación automática:/)).toBeTruthy()
+		expect(
 			within(
-				screen.getByRole('navigation', {
-					name: 'Actividades del expediente',
-				}),
-			).getByText('5 de 5 condiciones cumplen'),
+				screen.getByRole('navigation', { name: 'Actividades del expediente' }),
+			).getByText('3 de 3 condiciones cumplen'),
 		).toBeTruthy()
 
 		cleanup()
-		const savedState = {
-			...state,
-			savedRevision: {
-				id: 'R1',
-				number: 1,
-				config: { ...AL_INITIAL_REVISION.config },
-				label: 'Cambio guardado',
-				savedAt: '2026-03-02T09:05:00Z',
-				appliedAt: null,
-			} satisfies AlRevision,
-		}
 		runtime.snapshot = makeSnapshot({
-			state: { ...savedState, reviews: [review] },
+			state: { ...baseState, executions: [], reviews: [makeReview(baseState)] },
 		})
 		renderPartida()
 		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
 		expect(
 			screen.getByText(
-				'La versión cambió. Vuelve a comprobar la intervención.',
+				'Puedes consultar un envío en el Portal y probar una operación autorizada en Administración.',
 			),
 		).toBeTruthy()
-		expect(screen.queryByText('Cumple')).toBeNull()
+		expect(
+			within(
+				screen.getByRole('region', { name: 'Resultados de la revisión' }),
+			).getAllByText('No cumple'),
+		).toHaveLength(2)
+		expect(
+			within(
+				screen.getByRole('navigation', { name: 'Actividades del expediente' }),
+			).getByText('1 de 3 condiciones cumplen'),
+		).toBeTruthy()
+	})
 
-		cleanup()
-		const incidentReview = makeReview(state, [
-			['met', 'El servicio usa la revisión guardada.'],
-			[
-				'incident',
-				'No se pudo comprobar esta condición por un fallo del simulador.',
-			],
-			['met', 'El panel quedó disponible solo en la red de Operaciones.'],
-			['met', 'Las operaciones autorizadas produjeron el resultado esperado.'],
-			['met', 'El seguimiento público mostró el estado esperado.'],
-		])
+	it('communicates no evidence, saved pending, stale service, stopped service and tool failure', async () => {
+		const user = userEvent.setup()
 		runtime.snapshot = makeSnapshot({
-			state: { ...state, reviews: [incidentReview] },
+			state: {
+				...createAndeanLogixCaseState(),
+				appliedRevision: AL_INITIAL_REVISION,
+				revisions: [],
+			},
 		})
 		renderPartida()
 		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
 		expect(
-			screen.getAllByText(
-				'No se pudo comprobar esta condición por un fallo del simulador.',
-			).length,
-		).toBeGreaterThan(0)
+			screen.getByText(
+				'Todavía no hay una comprobación con los cambios en uso.',
+			),
+		).toBeTruthy()
 		expect(
-			within(
-				screen.getByRole('navigation', {
-					name: 'Actividades del expediente',
-				}),
-			).getByText('Comprobación incompleta'),
+			screen.getByText(
+				'Puedes consultar un envío en el Portal y probar una operación autorizada en Administración.',
+			),
+		).toBeTruthy()
+
+		cleanup()
+		const applied = revision(1)
+		const review = makeReview({
+			...createAndeanLogixCaseState(),
+			appliedRevision: applied,
+			revisions: [applied],
+		})
+		runtime.snapshot = makeSnapshot({
+			state: {
+				...createAndeanLogixCaseState(),
+				appliedRevision: applied,
+				revisions: [applied],
+				reviews: [review],
+				savedRevision: { ...revision(2), appliedAt: null },
+			},
+		})
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		expect(
+			screen.getByText('Hay cambios guardados pendientes de aplicar.'),
+		).toBeTruthy()
+
+		cleanup()
+		runtime.snapshot = makeSnapshot({
+			state: {
+				...createAndeanLogixCaseState(),
+				appliedRevision: revision(2),
+				revisions: [applied, revision(2)],
+				reviews: [review],
+			},
+		})
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		expect(
+			screen.getByText(
+				'El servicio cambió después de la comprobación. Puedes comprobarlo de nuevo.',
+			),
+		).toBeTruthy()
+
+		cleanup()
+		runtime.snapshot = makeSnapshot({
+			state: {
+				...createAndeanLogixCaseState(),
+				appliedRevision: revision(1),
+				revisions: [revision(1)],
+				serviceStatus: 'stopped',
+			},
+		})
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		expect(
+			screen.getByText(
+				'El servicio está detenido. Puedes iniciarlo desde Despliegue.',
+			),
+		).toBeTruthy()
+		expect(
+			screen.getByRole('button', { name: 'Comprobar intervención' }),
+		).toHaveProperty('disabled', true)
+
+		cleanup()
+		runtime.snapshot = makeSnapshot({
+			state: {
+				...createAndeanLogixCaseState(),
+				appliedRevision: revision(1),
+				revisions: [revision(1)],
+			},
+		})
+		runtime.store.run.mockRejectedValueOnce(new Error('tool'))
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		await user.click(
+			screen.getByRole('button', { name: 'Comprobar intervención' }),
+		)
+		expect(
+			screen.getByText(
+				'No se pudo realizar la comprobación. Inténtalo de nuevo.',
+			),
 		).toBeTruthy()
 	})
 
-	it('delivers a report, handles empty and failed submissions and pending confirmation', async () => {
+	it('delivers once with exact texts, keeps the receipt retry separate and shows shared previews', async () => {
 		const user = userEvent.setup()
-		runtime.snapshot = makeSnapshot()
-		renderPartida()
-		await user.click(screen.getByRole('button', { name: /Entrega/ }))
-		await user.click(screen.getByRole('button', { name: 'Entregar' }))
-		expect(
-			screen.getByText('Escribe el informe antes de entregar.'),
-		).toBeTruthy()
-		expect(runtime.store.run).not.toHaveBeenCalledWith(
-			expect.objectContaining({ kind: 'submit_report' }),
-		)
-
 		runtime.snapshot = makeSnapshot({
 			work: { ...emptyAndeanLogixWork(), reportDraft: 'Informe breve.' },
 		})
-		cleanup()
 		renderPartida()
 		await user.click(screen.getByRole('button', { name: /Entrega/ }))
+		expect(screen.getByRole('region', { name: 'Tu informe' })).toBeTruthy()
+		runtime.confirmDelivery.mockResolvedValueOnce(null)
 		await user.click(screen.getByRole('button', { name: 'Entregar' }))
 		expect(runtime.store.run).toHaveBeenCalledWith({
 			kind: 'submit_report',
 			text: 'Informe breve.',
 		})
-
-		runtime.store.run.mockRejectedValueOnce(new Error('network'))
-		cleanup()
-		renderPartida()
-		await user.click(screen.getByRole('button', { name: /Entrega/ }))
-		await user.click(screen.getByRole('button', { name: 'Entregar' }))
+		expect(runtime.confirmDelivery).toHaveBeenCalledTimes(1)
 		expect(
-			screen.getByText('No se pudo enviar la entrega. Tu trabajo se conserva.'),
+			screen.getByText(
+				'No se pudo confirmar la recepción. Puedes reintentar la confirmación.',
+			),
 		).toBeTruthy()
 
 		cleanup()
-		runtime.confirmDelivery.mockClear()
+		runtime.store.run.mockClear()
 		const presentedState = {
 			...createAndeanLogixCaseState(),
 			artifactSubmitted: true,
 			reportSubmitted: true,
 		}
+		const deliverables = {
+			diagnosis: {
+				notes: [],
+				additionalText: 'Diagnóstico presentado.',
+				omitNotes: true,
+			},
+			decision: {
+				notes: [],
+				additionalText: 'Decisión presentada.',
+				omitNotes: true,
+			},
+			interpretation: null,
+			report: {
+				notes: [],
+				additionalText: 'Informe presentado.',
+				omitNotes: true,
+			},
+		}
+		const closure: AlFinalClosure = {
+			revision: 2,
+			report: 'Informe manual que no debe mostrarse solo.',
+			diagnosis: 'Diagnóstico presentado.',
+			decision: 'Decisión presentada.',
+			appliedRevision: AL_INITIAL_REVISION,
+			deliverables,
+			executions: [],
+			reviews: [],
+			verification: null,
+			presentedAt: '2026-03-02T10:00:00Z',
+			versions: {
+				flow: AL_FLOW_VERSION,
+				review: AL_REVIEW_VERSION,
+				fixtures: AL_FIXTURES_VERSION,
+				verifier: 'andeanlogix-verifier-2',
+			},
+		}
 		runtime.snapshot = makeSnapshot({
 			state: presentedState,
 			work: {
 				...emptyAndeanLogixWork(),
-				reportDraft: 'Informe guardado.',
+				reportDraft: 'Informe presentado.',
+				deliverables,
+				closure,
 			},
 			persistence: {
 				status: 'synchronized',
@@ -397,25 +508,43 @@ describe('AndeanLogixPartida', () => {
 				finalReceipt: null,
 			},
 		})
+		runtime.confirmDelivery.mockResolvedValueOnce({
+			id: 'delivery-1',
+			contentHash: 'sha256:x',
+		})
 		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Investigación/ }))
+		expect(screen.getByText('Diagnóstico presentado.')).toBeTruthy()
+		expect(
+			screen.queryByLabelText('Diagnóstico', { selector: 'textarea' }),
+		).toBeNull()
+		await user.click(screen.getByRole('button', { name: /Intervención/ }))
+		expect(screen.getByText('Decisión presentada.')).toBeTruthy()
 		await user.click(screen.getByRole('button', { name: /Entrega/ }))
+		expect(screen.getByText('Trabajo presentado')).toBeTruthy()
+		expect(screen.getByText('Informe presentado.')).toBeTruthy()
 		expect(
 			screen.getByText(
 				'Tu informe está guardado. Falta confirmar la recepción.',
 			),
 		).toBeTruthy()
-		await user.click(
-			screen.getByRole('button', { name: 'Reintentar confirmación' }),
+		await act(async () => {
+			await user.click(
+				screen.getByRole('button', { name: 'Reintentar confirmación' }),
+			)
+		})
+		expect(runtime.store.confirmFinalReceipt).toHaveBeenCalledWith({
+			id: 'delivery-1',
+			contentHash: 'sha256:x',
+		})
+		expect(runtime.store.run).not.toHaveBeenCalledWith(
+			expect.objectContaining({ kind: 'submit_report' }),
 		)
-		expect(runtime.confirmDelivery).toHaveBeenCalledTimes(1)
 
 		cleanup()
 		runtime.snapshot = makeSnapshot({
 			state: presentedState,
-			work: {
-				...emptyAndeanLogixWork(),
-				reportDraft: 'Informe guardado.',
-			},
+			work: { ...emptyAndeanLogixWork(), reportDraft: 'Informe presentado.' },
 			persistence: {
 				status: 'synchronized',
 				receipts: [{ checkpoint: 'report' }],
@@ -423,234 +552,6 @@ describe('AndeanLogixPartida', () => {
 			},
 		})
 		renderPartida()
-		expect(screen.getByText('Entrega recibida.')).toBeTruthy()
-		expect(
-			within(
-				screen.getByRole('navigation', {
-					name: 'Actividades del expediente',
-				}),
-			).getByText('Entrega recibida'),
-		).toBeTruthy()
-	})
-
-	it('warns about a saved pending change and shows the applied version in use', async () => {
-		const revision: AlRevision = {
-			...AL_INITIAL_REVISION,
-			id: 'R1',
-			number: 1,
-			label: 'Sesión y política del servicio',
-			savedAt: '2026-03-02T09:05:00Z',
-			appliedAt: '2026-03-02T09:06:00Z',
-		}
-		runtime.snapshot = makeSnapshot({
-			state: {
-				...createAndeanLogixCaseState(),
-				appliedRevision: revision,
-				revisions: [revision],
-				savedRevision: {
-					...revision,
-					id: 'R2',
-					number: 2,
-					savedAt: '2026-03-02T09:08:00Z',
-					appliedAt: null,
-				},
-			},
-		})
-		renderPartida()
-		await userEvent
-			.setup()
-			.click(screen.getByRole('button', { name: /Entrega/ }))
-		expect(screen.getByText('Versión en uso: Versión 1.')).toBeTruthy()
-		expect(
-			screen.getByText(
-				'Tu último cambio está guardado. La entrega conservará la versión que usa el servicio.',
-			),
-		).toBeTruthy()
-	})
-
-	it('shows the preserved review for a presented attempt without running the engine again', async () => {
-		const user = userEvent.setup()
-		const state = createAndeanLogixCaseState()
-		const review = makeReview(state, [
-			['met', 'El servicio usa la revisión guardada.'],
-			['met', 'El panel respetó los permisos comprobados.'],
-			['met', 'El panel quedó disponible solo en la red de Operaciones.'],
-			['met', 'Las operaciones autorizadas produjeron el resultado esperado.'],
-			['met', 'El seguimiento público mostró el estado esperado.'],
-		])
-		const closure: AlFinalClosure = {
-			revision: 2,
-			report: 'Informe final.',
-			diagnosis: '',
-			decision: '',
-			appliedRevision: state.appliedRevision,
-			deliverables: emptyAndeanLogixWork().deliverables,
-			executions: [],
-			reviews: [review],
-			verification: null,
-			presentedAt: '2026-03-02T10:00:00Z',
-			versions: {
-				flow: 'andeanlogix-flow-2',
-				review: AL_REVIEW_VERSION,
-				fixtures: AL_FIXTURES_VERSION,
-				verifier: 'andeanlogix-verifier-1',
-			},
-		}
-		runtime.snapshot = makeSnapshot({
-			state: {
-				...state,
-				artifactSubmitted: true,
-				reportSubmitted: true,
-				reviews: [review],
-			},
-			work: {
-				...emptyAndeanLogixWork(),
-				reportDraft: 'Informe final.',
-				closure,
-			},
-		})
-		renderPartida()
-		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
-		expect(screen.getAllByText('Cumple')).toHaveLength(5)
-		expect(
-			screen.getByRole('button', { name: 'Comprobar intervención' }),
-		).toHaveProperty('disabled', true)
-		expect(runtime.store.run).not.toHaveBeenCalled()
-	})
-
-	it('allows completing the report of a legacy frozen technical delivery', async () => {
-		const user = userEvent.setup()
-		runtime.snapshot = makeSnapshot({
-			state: {
-				...createAndeanLogixCaseState(),
-				artifactSubmitted: true,
-				reportSubmitted: false,
-			},
-			work: {
-				...emptyAndeanLogixWork(),
-				reportDraft: '',
-			},
-		})
-		renderPartida()
-		await user.click(screen.getByRole('button', { name: /Entrega/ }))
-		expect(
-			screen.getByText(
-				'La versión que entregaste se conserva. Puedes completar el informe final.',
-			),
-		).toBeTruthy()
-		expect(
-			screen.getByLabelText('Informe final', { selector: 'textarea' }),
-		).not.toHaveProperty('disabled', true)
-	})
-
-	it('blocks duplicate review and delivery submissions while a request is in flight', async () => {
-		const user = userEvent.setup()
-		let releaseReview: () => void = () => {}
-		runtime.store.run.mockImplementationOnce(
-			() =>
-				new Promise<unknown>((resolve) => {
-					releaseReview = () => resolve({})
-				}),
-		)
-		runtime.snapshot = makeSnapshot()
-		renderPartida()
-		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
-		const checkButton = screen.getByRole('button', {
-			name: 'Comprobar intervención',
-		})
-		fireEvent.click(checkButton)
-		fireEvent.click(checkButton)
-		expect(runtime.store.run).toHaveBeenCalledTimes(1)
-		await act(async () => {
-			releaseReview()
-		})
-
-		cleanup()
-		runtime.store.run.mockClear()
-		let releaseDelivery: () => void = () => {}
-		runtime.store.run.mockImplementationOnce(
-			() =>
-				new Promise<unknown>((resolve) => {
-					releaseDelivery = () => resolve({})
-				}),
-		)
-		runtime.snapshot = makeSnapshot({
-			work: { ...emptyAndeanLogixWork(), reportDraft: 'Informe breve.' },
-		})
-		renderPartida()
-		await user.click(screen.getByRole('button', { name: /Entrega/ }))
-		const deliverButton = screen.getByRole('button', { name: 'Entregar' })
-		fireEvent.click(deliverButton)
-		fireEvent.click(deliverButton)
-		expect(
-			runtime.store.run.mock.calls.filter(
-				([command]) => (command as { kind?: string }).kind === 'submit_report',
-			),
-		).toHaveLength(1)
-		await act(async () => {
-			releaseDelivery()
-		})
-	})
-
-	it('reuses the simplified notes panel with Observaciones and Acciones only when notes exist', async () => {
-		const user = userEvent.setup()
-		const timestamp = '2026-03-02T10:00:00Z'
-		const note = (
-			id: string,
-			title: string,
-			text: string,
-			noteType: 'observation' | 'action',
-		): ActivityNote => ({
-			id,
-			attemptId: 'attempt-1',
-			scopeKey: `scope:${id}`,
-			title,
-			state: 'active' as const,
-			currentRevision: 1,
-			createdAt: timestamp,
-			updatedAt: timestamp,
-			archivedAt: null,
-			revisions: [
-				{
-					id: `revision-${id}`,
-					noteId: id,
-					revision: 1,
-					text,
-					noteType,
-					resourceRefs: [],
-					authorRole: 'student' as const,
-					operationId: `operation-${id}`,
-					clientCreatedAt: timestamp,
-					createdAtServer: timestamp,
-					previousRevision: null,
-					context: {},
-				},
-			],
-		})
-		runtime.notes = [
-			note(
-				'n1',
-				'Registro SH-299',
-				'La petición no traía sesión.',
-				'observation',
-			),
-			note(
-				'n2',
-				'Cambio de política',
-				'Aplicar sesión y rol del servidor.',
-				'action',
-			),
-		]
-		runtime.snapshot = makeSnapshot()
-		renderPartida()
-		await user.click(screen.getByRole('button', { name: /Investigación/ }))
-		expect(screen.getByText('Adjuntar notas')).toBeTruthy()
-		expect(screen.getByText('Observaciones')).toBeTruthy()
-		expect(screen.getByText('Registro SH-299')).toBeTruthy()
-		expect(screen.queryByText('Cambio de política')).toBeNull()
-
-		await user.click(screen.getByRole('button', { name: /Intervención/ }))
-		expect(screen.getByText('Acciones')).toBeTruthy()
-		expect(screen.getByText('Cambio de política')).toBeTruthy()
+		expect(screen.getAllByText(/Entrega recibida\./).length).toBeGreaterThan(0)
 	})
 })

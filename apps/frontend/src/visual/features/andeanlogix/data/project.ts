@@ -24,7 +24,7 @@ export const AL_PROJECT_FILES = [
 	AL_INCIDENT_SHIPMENTS_PATH,
 ] as const
 
-export const AL_README = `Este proyecto representa el servicio de AndeanLogix para el caso de revisión. El seguimiento utiliza el puerto 8080 y el panel interno el 9090. La política de funciones está en el expediente. Puedes consultar el código, la configuración y los registros del servicio; las alternativas describen cómo opera cada control. Los cambios se preparan en Configuración del servicio, dentro del portal.`
+export const AL_README = `Este proyecto representa el servicio de AndeanLogix para el caso de revisión. El seguimiento utiliza el puerto 8080 y el panel interno el 9090. La política de funciones está en la referencia Permisos de Operaciones y en src/access-policy.ts. Puedes revisar el código y los registros; el control de autorización se edita en src/routes.ts y se pone en uso desde Despliegue.`
 
 export const AL_SESSIONS_CODE = `// src/session-registry.ts
 // Equivalente canónico del fixture sessions.json.
@@ -159,6 +159,13 @@ export const AL_POLICY_ROWS = [
 		role: 'Cualquier actor',
 		effect: 'Devuelve el estado sin mutación ni datos administrativos.',
 	},
+] as const
+
+export const AL_OPERATION_PERMISSION_ROWS = [
+	{ operation: 'Cancelar envío', role: 'Operaciones' },
+	{ operation: 'Cambiar ruta', role: 'Operaciones' },
+	{ operation: 'Restablecer acceso', role: 'Soporte' },
+	{ operation: 'Consultar seguimiento', role: 'Cualquier persona' },
 ] as const
 
 export const AL_HISTORICAL_SHIPMENTS = [

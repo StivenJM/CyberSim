@@ -344,7 +344,7 @@ describe('andeanlogix single final closure', () => {
 		})
 		expect(prepared.report?.B).toBe(true)
 		expect(prepared.report?.Q).toBe(false)
-		expect(prepared.report?.C.C306).toBe(false)
+		expect(prepared.report?.C.C306).toBe(true)
 	})
 
 	it('generates the teacher report for the applied reference revision even with empty narrative fields', () => {

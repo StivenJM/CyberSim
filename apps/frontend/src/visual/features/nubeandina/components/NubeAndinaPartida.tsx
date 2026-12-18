@@ -3,9 +3,7 @@ import {
 	type CaseNoteSelection,
 	caseSelectionText,
 	ND_REPORT_FIELDS,
-	ND_REVIEW_CONDITIONS,
 	type NubeAndinaCaseWork,
-	ndRevisionVersionLabel,
 } from '@cybersim/exercises'
 import type { ActivityNoteType } from '@cybersim/scenario-contract'
 import { useEffect, useRef, useState } from 'react'
@@ -13,6 +11,7 @@ import { useNavigate } from 'react-router'
 
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { DeliverableNotesPanel } from '../../case-partida/components/DeliverableNotesPanel'
+import { PresentedDeliverablePreview } from '../../case-partida/components/PresentedDeliverablePreview'
 import { ReviewConditionsSection } from '../../case-partida/components/ReviewConditionsSection'
 import styles from '../../case-partida/styles/CasePartida.module.css'
 import { useNubeAndinaCase } from '../hooks/useNubeAndinaCase'
@@ -20,6 +19,14 @@ import { useNubeAndinaSeeds } from '../hooks/useNubeAndinaSeeds'
 import { markNubeAndinaBriefingAcknowledged } from '../state/briefing'
 import { currentNubeAndinaReview } from '../state/caseProgress'
 import { NUBEANDINA_PHASES } from '../state/phases'
+import {
+	buildNdVisibleReview,
+	ND_CHECK_FAILED_MESSAGE,
+	ND_SERVICE_STOPPED_MESSAGE,
+	ND_STALE_MESSAGE,
+	ND_TECHNICAL_SCOPE_NOTE,
+	ND_VISIBLE_REVIEW_CONDITIONS,
+} from '../state/reviewView'
 import { requestNdLaunch, requestNdWindow } from '../windowRequests'
 
 const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
@@ -31,16 +38,22 @@ const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
 	}
 
 const INTRO_TEXT =
-	'NubeAndina permite guardar y retomar espacios de trabajo con filtros, plantillas y preferencias. Operaciones observó reinicios y cambios de permisos que no reconoce. Te encargaron investigar el comportamiento y recuperar una restauración confiable.'
+	'Operaciones observó reinicios y cambios inesperados al retomar sesiones. Investiga qué ocurrió y recupera una forma confiable de retomar el trabajo guardado.'
 
 const RESOURCES_TEXT =
-	'En el PC de NubeAndina encontrarás el aviso en Correo, las sesiones y los registros en la aplicación y el proyecto del restaurador en Visual Studio Code. Las notas son opcionales.'
+	'En Correo está el aviso. En NubeAndina puedes guardar y retomar sesiones. Administración reúne las evidencias y los registros. Puedes editar el código en Visual Studio Code y poner los cambios en uso desde Despliegue.'
 
 const DECISION_FOOTER =
-	'Puedes guardar y aplicar los cambios de restauración en Visual Studio Code.'
+	'Guarda los cambios en Visual Studio Code y ponlos en uso desde Despliegue.'
 
 const DELIVERY_TEXT =
-	'Se guardarán tu diagnóstico, tu decisión, la versión en uso, tus comprobaciones y el informe. Después de entregar, el trabajo será de solo lectura.'
+	'Se guardarán tu diagnóstico, tu decisión, los cambios aplicados, tus comprobaciones y el informe. Después de entregar, podrás consultar tu trabajo.'
+
+const PENDING_DELIVERY_TEXT =
+	'Hay cambios guardados pendientes de aplicar. La entrega conservará los cambios que usa el servicio.'
+
+const CONFIRMATION_FAILED =
+	'No se pudo confirmar la recepción. Puedes reintentar la confirmación.'
 
 function diagnosisTextOf(
 	work: NubeAndinaCaseWork,
@@ -74,6 +87,7 @@ export default function NubeAndinaPartida() {
 	const notes = registry?.notes ?? []
 	const writable = registry ? registry.canWrite : true
 	const presented = state.reportSubmitted
+	const serviceStopped = state.serviceStatus === 'stopped'
 	const legacyAttempt =
 		state.sealedDiagnosis !== null ||
 		work.delivery !== null ||
@@ -96,18 +110,22 @@ export default function NubeAndinaPartida() {
 			closure.reviews.at(-1) ??
 			null)
 		: null
-	const activeReview = presented
+	const displayedReview = presented
 		? (preservedReview ?? currentReview)
 		: currentReview
-	const staleReview = !presented && state.reviews.length > 0 && !currentReview
+	const visibleReview = buildNdVisibleReview(
+		snapshot,
+		presented ? displayedReview : null,
+	)
 	const reportReceipt = snapshot.persistence
 		? snapshot.persistence.receipts.some(
 				(receipt) => receipt.checkpoint === 'report',
 			)
 		: true
-	const finalReceipt = Boolean(snapshot.persistence?.finalReceipt)
+	const finalReceipt = Boolean(
+		snapshot.persistence?.finalReceipt ?? work.closureReceipt,
+	)
 	const complete = presented && reportReceipt && finalReceipt
-	const appliedVersion = ndRevisionVersionLabel(state.appliedRevision)
 
 	useEffect(() => {
 		store.markNoticeShown()
@@ -116,27 +134,23 @@ export default function NubeAndinaPartida() {
 	const activitySummary = (index: number): string => {
 		if (index === 0)
 			return state.noticeRead ? 'Aviso consultado' : 'Aviso sin consultar'
-		if (index === 1)
+		if (index === 1) {
+			if (presented) return 'Diagnóstico presentado'
 			return diagnosisText
 				? 'Diagnóstico guardado'
 				: 'Sin diagnóstico registrado'
+		}
 		if (index === 2)
 			return work.decision.trim()
 				? 'Decisión registrada'
 				: 'Decisión sin registrar'
 		if (index === 3) {
-			if (!activeReview)
-				return staleReview ? 'Comprobación desactualizada' : 'Sin comprobar'
-			if (
-				activeReview.conditions.some(
-					(condition) => condition.status === 'incident',
-				)
-			)
-				return 'Comprobación incompleta'
-			const met = activeReview.conditions.filter(
+			if (state.reviews.length === 0 && !presented) return 'Sin comprobar'
+			if (visibleReview.stale) return 'Comprobación desactualizada'
+			const met = visibleReview.conditions.filter(
 				(condition) => condition.status === 'met',
 			).length
-			return `${met} de ${ND_REVIEW_CONDITIONS.length} condiciones cumplen`
+			return `${met} de ${visibleReview.conditions.length} condiciones cumplen`
 		}
 		if (complete) return 'Entrega recibida'
 		if (presented) return 'Confirmación pendiente'
@@ -218,7 +232,9 @@ export default function NubeAndinaPartida() {
 			checkingRef.current ||
 			busyRef.current ||
 			presented ||
-			legacyFrozenTechnical
+			legacyFrozenTechnical ||
+			serviceStopped ||
+			!writable
 		)
 			return
 		checkingRef.current = true
@@ -227,16 +243,26 @@ export default function NubeAndinaPartida() {
 		setMessage('')
 		try {
 			await store.run({ kind: 'run_intervention_review' })
-		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause.message
-					: 'No se pudo completar la comprobación.',
-			)
+		} catch {
+			setError(ND_CHECK_FAILED_MESSAGE)
 		} finally {
 			checkingRef.current = false
 			setChecking(false)
 		}
+	}
+
+	const confirmDeliveryReceipt = async (): Promise<boolean> => {
+		let receipt: Awaited<
+			ReturnType<NonNullable<typeof registry>['confirmDelivery']>
+		> | null = null
+		try {
+			receipt = (await registry?.confirmDelivery()) ?? null
+		} catch {
+			receipt = null
+		}
+		if (!receipt) return false
+		store.confirmFinalReceipt(receipt)
+		return true
 	}
 
 	const deliver = async () => {
@@ -253,21 +279,16 @@ export default function NubeAndinaPartida() {
 		setMessage('')
 		try {
 			await store.run({ kind: 'submit_report', text: reportText })
-			let receipt: Awaited<
-				ReturnType<NonNullable<typeof registry>['confirmDelivery']>
-			> | null = null
-			try {
-				receipt = (await registry?.confirmDelivery()) ?? null
-			} catch {
-				receipt = null
-			}
-			if (receipt) store.confirmFinalReceipt(receipt)
 		} catch {
 			setError('No se pudo enviar la entrega. Tu trabajo se conserva.')
-		} finally {
 			busyRef.current = false
 			setBusy(false)
+			return
 		}
+		const confirmed = await confirmDeliveryReceipt()
+		if (!confirmed) setError(CONFIRMATION_FAILED)
+		busyRef.current = false
+		setBusy(false)
 	}
 
 	const retryConfirmation = async () => {
@@ -276,15 +297,8 @@ export default function NubeAndinaPartida() {
 		setBusy(true)
 		setError('')
 		try {
-			let receipt: Awaited<
-				ReturnType<NonNullable<typeof registry>['confirmDelivery']>
-			> | null = null
-			try {
-				receipt = (await registry?.confirmDelivery()) ?? null
-			} catch {
-				receipt = null
-			}
-			if (receipt) store.confirmFinalReceipt(receipt)
+			const confirmed = await confirmDeliveryReceipt()
+			if (!confirmed) setError(CONFIRMATION_FAILED)
 		} finally {
 			busyRef.current = false
 			setBusy(false)
@@ -398,41 +412,66 @@ export default function NubeAndinaPartida() {
 
 					{selected === 1 ? (
 						<div className={styles.form}>
-							<DeliverableNotesPanel
-								kind="diagnosis"
-								variant="simplified"
-								allowedTypes={ALLOWED_TYPES.diagnosis}
-								notes={notes}
-								selection={
-									work.deliverableDrafts.diagnosis ??
-									work.deliverables.diagnosis
-								}
-								initialText={diagnosisText}
-								onChange={(selection) =>
-									updateDeliverable('diagnosis', selection)
-								}
-								disabled={busy || !openForEditing}
-							/>
+							{presented ? (
+								<PresentedDeliverablePreview
+									label="Diagnóstico presentado"
+									selection={work.deliverables.diagnosis}
+									fallbackText={diagnosisText}
+								/>
+							) : (
+								<>
+									<p className={styles.meta}>
+										¿Qué ocurrió y en qué evidencia te apoyas?
+									</p>
+									<DeliverableNotesPanel
+										kind="diagnosis"
+										allowedTypes={ALLOWED_TYPES.diagnosis}
+										notes={notes}
+										selection={
+											work.deliverableDrafts.diagnosis ??
+											work.deliverables.diagnosis
+										}
+										initialText={diagnosisText}
+										onChange={(selection) =>
+											updateDeliverable('diagnosis', selection)
+										}
+										disabled={busy || !openForEditing}
+									/>
+								</>
+							)}
 						</div>
 					) : null}
 
 					{selected === 2 ? (
 						<div className={styles.form}>
-							<DeliverableNotesPanel
-								kind="decision"
-								variant="simplified"
-								allowedTypes={ALLOWED_TYPES.decision}
-								notes={notes}
-								selection={
-									work.deliverableDrafts.decision ?? work.deliverables.decision
-								}
-								initialText={work.decision}
-								onChange={(selection) =>
-									updateDeliverable('decision', selection)
-								}
-								disabled={busy || !openForEditing}
-							/>
-							<p className={styles.muted}>{DECISION_FOOTER}</p>
+							{presented ? (
+								<PresentedDeliverablePreview
+									label="Decisión conservada"
+									selection={work.deliverables.decision}
+									fallbackText={work.decision}
+								/>
+							) : (
+								<>
+									<p className={styles.meta}>
+										Explica qué cambiaste y por qué.
+									</p>
+									<DeliverableNotesPanel
+										kind="decision"
+										allowedTypes={ALLOWED_TYPES.decision}
+										notes={notes}
+										selection={
+											work.deliverableDrafts.decision ??
+											work.deliverables.decision
+										}
+										initialText={work.decision}
+										onChange={(selection) =>
+											updateDeliverable('decision', selection)
+										}
+										disabled={busy || !openForEditing}
+									/>
+									<p className={styles.muted}>{DECISION_FOOTER}</p>
+								</>
+							)}
 						</div>
 					) : null}
 
@@ -445,21 +484,49 @@ export default function NubeAndinaPartida() {
 									checking ||
 									presented ||
 									legacyFrozenTechnical ||
+									serviceStopped ||
 									!writable
 								}
 								onClick={() => void checkReview()}
 							>
 								{checking ? 'Comprobando…' : 'Comprobar intervención'}
 							</button>
-							{staleReview ? (
+							{serviceStopped && !presented ? (
 								<p role="status" className={styles.notice}>
-									La versión cambió. Vuelve a comprobar la intervención.
+									{ND_SERVICE_STOPPED_MESSAGE}
+								</p>
+							) : null}
+							{visibleReview.stale ? (
+								<p role="status" className={styles.notice}>
+									{ND_STALE_MESSAGE}
 								</p>
 							) : null}
 							<ReviewConditionsSection
-								definitions={ND_REVIEW_CONDITIONS}
-								review={activeReview}
+								definitions={ND_VISIBLE_REVIEW_CONDITIONS}
+								review={{
+									conditions: visibleReview.conditions,
+									incidents: [],
+								}}
+								successNote={ND_TECHNICAL_SCOPE_NOTE}
 							/>
+							{visibleReview.automaticObservation ? (
+								<p
+									role={
+										visibleReview.automaticObservation ===
+										ND_CHECK_FAILED_MESSAGE
+											? 'alert'
+											: 'status'
+									}
+									className={
+										visibleReview.automaticObservation ===
+										ND_CHECK_FAILED_MESSAGE
+											? styles.error
+											: styles.notice
+									}
+								>
+									{visibleReview.automaticObservation}
+								</p>
+							) : null}
 						</div>
 					) : null}
 
@@ -467,15 +534,16 @@ export default function NubeAndinaPartida() {
 						<div className={styles.form}>
 							{presented ? (
 								<>
-									<div className={styles.deliverablePreview}>
-										<p className={styles.label}>Informe final</p>
-										<p className={styles.previewText}>
-											{closure?.report ?? work.reportDraft}
-										</p>
-									</div>
+									<PresentedDeliverablePreview
+										label="Trabajo presentado"
+										selection={work.deliverables.report}
+										fallbackText={closure?.report ?? work.reportDraft}
+										notesAriaLabel="Notas adjuntas al informe final"
+									/>
 									{complete ? (
 										<p role="status" className={styles.reviewSuccess}>
-											<strong>Entrega recibida.</strong>
+											<strong>Entrega recibida.</strong> La valoración queda
+											pendiente del docente.
 										</p>
 									) : (
 										<div className={styles.actions}>
@@ -496,8 +564,8 @@ export default function NubeAndinaPartida() {
 								<>
 									{legacyFrozenTechnical ? (
 										<p className={styles.notice}>
-											La versión que entregaste se conserva. Puedes completar el
-											informe final.
+											La entrega técnica que realizaste se conserva. Puedes
+											completar el informe final.
 										</p>
 									) : null}
 									{legacyAttempt ? (
@@ -516,7 +584,6 @@ export default function NubeAndinaPartida() {
 											))}
 											<DeliverableNotesPanel
 												kind="report"
-												variant="simplified"
 												allowedTypes={ALLOWED_TYPES.report}
 												notes={notes}
 												selection={work.deliverableDrafts.report}
@@ -527,7 +594,6 @@ export default function NubeAndinaPartida() {
 									) : (
 										<DeliverableNotesPanel
 											kind="report"
-											variant="simplified"
 											allowedTypes={ALLOWED_TYPES.report}
 											notes={notes}
 											selection={reportSelection}
@@ -536,17 +602,12 @@ export default function NubeAndinaPartida() {
 												updateDeliverable('report', selection)
 											}
 											disabled={busy || !writable}
+											showLead={false}
 										/>
 									)}
 									<p className={styles.notice}>{DELIVERY_TEXT}</p>
-									<p className={styles.meta}>
-										Versión en uso: {appliedVersion}.
-									</p>
 									{state.savedRevision ? (
-										<p className={styles.notice}>
-											Tu último cambio está guardado. La entrega conservará la
-											versión que usa el servicio.
-										</p>
+										<p className={styles.notice}>{PENDING_DELIVERY_TEXT}</p>
 									) : null}
 									<button
 										type="button"

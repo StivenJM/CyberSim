@@ -9,12 +9,12 @@ import styles from '../styles/NubeAndinaApp.module.css'
 const dateFormat = new Intl.DateTimeFormat('es-EC', {
 	timeZone: 'America/Guayaquil',
 	dateStyle: 'medium',
-	timeStyle: 'medium',
+	timeStyle: 'short',
 })
 
 export function ndDate(iso: string): string {
 	try {
-		return `${dateFormat.format(new Date(iso))} (Ecuador)`
+		return dateFormat.format(new Date(iso))
 	} catch {
 		return iso
 	}
@@ -28,16 +28,89 @@ export function ndUtc(iso: string): string {
 	}
 }
 
-function value(value: unknown): string {
-	if (value === null || value === undefined) return '—'
-	if (typeof value === 'object') return JSON.stringify(value)
-	return String(value)
+function trackLabel(value: unknown): string | null {
+	if (typeof value !== 'string' || !value) return null
+	if (value === 'security') return 'Seguridad'
+	if (value === 'design') return 'Diseño'
+	if (value === 'infra') return 'Infraestructura'
+	return value
+}
+
+function templateLabel(value: unknown): string | null {
+	if (typeof value !== 'string' || !value) return null
+	if (value === 'basic') return 'Básica'
+	if (value === 'report') return 'Informe'
+	return value
+}
+
+function themeLabel(value: unknown): string | null {
+	if (typeof value !== 'string' || !value) return null
+	if (value === 'dark') return 'Oscuro'
+	if (value === 'light') return 'Claro'
+	return value
+}
+
+function permissionLabel(role: NdPublished['role']): string {
+	return role === 'admin' ? 'Administrador' : 'Organizador'
 }
 
 export function ndExecutionResultLabel(status: NdExecution['status']): string {
 	if (status === 'ok') return 'Sesión retomada'
-	if (status === 'rejected') return 'La sesión fue rechazada.'
-	return 'No se pudo retomar la sesión por un fallo del simulador.'
+	if (status === 'rejected') return 'Restauración rechazada'
+	return 'No se pudo comprobar la restauración'
+}
+
+export function ndExecutionObservation(
+	execution: Pick<NdExecution, 'status' | 'effects' | 'partial'>,
+): string | null {
+	if (execution.effects.includes('role_admin')) {
+		return 'Cambio de permisos observado'
+	}
+	if (
+		execution.effects.includes('config_dirty') ||
+		execution.effects.includes('restart')
+	) {
+		return 'Cambio de preferencias observado'
+	}
+	if (execution.status === 'technical_error') {
+		return 'No se pudo comprobar la restauración'
+	}
+	if (execution.status === 'rejected') {
+		return execution.partial
+			? 'Restauración interrumpida'
+			: 'Restauración rechazada'
+	}
+	if (execution.status === 'ok') return 'Sesión retomada'
+	return null
+}
+
+export function ndExecutionHeading(execution: NdExecution): string {
+	return execution.sessionRef ||
+		execution.origin === 'antecedent' ||
+		execution.fixtureId.startsWith('SAVED-')
+		? 'Resultado de la restauración'
+		: 'Resultado de la comprobación'
+}
+
+function publishedRows(published: NdPublished) {
+	const rows: { readonly label: string; readonly value: string }[] = []
+	const track = trackLabel(published.filters?.track)
+	if (track) rows.push({ label: 'Área', value: track })
+	if (published.filters?.pageSize !== undefined) {
+		rows.push({
+			label: 'Resultados por página',
+			value: String(published.filters.pageSize),
+		})
+	}
+	const template = templateLabel(published.template)
+	if (template) rows.push({ label: 'Plantilla', value: template })
+	const theme = themeLabel(published.theme)
+	if (theme) rows.push({ label: 'Tema', value: theme })
+	rows.push({
+		label: 'Permisos del espacio',
+		value: permissionLabel(published.role),
+	})
+	return rows
 }
 
 export function NdStateGrid({
@@ -45,43 +118,44 @@ export function NdStateGrid({
 	label,
 }: {
 	readonly published: NdPublished
-	readonly label: string
+	readonly label?: string
 }) {
+	const rows = publishedRows(published)
 	return (
 		<div>
-			<p className={styles.muted}>{label}</p>
+			{label ? <p className={styles.muted}>{label}</p> : null}
 			<div className={styles.stateGrid}>
-				<div className={styles.stateCell}>
-					<span>Propietario</span>
-					<strong>{value(published.sessionOwner)}</strong>
-				</div>
-				<div className={styles.stateCell}>
-					<span>Rol efectivo</span>
-					<strong>{published.role}</strong>
-				</div>
-				<div className={styles.stateCell}>
-					<span>Filtros</span>
-					<strong>{value(published.filters)}</strong>
-				</div>
-				<div className={styles.stateCell}>
-					<span>Plantilla</span>
-					<strong>{value(published.template)}</strong>
-				</div>
-				<div className={styles.stateCell}>
-					<span>Tema</span>
-					<strong>{value(published.theme)}</strong>
-				</div>
-				<div className={styles.stateCell}>
-					<span>Reinicios simulados</span>
-					<strong>{published.restarts}</strong>
-				</div>
-				<div className={styles.stateCell}>
-					<span>Configuración</span>
-					<strong>
-						{published.configDirty ? 'modificada' : 'sin cambios'}
-					</strong>
-				</div>
+				{rows.map((row) => (
+					<div key={row.label} className={styles.stateCell}>
+						<span>{row.label}</span>
+						<strong>{row.value}</strong>
+					</div>
+				))}
 			</div>
+		</div>
+	)
+}
+
+function samePublished(left: NdPublished, right: NdPublished): boolean {
+	return JSON.stringify(left) === JSON.stringify(right)
+}
+
+function NdComparison({
+	before,
+	after,
+}: {
+	readonly before?: NdPublished
+	readonly after?: NdPublished
+}) {
+	if (before && after && samePublished(before, after)) {
+		return (
+			<p className={styles.muted}>El espacio conservó sus datos y permisos.</p>
+		)
+	}
+	return (
+		<div className={styles.split} style={{ marginTop: '0.7rem' }}>
+			{before ? <NdStateGrid published={before} label="Antes" /> : null}
+			{after ? <NdStateGrid published={after} label="Después" /> : null}
 		</div>
 	)
 }
@@ -93,20 +167,17 @@ export function NdExecutionDetails({
 	readonly execution: NdExecution
 	readonly annotation?: Record<string, string>
 }) {
-	const statusLabel = ndExecutionResultLabel(execution.status)
+	const observation = ndExecutionObservation(execution)
+	const reason =
+		execution.reason && execution.reason !== 'ok'
+			? ndReasonLabel(execution.reason)
+			: null
 	return (
 		<div {...annotation}>
 			<div className={styles.cardHead}>
 				<div>
-					<h3>Ejecución {execution.id}</h3>
-					<p>
-						{execution.fixtureId} · revisión {execution.revisionId} ·{' '}
-						{execution.origin === 'antecedent'
-							? 'antecedente'
-							: execution.origin === 'student'
-								? 'prueba del estudiante'
-								: 'verificador'}
-					</p>
+					<h3>{ndExecutionHeading(execution)}</h3>
+					<p>{ndDate(execution.at)}</p>
 				</div>
 				<span
 					className={
@@ -117,78 +188,18 @@ export function NdExecutionDetails({
 								: styles.badge
 					}
 				>
-					{statusLabel}
+					{execution.status === 'technical_error'
+						? 'No se pudo comprobar'
+						: execution.status === 'ok'
+							? 'Completada'
+							: 'Rechazada'}
 				</span>
 			</div>
-			<dl className={styles.facts}>
-				<div>
-					<dt>ID de ejecución</dt>
-					<dd>{execution.id}</dd>
-				</div>
-				<div>
-					<dt>Protocolo</dt>
-					<dd>
-						{execution.protocol === 'handle'
-							? 'referencia de sesión'
-							: 'objeto con payload y tag'}
-					</dd>
-				</div>
-				<div>
-					<dt>Revisión aplicada</dt>
-					<dd>{execution.revisionId}</dd>
-				</div>
-				<div>
-					<dt>Resultado</dt>
-					<dd>
-						{execution.status} · {ndReasonLabel(execution.reason)}
-					</dd>
-				</div>
-				<div>
-					<dt>Fecha técnica</dt>
-					<dd>{ndUtc(execution.at)}</dd>
-				</div>
-				<div>
-					<dt>Equivalencia Ecuador</dt>
-					<dd>{ndDate(execution.at)}</dd>
-				</div>
-				<div>
-					<dt>Efectos simulados</dt>
-					<dd>
-						{execution.effects.length
-							? execution.effects.join(', ')
-							: 'Ninguno'}
-					</dd>
-				</div>
-				<div>
-					<dt>Hooks invocados</dt>
-					<dd>{execution.hooksInvoked}</dd>
-				</div>
-				<div>
-					<dt>Publicación parcial</dt>
-					<dd>{execution.partial ? 'Sí, se publicaron cambios' : 'No'}</dd>
-				</div>
-				<div>
-					<dt>Entrada exacta</dt>
-					<dd>
-						<code>{execution.input}</code>
-						{execution.tag ? (
-							<>
-								<br />
-								<code>{execution.tag}</code>
-							</>
-						) : null}
-					</dd>
-				</div>
-			</dl>
-			<p className={styles.muted}>Secuencia de pasos observados</p>
-			<ol className={styles.traceList}>
-				{execution.trace.map((step, index) => (
-					// biome-ignore lint/suspicious/noArrayIndexKey: los pasos de la traza son posicionales.
-					<li key={`${execution.id}-${index}-${step.step}`}>
-						<strong>{step.step}</strong> · {step.detail}
-					</li>
-				))}
-			</ol>
+			{observation ? (
+				<p className={styles.resultObservation}>{observation}</p>
+			) : null}
+			{reason ? <p className={styles.muted}>{reason}</p> : null}
+			<NdComparison before={execution.before} after={execution.after} />
 			{execution.expected.trim() ? (
 				<p className={styles.muted}>
 					Resultado esperado declarado: {execution.expected}
@@ -199,21 +210,88 @@ export function NdExecutionDetails({
 					Interpretación conservada: {execution.interpretation}
 				</p>
 			) : null}
-			<div className={styles.split} style={{ marginTop: '0.7rem' }}>
-				<NdStateGrid published={execution.before} label="Estado anterior" />
-				<NdStateGrid published={execution.after} label="Estado posterior" />
-			</div>
+			<details className={styles.entryBody}>
+				<summary>Datos técnicos</summary>
+				<dl className={styles.facts}>
+					<div>
+						<dt>ID de ejecución</dt>
+						<dd>{execution.id}</dd>
+					</div>
+					<div>
+						<dt>Protocolo</dt>
+						<dd>
+							{execution.protocol === 'handle'
+								? 'referencia de sesión'
+								: 'objeto con payload y tag'}
+						</dd>
+					</div>
+					<div>
+						<dt>Revisión</dt>
+						<dd>{execution.revisionId}</dd>
+					</div>
+					<div>
+						<dt>Resultado</dt>
+						<dd>
+							{execution.status} · {ndReasonLabel(execution.reason)}
+						</dd>
+					</div>
+					<div>
+						<dt>Fecha original</dt>
+						<dd>{ndUtc(execution.at)}</dd>
+					</div>
+					<div>
+						<dt>Efectos simulados</dt>
+						<dd>
+							{execution.effects.length
+								? execution.effects.join(', ')
+								: 'Ninguno'}
+						</dd>
+					</div>
+					<div>
+						<dt>Hooks invocados</dt>
+						<dd>{execution.hooksInvoked}</dd>
+					</div>
+					<div>
+						<dt>Publicación parcial</dt>
+						<dd>{execution.partial ? 'Sí' : 'No'}</dd>
+					</div>
+					<div>
+						<dt>Entrada exacta</dt>
+						<dd>
+							<code>{execution.input}</code>
+							{execution.tag ? (
+								<>
+									<br />
+									<code>{execution.tag}</code>
+								</>
+							) : null}
+						</dd>
+					</div>
+				</dl>
+				<p className={styles.muted}>Secuencia de pasos observados</p>
+				<ol className={styles.traceList}>
+					{execution.trace.map((step, index) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: los pasos de la traza son posicionales.
+						<li key={`${execution.id}-${index}-${step.step}`}>
+							<strong>{step.step}</strong> · {step.detail}
+						</li>
+					))}
+				</ol>
+			</details>
 		</div>
 	)
 }
 
 export function NdExecutionRow({
 	execution,
+	name,
 	onSelect,
 }: {
 	readonly execution: NdExecution
+	readonly name?: string
 	readonly onSelect?: () => void
 }) {
+	const observation = ndExecutionObservation(execution)
 	return (
 		<button
 			type="button"
@@ -222,16 +300,16 @@ export function NdExecutionRow({
 			onClick={onSelect}
 		>
 			<span className={styles.entryTime}>{ndDate(execution.at)}</span>
-			<span className={styles.entryId}>{execution.id}</span>
-			<span className={styles.entryTitle}>{execution.fixtureId}</span>
+			<span className={styles.entryTitle}>
+				{name?.trim() || 'Sesión de trabajo'}
+			</span>
 			<span
 				className={
 					execution.status === 'ok' ? styles.statusOk : styles.statusRejected
 				}
 			>
-				{ndExecutionResultLabel(execution.status)}
+				{observation ?? ndExecutionResultLabel(execution.status)}
 			</span>
-			<span className={styles.badge}>revisión {execution.revisionId}</span>
 		</button>
 	)
 }

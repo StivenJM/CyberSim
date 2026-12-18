@@ -35,7 +35,7 @@ describe('andeanLogix exercise', () => {
 
 		expect(report.B).toBe(true)
 		expect(report.Q).toBe(false)
-		expect(report.C.C306).toBe(false)
+		expect(report.C.C306).toBe(true)
 	})
 
 	it('reaches B, Q and C with server_roles and the mandated configuration', () => {
@@ -167,11 +167,11 @@ describe('andeanLogix exercise', () => {
 		).toMatchObject({ ok: false, code: 'CONFIGURATION_REJECTED' })
 	})
 
-	it('keeps the documented initial configuration', () => {
+	it('keeps the initial authorization gap with fixed internal guarantees', () => {
 		expect(AL_CONFIG_INITIAL).toEqual({
 			guard: 'ui_only',
-			maintenanceBypass: true,
-			adminIngress: 'public_and_ops',
+			maintenanceBypass: false,
+			adminIngress: 'ops_only',
 			adminService: true,
 			publicTracking: true,
 		})
@@ -428,9 +428,8 @@ describe('andeanLogix visible review conditions', () => {
 			},
 			{
 				conditionId: 'panel_network',
-				status: 'not_met',
-				summary:
-					'El panel sigue accesible desde la red pública o dejó de estar disponible en Operaciones.',
+				status: 'met',
+				summary: 'El panel quedó disponible solo en la red de Operaciones.',
 			},
 			{
 				conditionId: 'authorized_work',

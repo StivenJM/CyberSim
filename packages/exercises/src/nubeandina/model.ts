@@ -641,19 +641,22 @@ export async function restoreSession(
 			])
 		}
 		if (options.faultAfterFirstField) {
-			const partialState = staged
-				? state
-				: {
-						...state,
-						published: {
-							...state.published,
-							sessionOwner: 'org-7',
+			return rejected(
+				state,
+				'fault',
+				[
+					...trace,
+					{ step: 'publicación', detail: 'Interrupción tras el primer campo' },
+				],
+				staged
+					? {}
+					: {
+							after: {
+								...state.published,
+								sessionOwner: 'org-7',
+							},
 						},
-					}
-			return rejected(partialState, 'fault', [
-				...trace,
-				{ step: 'publicación', detail: 'Interrupción tras el primer campo' },
-			])
+			)
 		}
 		return {
 			status: 'ok',
@@ -761,19 +764,22 @@ export async function restoreSession(
 			{ step: 'autoridad', detail: 'Propietario y vigencia comprobados' },
 		)
 		if (options.faultAfterFirstField) {
-			const partialState = staged
-				? state
-				: {
-						...state,
-						published: {
-							...state.published,
-							sessionOwner: 'org-7',
+			return rejected(
+				state,
+				'fault',
+				[
+					...trace,
+					{ step: 'publicación', detail: 'Interrupción tras el primer campo' },
+				],
+				staged
+					? {}
+					: {
+							after: {
+								...state.published,
+								sessionOwner: 'org-7',
+							},
 						},
-					}
-			return rejected(partialState, 'fault', [
-				...trace,
-				{ step: 'publicación', detail: 'Interrupción tras el primer campo' },
-			])
+			)
 		}
 		const next = applyFields(state.published, data)
 		return {

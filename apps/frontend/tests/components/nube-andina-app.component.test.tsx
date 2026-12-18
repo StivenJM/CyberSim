@@ -48,9 +48,7 @@ vi.mock('../../src/visual/features/activity-registry/annotationTarget', () => ({
 
 vi.mock(
 	'../../src/visual/features/nubeandina/hooks/useNubeAndinaSeeds',
-	() => ({
-		useNubeAndinaSeeds: () => undefined,
-	}),
+	() => ({ useNubeAndinaSeeds: () => undefined }),
 )
 
 vi.mock(
@@ -78,12 +76,14 @@ const store = {
 		const current = runtime.snapshot
 		if (!current) throw new Error('missing snapshot')
 		if (command.kind === 'record_execution') {
-			const execution = command.execution as NdExecution
 			runtime.snapshot = {
 				...current,
 				state: {
 					...current.state,
-					executions: [...current.state.executions, execution],
+					executions: [
+						...current.state.executions,
+						command.execution as NdExecution,
+					],
 				},
 			}
 		} else if (command.kind === 'add_saved_session') {
@@ -98,8 +98,7 @@ const store = {
 				},
 			}
 		}
-		if (!runtime.snapshot) throw new Error('missing snapshot')
-		return runtime.snapshot.state
+		return runtime.snapshot!.state
 	}),
 	updateWork: vi.fn((patch: Record<string, unknown>) => {
 		if (!runtime.snapshot) return
@@ -128,15 +127,6 @@ function snapshot(stateOverrides: Partial<Snapshot['state']> = {}): Snapshot {
 	}
 }
 
-const REVISION: NdRevision = {
-	...ND_INITIAL_REVISION,
-	id: 'R1',
-	number: 1,
-	diff: 'N3',
-	commit: 'staged',
-	appliedAt: '2026-10-20T10:05:00.000Z',
-}
-
 function execution(overrides: Partial<NdExecution> = {}): NdExecution {
 	const state = initialPublished()
 	return {
@@ -148,8 +138,8 @@ function execution(overrides: Partial<NdExecution> = {}): NdExecution {
 		input: 'input',
 		tag: 'tag',
 		sessionRef: 'S01',
-		revisionId: 'R0',
-		revisionNumber: 0,
+		revisionId: 'R1',
+		revisionNumber: 1,
 		origin: 'student',
 		status: 'ok',
 		reason: 'restored',
@@ -181,209 +171,177 @@ function savedSession(): NdSavedSession {
 		payload: 'payload',
 		tag: 'tag',
 		handle: 'SID-7-C',
+		savedAt: '2026-10-20T10:10:00.000Z',
 		session: {
 			owner: 'org-7',
-			expiresAt: '2026-10-20T11:00:00Z',
+			expiresAt: '2026-10-20T11:00:00.000Z',
 			data: {
-				type: 'WorkspaceSession',
-				owner: 'org-7',
-				expiresAt: '2026-10-20T11:00:00Z',
-				filters: { track: 'design', pageSize: 33 },
+				filters: { track: 'security', pageSize: 20 },
 				template: 'basic',
 				preferences: { theme: 'dark' },
-				extensions: [],
 			},
 		},
-		savedAt: '2026-10-20T10:04:00.000Z',
 	}
 }
 
-function renderApp(
-	view: 'sessions' | 'samples' | 'records' | 'service',
-	onViewChange = vi.fn(),
-) {
-	return render(<NubeAndinaAppWindow view={view} onViewChange={onViewChange} />)
+const APPLIED: NdRevision = {
+	...ND_INITIAL_REVISION,
+	id: 'R1',
+	number: 1,
+	diff: 'N3',
+	commit: 'staged',
+	appliedAt: '2026-10-20T10:05:00.000Z',
 }
 
 afterEach(() => {
 	cleanup()
 	runtime.snapshot = null
+	runtime.record.mockClear()
 	runtime.executeSample.mockReset()
 	runtime.executeSaved.mockReset()
 	runtime.issueSaved.mockReset()
-	runtime.record.mockClear()
-	store.run.mockClear()
-	store.updateWork.mockClear()
+	vi.clearAllMocks()
 })
 
 describe('NubeAndinaAppWindow', () => {
-	it('saves and retakes sessions with the applied revision and shows literal results', async () => {
+	it('shows only Mis sesiones with readable preferences and no lab identity or version labels', () => {
 		runtime.snapshot = snapshot()
-		const issued = savedSession()
-		runtime.issueSaved.mockResolvedValue(issued)
-		runtime.executeSaved.mockResolvedValue(
-			execution({
-				id: 'NA-EX-001',
-				fixtureId: 'SAVED-1',
-				sessionRef: 'SAVED-1',
-				revisionId: 'R0',
-				revisionNumber: 0,
-			}),
-		)
-		const user = userEvent.setup()
-		const { rerender } = renderApp('sessions')
-
+		render(<NubeAndinaAppWindow />)
+		expect(screen.getByRole('heading', { name: 'Mis sesiones' })).toBeTruthy()
 		expect(
-			screen.getByRole('navigation', { name: 'Vistas de NubeAndina' }),
+			screen.getByText('Guarda tu vista de trabajo para retomarla más tarde.'),
 		).toBeTruthy()
+		expect(screen.queryByRole('navigation')).toBeNull()
+		expect(screen.queryByText('Muestras recibidas')).toBeNull()
+		expect(screen.queryByText('Registros')).toBeNull()
+		expect(screen.queryByText('Servicio')).toBeNull()
+		expect(screen.queryByText('Identidad autenticada')).toBeNull()
+		expect(screen.queryByText(/org-7/)).toBeNull()
+		expect(screen.queryByText(/Versión en uso/)).toBeNull()
+		expect(screen.queryByText(/Última restauración/)).toBeNull()
+		expect(screen.getByText('Programa del encuentro')).toBeTruthy()
+		expect(screen.getAllByText(/Área: Seguridad/).length).toBeGreaterThan(0)
 		expect(
-			screen.getByRole('button', { name: 'Muestras recibidas' }),
+			screen.getAllByText(/Resultados por página: 20/).length,
+		).toBeGreaterThan(0)
+		expect(screen.getAllByText(/Plantilla: Básica/).length).toBeGreaterThan(0)
+		expect(screen.getAllByText(/Tema: Oscuro/).length).toBeGreaterThan(0)
+		expect(
+			screen.getByText('Dale un nombre a esta vista para retomarla después.'),
 		).toBeTruthy()
-		expect(screen.getByText('Versión en uso: Versión inicial.')).toBeTruthy()
-		expect(screen.getByRole('button', { name: 'Guardar sesión' })).toBeTruthy()
-
-		await user.click(screen.getByRole('button', { name: 'Guardar sesión' }))
-		expect(runtime.issueSaved).toHaveBeenCalledWith(
-			expect.objectContaining({ savedSessions: [] }),
-		)
-		expect(store.run).toHaveBeenCalledWith({
-			kind: 'add_saved_session',
-			session: issued,
-		})
-		rerender(<NubeAndinaAppWindow view="sessions" onViewChange={vi.fn()} />)
-		expect(screen.getByText('Programa del encuentro · guardada 1')).toBeTruthy()
-
-		const retakeButtons = screen.getAllByRole('button', {
-			name: 'Retomar sesión',
-		})
-		await user.click(retakeButtons[retakeButtons.length - 1]!)
-		expect(runtime.executeSaved).toHaveBeenCalledWith(
-			expect.objectContaining({
-				session: issued,
-				revision: expect.objectContaining({ id: 'R0', number: 0 }),
-			}),
-		)
-		expect(store.run).toHaveBeenCalledWith({
-			kind: 'record_execution',
-			execution: expect.objectContaining({
-				fixtureId: 'SAVED-1',
-				origin: 'student',
-				revisionId: 'R0',
-			}),
-		})
-		await waitFor(() =>
-			expect(screen.getAllByText('Sesión retomada').length).toBeGreaterThan(0),
-		)
-		expect(screen.getAllByText('Ver detalles').length).toBeGreaterThan(0)
-		expect(screen.getAllByText('Estado anterior').length).toBeGreaterThan(0)
-		expect(screen.getAllByText('Estado posterior').length).toBeGreaterThan(0)
-
-		cleanup()
-		runtime.snapshot = snapshot({ appliedRevision: REVISION })
-		runtime.executeSample.mockResolvedValue(
-			execution({
-				id: 'NA-EX-002',
-				fixtureId: 'S01',
-				revisionId: 'R1',
-				revisionNumber: 1,
-			}),
-		)
-		renderApp('sessions')
-		expect(screen.getByText('Versión en uso: Versión 1.')).toBeTruthy()
-		const baseRetake = screen.getAllByRole('button', {
-			name: 'Retomar sesión',
-		})[0]!
-		await user.click(baseRetake)
-		expect(runtime.executeSample).toHaveBeenCalledWith(
-			expect.objectContaining({
-				revision: expect.objectContaining({
-					id: 'R1',
-					diff: 'N3',
-					commit: 'staged',
-				}),
-				origin: 'student',
-			}),
-		)
+		expect(screen.getByLabelText('Nombre de la sesión')).toBeTruthy()
 	})
 
-	it('shows rejection and simulator failure results literally', async () => {
-		const user = userEvent.setup()
+	it('saves a named session and shows the confirmation in the same list', async () => {
 		runtime.snapshot = snapshot()
-		runtime.executeSample.mockResolvedValueOnce(
-			execution({
-				status: 'rejected',
-				reason: 'integrity',
-				effects: [],
+		runtime.issueSaved.mockResolvedValue(savedSession())
+		const user = userEvent.setup()
+		render(<NubeAndinaAppWindow />)
+		await user.type(
+			screen.getByLabelText('Nombre de la sesión'),
+			'Cierre de trimestre',
+		)
+		expect(runtime.issueSaved).toHaveBeenCalledTimes(0)
+		await user.click(screen.getByRole('button', { name: 'Guardar sesión' }))
+		await waitFor(() => {
+			expect(screen.getByText('Sesión guardada.')).toBeTruthy()
+		})
+		expect(runtime.issueSaved).toHaveBeenCalledWith(
+			expect.objectContaining({
+				form: expect.objectContaining({ sessionName: 'Cierre de trimestre' }),
 			}),
 		)
-		renderApp('samples')
-		await user.click(screen.getAllByRole('button', { name: 'Examinar' })[0]!)
-		await user.click(
-			screen.getByRole('button', { name: 'Ejecutar comprobación' }),
-		)
-		await waitFor(() =>
-			expect(
-				screen.getAllByText('La sesión fue rechazada.').length,
-			).toBeGreaterThan(0),
-		)
+		expect(
+			screen.getAllByText('Programa del encuentro').length,
+		).toBeGreaterThan(1)
+	})
 
-		cleanup()
-		runtime.snapshot = snapshot()
+	it('retakes a session with the active change and shows the recovered workspace', async () => {
+		runtime.snapshot = snapshot({
+			appliedRevision: APPLIED,
+			revisions: [APPLIED],
+		})
+		runtime.executeSample.mockResolvedValue(execution())
+		const user = userEvent.setup()
+		render(<NubeAndinaAppWindow />)
+		await user.click(
+			screen.getAllByRole('button', { name: 'Retomar sesión' })[0],
+		)
+		await waitFor(() => {
+			expect(screen.getByText('Sesión retomada.')).toBeTruthy()
+		})
+		expect(
+			screen.getByRole('heading', { name: 'Espacio de trabajo' }),
+		).toBeTruthy()
+		expect(screen.getByText('Resultado de la sesión retomada')).toBeTruthy()
+		expect(screen.getByText('Sesión')).toBeTruthy()
+		expect(screen.getAllByText('Seguridad').length).toBeGreaterThan(0)
+		expect(screen.getAllByText('Básica').length).toBeGreaterThan(0)
+	})
+
+	it('distinguishes a rejected session and a technical failure while keeping the previous workspace', async () => {
+		runtime.snapshot = snapshot({
+			appliedRevision: APPLIED,
+			revisions: [APPLIED],
+			executions: [execution({ id: 'NA-EX-PREV' })],
+		})
 		runtime.executeSample.mockResolvedValueOnce(
 			execution({
+				id: 'NA-EX-REJECTED',
+				status: 'rejected',
+				reason: 'expiry',
+				after: initialPublished(),
+			}),
+		)
+		const user = userEvent.setup()
+		render(<NubeAndinaAppWindow />)
+		await user.click(
+			screen.getAllByRole('button', { name: 'Retomar sesión' })[0],
+		)
+		await waitFor(() => {
+			expect(screen.getByText(/No se pudo retomar esta sesión\./)).toBeTruthy()
+		})
+		expect(
+			screen.getByRole('heading', { name: 'Espacio de trabajo' }),
+		).toBeTruthy()
+
+		cleanup()
+		runtime.snapshot = snapshot({
+			appliedRevision: APPLIED,
+			revisions: [APPLIED],
+		})
+		runtime.executeSample.mockResolvedValueOnce(
+			execution({
+				id: 'NA-EX-TECH',
 				status: 'technical_error',
 				reason: 'technical_error',
-				trace: [{ step: 'simulador', detail: 'sin respuesta' }],
 			}),
 		)
-		renderApp('samples')
-		await user.click(screen.getAllByRole('button', { name: 'Examinar' })[0]!)
+		render(<NubeAndinaAppWindow />)
 		await user.click(
-			screen.getByRole('button', { name: 'Ejecutar comprobación' }),
+			screen.getAllByRole('button', { name: 'Retomar sesión' })[0],
 		)
-		await waitFor(() =>
+		await waitFor(() => {
 			expect(
-				screen.getAllByText(
-					'No se pudo retomar la sesión por un fallo del simulador.',
-				).length,
-			).toBeGreaterThan(0),
-		)
+				screen.getByText('No se pudo retomar la sesión. Inténtalo de nuevo.'),
+			).toBeTruthy()
+		})
 	})
 
-	it('keeps samples in their view without the old expectation form and preserves records details', async () => {
-		const antecedent = execution({
-			id: 'NA-ANT-02',
-			origin: 'antecedent',
-			fixtureId: 'S04',
-			status: 'rejected',
-			reason: 'extension_type_after_restore',
-			effects: ['restart', 'role_admin', 'config_dirty'],
-			hooksInvoked: 1,
-		})
-		runtime.snapshot = snapshot({ executions: [antecedent] })
-		renderApp('samples')
-		expect(screen.getByText('S01')).toBeTruthy()
-		expect(screen.queryByText('Resultado esperado (opcional)')).toBeNull()
+	it('shows the stopped-service message and blocks session actions', () => {
+		runtime.snapshot = snapshot({ serviceStatus: 'stopped' })
+		render(<NubeAndinaAppWindow />)
 		expect(
-			screen.queryByText('¿Qué te permite concluir este resultado?'),
-		).toBeNull()
-		cleanup()
-
-		renderApp('records')
-		expect(screen.getByText('Antecedentes del incidente')).toBeTruthy()
+			screen.getByText(
+				'El servicio está detenido. Puedes iniciarlo desde Despliegue.',
+			),
+		).toBeTruthy()
+		for (const button of screen.getAllByRole('button', {
+			name: 'Retomar sesión',
+		}))
+			expect(button).toHaveProperty('disabled', true)
 		expect(
-			screen.getAllByText('La sesión fue rechazada.').length,
-		).toBeGreaterThan(0)
-		expect(screen.getAllByText('Ver detalles').length).toBeGreaterThan(0)
-		cleanup()
-
-		renderApp('service', vi.fn())
-		expect(screen.getByText('Versión en uso: Versión inicial.')).toBeTruthy()
-		expect(screen.getByText('Estado efectivo del espacio')).toBeTruthy()
-		expect(screen.queryByText('Revisión guardada más reciente')).toBeNull()
-		expect(screen.queryByText('Estrategia de restauración')).toBeNull()
-		expect(
-			screen.queryByRole('button', { name: 'Abrir Visual Studio Code' }),
-		).toBeNull()
+			screen.getByRole('button', { name: 'Guardar sesión' }),
+		).toHaveProperty('disabled', true)
 	})
 })

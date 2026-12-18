@@ -1,13 +1,18 @@
 export type NdWindowId =
 	| 'nubeandinaCorreo'
 	| 'nubeandinaPortal'
+	| 'nubeandinaAdministracion'
 	| 'nubeandinaVsCode'
+	| 'nubeandinaDespliegue'
 
-export type NdPortalView = 'sessions' | 'samples' | 'records' | 'service'
+export type NdPortalView = 'sessions'
+export type NdAdministracionView = 'evidencias' | 'registros'
+
+export type NdLegacyPortalView = 'sessions' | 'samples' | 'records' | 'service'
 
 export interface NdWindowRequest {
 	readonly window: NdWindowId
-	readonly view?: NdPortalView
+	readonly view?: NdPortalView | NdAdministracionView | NdLegacyPortalView
 }
 
 let pendingWindow: NdWindowRequest | null = null
@@ -15,8 +20,30 @@ let pendingLaunch = false
 const windowListeners = new Set<() => void>()
 const launchListeners = new Set<() => void>()
 
+function normalizeRequest(request: NdWindowRequest): NdWindowRequest {
+	const view = request.view as
+		| NdLegacyPortalView
+		| NdAdministracionView
+		| undefined
+	if (request.window === 'nubeandinaPortal') {
+		if (view === 'samples')
+			return { window: 'nubeandinaAdministracion', view: 'evidencias' }
+		if (view === 'records')
+			return { window: 'nubeandinaAdministracion', view: 'registros' }
+		if (view === 'service') return { window: 'nubeandinaDespliegue' }
+		return { window: 'nubeandinaPortal' }
+	}
+	if (request.window === 'nubeandinaAdministracion') {
+		if (view === 'service') return { window: 'nubeandinaDespliegue' }
+		if (view === 'records' || view === 'registros')
+			return { window: 'nubeandinaAdministracion', view: 'registros' }
+		return { window: 'nubeandinaAdministracion', view: 'evidencias' }
+	}
+	return request
+}
+
 export function requestNdWindow(request: NdWindowRequest) {
-	pendingWindow = request
+	pendingWindow = normalizeRequest(request)
 	for (const listener of windowListeners) listener()
 }
 

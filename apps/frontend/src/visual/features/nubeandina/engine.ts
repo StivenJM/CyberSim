@@ -58,6 +58,7 @@ export interface NdCheckInput {
 	readonly tag: string | null
 	readonly sessionRef: string | null
 	readonly savedSessions: readonly NdSavedSession[]
+	readonly faultAfterFirstField?: boolean
 	readonly interpretation?: string
 	readonly expected?: string
 }
@@ -87,6 +88,7 @@ export async function executeNdCheck(
 	try {
 		const outcome = await restoreSession(stateOf(input.revision), transport, {
 			sessionStore: storeOf(input.savedSessions),
+			...(input.faultAfterFirstField ? { faultAfterFirstField: true } : {}),
 		})
 		return {
 			...base,
@@ -144,6 +146,7 @@ export async function executeNdSample(options: {
 	readonly origin: NdExecution['origin']
 	readonly sessionRef?: string | null
 	readonly savedSessions: readonly NdSavedSession[]
+	readonly faultAfterFirstField?: boolean
 	readonly expected?: string
 }): Promise<NdExecution> {
 	const { document, revision } = options
@@ -159,6 +162,7 @@ export async function executeNdSample(options: {
 		tag: useHandle ? null : document.tag,
 		sessionRef: options.sessionRef ?? null,
 		savedSessions: options.savedSessions,
+		...(options.faultAfterFirstField ? { faultAfterFirstField: true } : {}),
 		expected: options.expected,
 	})
 }

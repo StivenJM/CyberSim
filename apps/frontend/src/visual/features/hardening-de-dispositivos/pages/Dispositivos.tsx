@@ -1,4 +1,4 @@
-import { Mail, Server } from 'lucide-react'
+import { ClipboardList, Mail, Server } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { TipoDispositivo } from '../../../../shared/types/DeviceEnums'
 import type { Dispositivo } from '../../../../shared/types/EscenarioTypes'
@@ -17,6 +17,8 @@ import ShieldCheckIcon from '../../../common/icons/ShieldCheckIcon'
 import VPNAppIcon from '../../../common/icons/VPNAppIcon'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { toolRef } from '../../activity-registry/core/resources'
+import { AndeanLogixAdministracionWindow } from '../../andeanlogix/components/AndeanLogixAdministracionWindow'
+import { AndeanLogixDespliegueWindow } from '../../andeanlogix/components/AndeanLogixDespliegueWindow'
 import { AndeanLogixInspectorWindow } from '../../andeanlogix/components/AndeanLogixInspectorWindow'
 import { AndeanLogixMailWindow } from '../../andeanlogix/components/AndeanLogixMailWindow'
 import { AndeanLogixPortalWindow } from '../../andeanlogix/components/AndeanLogixPortalWindow'
@@ -24,7 +26,7 @@ import { AndeanLogixVsCodeWindow } from '../../andeanlogix/components/AndeanLogi
 import { AndeanLogixIcon } from '../../andeanlogix/components/icons/AndeanLogixIcon'
 import { InspectorIcon } from '../../andeanlogix/components/icons/InspectorIcon'
 import {
-	type AlPortalView,
+	type AlAdministracionView,
 	consumeAlWindowRequest,
 	subscribeAlWindowRequests,
 } from '../../andeanlogix/windowRequests'
@@ -47,13 +49,15 @@ import {
 	subscribeBvWindowRequests,
 } from '../../bibliotecaviva/windowRequests'
 import { useECSSceneContext } from '../../escenarios-simulados/context/ECSSceneContext'
+import { NubeAndinaAdministracionWindow } from '../../nubeandina/components/NubeAndinaAdministracionWindow'
 import { NubeAndinaAppWindow } from '../../nubeandina/components/NubeAndinaAppWindow'
+import { NubeAndinaDespliegueWindow } from '../../nubeandina/components/NubeAndinaDespliegueWindow'
 import { NubeAndinaIcon } from '../../nubeandina/components/NubeAndinaIcon'
 import { NubeAndinaMailWindow } from '../../nubeandina/components/NubeAndinaMailWindow'
 import { NubeAndinaVsCodeWindow } from '../../nubeandina/components/NubeAndinaVsCodeWindow'
 import {
 	consumeNdWindowRequest,
-	type NdPortalView,
+	type NdAdministracionView,
 	subscribeNdWindowRequests,
 } from '../../nubeandina/windowRequests'
 import ModalVPNCliente from '../../simulacion-redes/components/ModalVPNCliente'
@@ -192,11 +196,15 @@ type VentanaId =
 	| 'talentoandinoVsCode'
 	| 'andeanlogixCorreo'
 	| 'andeanlogixPortal'
+	| 'andeanlogixAdministracion'
 	| 'andeanlogixVsCode'
 	| 'andeanlogixInspector'
+	| 'andeanlogixDespliegue'
 	| 'nubeandinaCorreo'
 	| 'nubeandinaPortal'
+	| 'nubeandinaAdministracion'
 	| 'nubeandinaVsCode'
+	| 'nubeandinaDespliegue'
 
 interface VentanaConfig {
 	id: VentanaId
@@ -230,8 +238,10 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	const [bvPortalView, setBvPortalView] = useState<BvPortalView>('loans')
 	const [taAdministracionView, setTaAdministracionView] =
 		useState<TaAdministracionView>('files')
-	const [alPortalView, setAlPortalView] = useState<AlPortalView>('tracking')
-	const [ndPortalView, setNdPortalView] = useState<NdPortalView>('sessions')
+	const [alAdministracionView, setAlAdministracionView] =
+		useState<AlAdministracionView>('envios')
+	const [ndAdministracionView, setNdAdministracionView] =
+		useState<NdAdministracionView>('evidencias')
 	const ultimoClick = useRef<{ id: VentanaId; time: number } | null>(null)
 	const registry = useOptionalActivityRegistry()
 	const activeToolRef = useRef<VentanaId | null>(null)
@@ -513,7 +523,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		ventanasConfig.push(
 			{
 				id: 'andeanlogixCorreo',
-				titulo: 'Correo · AndeanLogix',
+				titulo: 'Correo',
 				icono: <Mail size={14} />,
 				contenido: <AndeanLogixMailWindow />,
 				posicionInicial: { x: 40, y: 25 },
@@ -522,13 +532,20 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				id: 'andeanlogixPortal',
 				titulo: 'Portal AndeanLogix',
 				icono: <AndeanLogixIcon size={14} />,
+				contenido: <AndeanLogixPortalWindow />,
+				posicionInicial: { x: 50, y: 30 },
+			},
+			{
+				id: 'andeanlogixAdministracion',
+				titulo: 'Administración AndeanLogix',
+				icono: <ClipboardList size={14} />,
 				contenido: (
-					<AndeanLogixPortalWindow
-						view={alPortalView}
-						onViewChange={setAlPortalView}
+					<AndeanLogixAdministracionWindow
+						view={alAdministracionView}
+						onViewChange={setAlAdministracionView}
 					/>
 				),
-				posicionInicial: { x: 50, y: 30 },
+				posicionInicial: { x: 55, y: 35 },
 			},
 			{
 				id: 'andeanlogixVsCode',
@@ -546,10 +563,17 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 			},
 			{
 				id: 'andeanlogixInspector',
-				titulo: 'Inspector de peticiones',
+				titulo: 'Comprobaciones AndeanLogix',
 				icono: <InspectorIcon size={14} />,
 				contenido: <AndeanLogixInspectorWindow />,
 				posicionInicial: { x: 70, y: 50 },
+			},
+			{
+				id: 'andeanlogixDespliegue',
+				titulo: 'Despliegue',
+				icono: <Server size={14} />,
+				contenido: <AndeanLogixDespliegueWindow />,
+				posicionInicial: { x: 80, y: 60 },
 			},
 		)
 	}
@@ -567,13 +591,20 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				id: 'nubeandinaPortal',
 				titulo: 'NubeAndina',
 				icono: <NubeAndinaIcon size={14} />,
+				contenido: <NubeAndinaAppWindow />,
+				posicionInicial: { x: 50, y: 30 },
+			},
+			{
+				id: 'nubeandinaAdministracion',
+				titulo: 'Administración NubeAndina',
+				icono: <ClipboardList size={14} />,
 				contenido: (
-					<NubeAndinaAppWindow
-						view={ndPortalView}
-						onViewChange={setNdPortalView}
+					<NubeAndinaAdministracionWindow
+						view={ndAdministracionView}
+						onViewChange={setNdAdministracionView}
 					/>
 				),
-				posicionInicial: { x: 50, y: 30 },
+				posicionInicial: { x: 55, y: 35 },
 			},
 			{
 				id: 'nubeandinaVsCode',
@@ -588,6 +619,13 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				),
 				contenido: <NubeAndinaVsCodeWindow />,
 				posicionInicial: { x: 60, y: 40 },
+			},
+			{
+				id: 'nubeandinaDespliegue',
+				titulo: 'Despliegue',
+				icono: <Server size={14} />,
+				contenido: <NubeAndinaDespliegueWindow />,
+				posicionInicial: { x: 70, y: 50 },
 			},
 		)
 	}
@@ -695,8 +733,11 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		const openPending = () => {
 			const request = consumeAlWindowRequest()
 			if (!request) return
-			if (request.window === 'andeanlogixPortal' && request.view)
-				setAlPortalView(request.view)
+			if (request.window === 'andeanlogixAdministracion') {
+				setAlAdministracionView(
+					request.view === 'registros' ? 'registros' : 'envios',
+				)
+			}
 			abrirVentanaRef.current(request.window)
 		}
 		const unsubscribe = subscribeAlWindowRequests(openPending)
@@ -708,8 +749,10 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		const openPending = () => {
 			const request = consumeNdWindowRequest()
 			if (!request) return
-			if (request.window === 'nubeandinaPortal') {
-				setNdPortalView(request.view ?? 'sessions')
+			if (request.window === 'nubeandinaAdministracion') {
+				setNdAdministracionView(
+					request.view === 'registros' ? 'registros' : 'evidencias',
+				)
 			}
 			abrirVentanaRef.current(request.window)
 		}
@@ -1277,6 +1320,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											type="button"
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'andeanlogixCorreo' ? styles.iconoAppSeleccionado : ''}`}
 											data-app-id="andeanlogixCorreo"
+											aria-label="Correo"
 											onClick={(e) => handleClickIcono(e, 'andeanlogixCorreo')}
 										>
 											<div className={styles.iconoAppImagen}>
@@ -1288,6 +1332,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											type="button"
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'andeanlogixPortal' ? styles.iconoAppSeleccionado : ''}`}
 											data-app-id="andeanlogixPortal"
+											aria-label="Portal AndeanLogix"
 											onClick={(e) => handleClickIcono(e, 'andeanlogixPortal')}
 										>
 											<div className={styles.iconoAppImagen}>
@@ -1299,8 +1344,25 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 										</button>
 										<button
 											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'andeanlogixAdministracion' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="andeanlogixAdministracion"
+											aria-label="Administración AndeanLogix"
+											onClick={(e) =>
+												handleClickIcono(e, 'andeanlogixAdministracion')
+											}
+										>
+											<div className={styles.iconoAppImagen}>
+												<ClipboardList size={48} color="#c4d0df" />
+											</div>
+											<span className={styles.iconoAppNombre}>
+												Administración AndeanLogix
+											</span>
+										</button>
+										<button
+											type="button"
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'andeanlogixVsCode' ? styles.iconoAppSeleccionado : ''}`}
 											data-app-id="andeanlogixVsCode"
+											aria-label="Visual Studio Code"
 											onClick={(e) => handleClickIcono(e, 'andeanlogixVsCode')}
 										>
 											<div className={styles.iconoAppImagen}>
@@ -1319,6 +1381,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											type="button"
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'andeanlogixInspector' ? styles.iconoAppSeleccionado : ''}`}
 											data-app-id="andeanlogixInspector"
+											aria-label="Comprobaciones AndeanLogix"
 											onClick={(e) =>
 												handleClickIcono(e, 'andeanlogixInspector')
 											}
@@ -1327,8 +1390,22 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 												<InspectorIcon size={48} />
 											</div>
 											<span className={styles.iconoAppNombre}>
-												Inspector de peticiones
+												Comprobaciones AndeanLogix
 											</span>
+										</button>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'andeanlogixDespliegue' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="andeanlogixDespliegue"
+											aria-label="Despliegue"
+											onClick={(e) =>
+												handleClickIcono(e, 'andeanlogixDespliegue')
+											}
+										>
+											<div className={styles.iconoAppImagen}>
+												<Server size={48} color="#c4d0df" />
+											</div>
+											<span className={styles.iconoAppNombre}>Despliegue</span>
 										</button>
 									</>
 								) : null}
@@ -1338,6 +1415,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											type="button"
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'nubeandinaCorreo' ? styles.iconoAppSeleccionado : ''}`}
 											data-app-id="nubeandinaCorreo"
+											aria-label="Correo"
 											onClick={(e) => handleClickIcono(e, 'nubeandinaCorreo')}
 										>
 											<div className={styles.iconoAppImagen}>
@@ -1349,6 +1427,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											type="button"
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'nubeandinaPortal' ? styles.iconoAppSeleccionado : ''}`}
 											data-app-id="nubeandinaPortal"
+											aria-label="NubeAndina"
 											onClick={(e) => handleClickIcono(e, 'nubeandinaPortal')}
 										>
 											<div className={styles.iconoAppImagen}>
@@ -1358,8 +1437,25 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 										</button>
 										<button
 											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'nubeandinaAdministracion' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="nubeandinaAdministracion"
+											aria-label="Administración NubeAndina"
+											onClick={(e) =>
+												handleClickIcono(e, 'nubeandinaAdministracion')
+											}
+										>
+											<div className={styles.iconoAppImagen}>
+												<ClipboardList size={48} color="#c4d0df" />
+											</div>
+											<span className={styles.iconoAppNombre}>
+												Administración NubeAndina
+											</span>
+										</button>
+										<button
+											type="button"
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'nubeandinaVsCode' ? styles.iconoAppSeleccionado : ''}`}
 											data-app-id="nubeandinaVsCode"
+											aria-label="Visual Studio Code"
 											onClick={(e) => handleClickIcono(e, 'nubeandinaVsCode')}
 										>
 											<div className={styles.iconoAppImagen}>
@@ -1373,6 +1469,20 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											<span className={styles.iconoAppNombre}>
 												Visual Studio Code
 											</span>
+										</button>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'nubeandinaDespliegue' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="nubeandinaDespliegue"
+											aria-label="Despliegue"
+											onClick={(e) =>
+												handleClickIcono(e, 'nubeandinaDespliegue')
+											}
+										>
+											<div className={styles.iconoAppImagen}>
+												<Server size={48} color="#c4d0df" />
+											</div>
+											<span className={styles.iconoAppNombre}>Despliegue</span>
 										</button>
 									</>
 								) : null}

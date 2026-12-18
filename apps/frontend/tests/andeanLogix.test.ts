@@ -107,6 +107,40 @@ describe('AndeanLogix local case store', () => {
 		expect(instance.getSnapshot().state.savedRevision).toBeNull()
 	})
 
+	it('keeps drafts while Despliegue starts, stops and loads a saved change', async () => {
+		const { instance } = store()
+		await instance.run({
+			kind: 'select_draft',
+			config: REFERENCE,
+			label: 'Sesión y política del servicio',
+		})
+		await instance.run({ kind: 'save_revision' })
+		expect(instance.getSnapshot().state.savedRevision?.id).toBe('R1')
+		expect(instance.getSnapshot().state.appliedRevision.id).toBe('R0')
+		await instance.run({ kind: 'restart_service' })
+		expect(instance.getSnapshot().state.appliedRevision.id).toBe('R1')
+		expect(instance.getSnapshot().state.savedRevision).toBeNull()
+		await instance.run({ kind: 'stop_service' })
+		expect(instance.getSnapshot().state.serviceStatus).toBe('stopped')
+		await instance.run({
+			kind: 'select_draft',
+			config: { ...REFERENCE, guard: 'session_only' },
+			label: 'Borrador',
+		})
+		await instance.run({ kind: 'start_service' })
+		expect(instance.getSnapshot().state.serviceStatus).toBe('running')
+		expect(instance.getSnapshot().state.draftRevision?.config.guard).toBe(
+			'session_only',
+		)
+		await instance.run({
+			kind: 'mark_material_seen',
+			materialId: 'al:admin:envios',
+		})
+		expect(instance.getSnapshot().state.materialsSeen).toEqual([
+			'al:admin:envios',
+		])
+	})
+
 	it('rejects saving without a draft and discarding without a draft', async () => {
 		const { instance } = store()
 		await expect(instance.run({ kind: 'save_revision' })).rejects.toThrow(
@@ -138,7 +172,7 @@ describe('AndeanLogix local case store', () => {
 		expect(review?.conditions.map((condition) => condition.status)).toEqual([
 			'met',
 			'not_met',
-			'not_met',
+			'met',
 			'met',
 			'met',
 		])

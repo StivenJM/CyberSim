@@ -27,7 +27,7 @@ Las rutas abreviadas de sistemas se localizan desde [motor ECS](simulacion-ecs.m
 |---|---|---|---|
 | andinapay-clave-expuesta | AndinaPay / AP-IR-01, zona Operaciones | AP-DATA-01, AP-KEYS-01 | Repositorio, banco criptográfico, respuesta de claves |
 | bibliotecaviva-consultas-seguras | TI de BibliotecaViva / Estación de Análisis | Servidor de Aplicación; base de datos lógica | Editor de cambios confiables, historial/SQL, permisos y errores |
-| talentoandino-cargas-seguras | TalentoAndino / Estación de Análisis | Servidor de Aplicación; almacenamiento lógico | Solicitudes de carga, almacenamiento/cuarentena, configuración de entrega |
+| talentoandino-cargas-seguras | TalentoAndino / Estación de Análisis | Servidor de Aplicación; almacenamiento lógico | Recepción de documentos, almacenamiento privado, descarga autorizada y cuarentena |
 | andeanlogix-funciones-criticas | AndeanLogix / Estación de Análisis | Servidor de Aplicación; portal público y panel interno | Constructor de peticiones, sesiones/roles, mapa de rutas/red |
 | nubeandina-sesiones-no-confiables | NubeAndina / Estación de Análisis | Servidor de Aplicación; almacén de sesión lógico | Inspector de payload, flujo de restauración, dependencias/almacén de sesión |
 

@@ -65,7 +65,7 @@ const SEEDS: readonly ExerciseSeed[] = [
 		slug: 'talentoandino-cargas-seguras',
 		titulo: 'TalentoAndino: archivos inesperados',
 		descripcion:
-			'Reclutamiento encontró archivos que no reconoce. Investiga qué ocurrió y comprueba que las postulaciones válidas sigan funcionando.',
+			'Reclutamiento encontró archivos que requieren revisión y dejó los nuevos envíos en espera. Investiga qué ocurrió, trata los archivos sospechosos y restablece la recepción de documentos válidos.',
 		zona: 'TalentoAndino · Estación de Análisis',
 		dispositivo: 'PC de TalentoAndino',
 		fases: TA_PHASES.map((phase) => phase.name),
@@ -262,7 +262,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 					seed.id * 100,
 					TipoDispositivo.WORKSTATION,
 					'PC de TalentoAndino',
-					'Correo, Portal TalentoAndino y Visual Studio Code',
+					'Correo, Mis archivos, Portal TalentoAndino, Administración TalentoAndino, Visual Studio Code y Despliegue',
 					{ x: 0, y: 0, z: 0, rotacionY: 0 },
 					[redDeCaso],
 				),

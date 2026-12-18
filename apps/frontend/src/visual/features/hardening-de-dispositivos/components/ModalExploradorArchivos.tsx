@@ -27,6 +27,17 @@ const tipoLabels: Record<string, string> = {
 	[TipoActivo.GENERICO]: 'Archivo',
 }
 
+export interface ExploradorArchivo extends Activo {
+	readonly id: string
+	readonly sizeLabel?: string
+	readonly typeLabel?: string
+}
+
+export interface ExploradorSeleccion {
+	readonly seleccionadoId: string | null
+	readonly onSeleccionar: (archivo: ExploradorArchivo) => void
+}
+
 function getExtension(tipo: TipoActivo): string {
 	return extensiones[tipo] ?? '.txt'
 }
@@ -46,7 +57,8 @@ const pesoBasePorTipo: Record<string, number> = {
 	[TipoActivo.GENERICO]: 512,
 }
 
-function calcularTamanio(activo: Activo): string {
+function calcularTamanio(activo: ExploradorArchivo): string {
+	if (activo.sizeLabel) return activo.sizeLabel
 	const tipo = activo.tipo ?? TipoActivo.GENERICO
 	const base = pesoBasePorTipo[tipo] ?? 512
 	const contenido = (activo.contenido?.length ?? 0) * 2
@@ -182,32 +194,19 @@ const SIDEBAR_FOLDERS = [
 	{ id: 'videos', label: 'Videos' },
 ]
 
-export default function ModalExploradorArchivos() {
-	const [activos, setActivos] = useState<Activo[]>([])
-	const [activoSeleccionado, setActivoSeleccionado] = useState<Activo | null>(
-		null,
-	)
-	const { entidadSeleccionadaId } = useEscenario()
-	const { escenarioController } = useECSSceneContext()
-	const isLinux = useOSTheme() === 'linux'
-
-	useEffect(() => {
-		if (entidadSeleccionadaId !== null) {
-			const activosDispositivo = escenarioController.getActivosDeDispositivo(
-				entidadSeleccionadaId,
-			)
-			if (activosDispositivo) {
-				setActivos([...activosDispositivo])
-				if (activosDispositivo.length > 0) {
-					setActivoSeleccionado(activosDispositivo[0])
-				}
-			}
-		}
-	}, [entidadSeleccionadaId, escenarioController])
-
+function ExploradorArchivosVista({
+	archivos,
+	activoSeleccionado,
+	onSeleccionar,
+	isLinux,
+}: {
+	readonly archivos: readonly ExploradorArchivo[]
+	readonly activoSeleccionado: ExploradorArchivo | null
+	readonly onSeleccionar: (archivo: ExploradorArchivo) => void
+	readonly isLinux: boolean
+}) {
 	return (
 		<div className={`${styles.contenedor} ${isLinux ? styles.linux : ''}`}>
-			{/* Address bar */}
 			<div className={styles.addressBar}>
 				<div className={styles.navButtons}>
 					<span className={styles.navBtn}>
@@ -231,9 +230,7 @@ export default function ModalExploradorArchivos() {
 				</div>
 			</div>
 
-			{/* Main body */}
 			<div className={styles.body}>
-				{/* Sidebar */}
 				<div className={styles.sidebar}>
 					<div className={styles.sidebarSection}>
 						<div className={styles.sidebarItem}>
@@ -254,9 +251,8 @@ export default function ModalExploradorArchivos() {
 					</div>
 				</div>
 
-				{/* File list */}
 				<div className={styles.filePanel}>
-					{activos.length === 0 ? (
+					{archivos.length === 0 ? (
 						<div className={styles.sinArchivos}>
 							<svg
 								width="28"
@@ -278,14 +274,16 @@ export default function ModalExploradorArchivos() {
 								<span className={styles.colTamanio}>Tamaño</span>
 							</div>
 							<div className={styles.listaArchivos}>
-								{activos.map((activo) => {
+								{archivos.map((activo) => {
 									const tipo = activo.tipo ?? TipoActivo.GENERICO
+									const selected = activoSeleccionado?.id === activo.id
 									return (
 										<div
-											key={activo.nombre}
-											className={`${styles.itemArchivo} ${activoSeleccionado?.nombre === activo.nombre ? styles.seleccionado : ''}`}
-											onClick={() => setActivoSeleccionado(activo)}
+											key={activo.id}
+											className={`${styles.itemArchivo} ${selected ? styles.seleccionado : ''}`}
+											onClick={() => onSeleccionar(activo)}
 											role="button"
+											aria-pressed={selected}
 											tabIndex={0}
 											onKeyDown={(event) => {
 												if (
@@ -293,7 +291,7 @@ export default function ModalExploradorArchivos() {
 													(event.key === 'Enter' || event.key === ' ')
 												) {
 													event.preventDefault()
-													event.currentTarget.click()
+													onSeleccionar(activo)
 												}
 											}}
 										>
@@ -309,7 +307,7 @@ export default function ModalExploradorArchivos() {
 												</span>
 											</span>
 											<span className={styles.colTipo}>
-												{getTipoLabel(tipo)}
+												{activo.typeLabel ?? getTipoLabel(tipo)}
 											</span>
 											<span className={styles.colTamanio}>
 												{calcularTamanio(activo)}
@@ -322,7 +320,6 @@ export default function ModalExploradorArchivos() {
 					)}
 				</div>
 
-				{/* Preview panel */}
 				<div className={styles.previewPanel}>
 					{activoSeleccionado ? (
 						<div className={styles.visorDocumento}>
@@ -348,10 +345,9 @@ export default function ModalExploradorArchivos() {
 				</div>
 			</div>
 
-			{/* Status bar */}
 			<div className={styles.statusBar}>
 				<span>
-					{activos.length} elemento{activos.length !== 1 ? 's' : ''}
+					{archivos.length} elemento{archivos.length !== 1 ? 's' : ''}
 				</span>
 				{activoSeleccionado && (
 					<>
@@ -366,4 +362,94 @@ export default function ModalExploradorArchivos() {
 			</div>
 		</div>
 	)
+}
+
+function ExploradorConArchivos({
+	archivos,
+	seleccion,
+	isLinux,
+}: {
+	readonly archivos: readonly ExploradorArchivo[]
+	readonly seleccion?: ExploradorSeleccion
+	readonly isLinux: boolean
+}) {
+	const [internalSelectedId, setInternalSelectedId] = useState<string | null>(
+		() => archivos[0]?.id ?? null,
+	)
+	useEffect(() => {
+		if (seleccion) return
+		setInternalSelectedId((current) =>
+			current && archivos.some((entry) => entry.id === current)
+				? current
+				: (archivos[0]?.id ?? null),
+		)
+	}, [archivos, seleccion])
+	const selectedId = seleccion ? seleccion.seleccionadoId : internalSelectedId
+	const activoSeleccionado =
+		archivos.find((entry) => entry.id === selectedId) ?? null
+	return (
+		<ExploradorArchivosVista
+			archivos={archivos}
+			activoSeleccionado={activoSeleccionado}
+			onSeleccionar={(archivo) => {
+				if (seleccion) seleccion.onSeleccionar(archivo)
+				else setInternalSelectedId(archivo.id)
+			}}
+			isLinux={isLinux}
+		/>
+	)
+}
+
+function ExploradorDispositivo({ isLinux }: { readonly isLinux: boolean }) {
+	const [activos, setActivos] = useState<readonly ExploradorArchivo[]>([])
+	const [selectedId, setSelectedId] = useState<string | null>(null)
+	const { entidadSeleccionadaId } = useEscenario()
+	const { escenarioController } = useECSSceneContext()
+
+	useEffect(() => {
+		if (entidadSeleccionadaId !== null) {
+			const activosDispositivo = escenarioController.getActivosDeDispositivo(
+				entidadSeleccionadaId,
+			)
+			if (activosDispositivo) {
+				const mapped = activosDispositivo.map((activo, index) => ({
+					...activo,
+					id: `${activo.nombre}:${index}`,
+				}))
+				setActivos(mapped)
+				setSelectedId(mapped[0]?.id ?? null)
+			}
+		}
+	}, [entidadSeleccionadaId, escenarioController])
+
+	return (
+		<ExploradorArchivosVista
+			archivos={activos}
+			activoSeleccionado={
+				activos.find((entry) => entry.id === selectedId) ?? null
+			}
+			onSeleccionar={(archivo) => setSelectedId(archivo.id)}
+			isLinux={isLinux}
+		/>
+	)
+}
+
+export default function ModalExploradorArchivos({
+	archivos,
+	seleccion,
+}: {
+	readonly archivos?: readonly ExploradorArchivo[]
+	readonly seleccion?: ExploradorSeleccion
+} = {}) {
+	const isLinux = useOSTheme() === 'linux'
+	if (archivos) {
+		return (
+			<ExploradorConArchivos
+				archivos={archivos}
+				seleccion={seleccion}
+				isLinux={isLinux}
+			/>
+		)
+	}
+	return <ExploradorDispositivo isLinux={isLinux} />
 }

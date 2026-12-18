@@ -7,7 +7,31 @@
 	width: 100%;
 	height: 100%;
 	overflow: hidden;
+	container-type: inline-size;
 	background: #191919;
+}
+
+@container (max-width: 760px) {
+	.sidebar,
+	.previewPanel {
+		display: none;
+	}
+
+	.filePanel {
+		border-right: 0;
+	}
+}
+
+@container (max-width: 420px) {
+	.itemArchivo .colTipo,
+	.columnHeaders .colTipo {
+		display: none;
+	}
+
+	.itemArchivo .colTamanio,
+	.columnHeaders .colTamanio {
+		width: 58px;
+	}
 }
 
 /* ── Address bar ── */

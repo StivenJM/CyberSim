@@ -1,4 +1,4 @@
-import { Mail, Server, Upload } from 'lucide-react'
+import { Mail, Server } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { TipoDispositivo } from '../../../../shared/types/DeviceEnums'
 import type { Dispositivo } from '../../../../shared/types/EscenarioTypes'
@@ -57,13 +57,16 @@ import {
 	subscribeNdWindowRequests,
 } from '../../nubeandina/windowRequests'
 import ModalVPNCliente from '../../simulacion-redes/components/ModalVPNCliente'
+import { TalentoAndinoAdministracionWindow } from '../../talentoandino/components/TalentoAndinoAdministracionWindow'
+import { TalentoAndinoDespliegueWindow } from '../../talentoandino/components/TalentoAndinoDespliegueWindow'
 import { TalentoAndinoMailWindow } from '../../talentoandino/components/TalentoAndinoMailWindow'
 import { TalentoAndinoPortalWindow } from '../../talentoandino/components/TalentoAndinoPortalWindow'
 import { TalentoAndinoVsCodeWindow } from '../../talentoandino/components/TalentoAndinoVsCodeWindow'
+import { TA_PC_FILES } from '../../talentoandino/data/pcFiles'
 import {
 	consumeTaWindowRequest,
 	subscribeTaWindowRequests,
-	type TaPortalView,
+	type TaAdministracionView,
 } from '../../talentoandino/windowRequests'
 import ModalApps from '../components/ModalApps'
 import ModalConsola from '../components/ModalConsola'
@@ -86,10 +89,27 @@ import { useAppsDispositivo, useDispositivos } from '../hooks'
 //import SistemaOpIcon from "../../../common/icons/SistemaOpIcon";
 import styles from '../styles/Dispositivos.module.css'
 
+const talentoAndinoPortalIcon = '/assets/pictures/talentoandino-portal.png'
+const talentoAndinoAdministrationIcon =
+	'/assets/pictures/talentoandino-administracion.png'
+
+const TALENTO_ANDINO_DESKTOP_THEMES: Readonly<Record<string, string>> = {
+	'Servidor Talento': styles.escritorioTalentoServidor,
+	'Datos Talento': styles.escritorioTalentoDatos,
+	'Respaldo Talento': styles.escritorioTalentoRespaldo,
+	'Soporte Talento': styles.escritorioTalentoSoporte,
+}
+
 function getDesktopThemeClass(
 	osCategory: OSCategory,
 	tipo?: TipoDispositivo,
+	talentoAndino = false,
+	deviceName?: string,
 ): string {
+	if (talentoAndino && deviceName) {
+		const talentoTheme = TALENTO_ANDINO_DESKTOP_THEMES[deviceName]
+		if (talentoTheme) return talentoTheme
+	}
 	const isServer = tipo === TipoDispositivo.SERVER
 	switch (osCategory) {
 		case 'windows':
@@ -114,6 +134,37 @@ function getTaskbarThemeClass(osCategory: OSCategory): string {
 	}
 }
 
+const TUTORIAL_EXAMPLE_APPS = [
+	{ id: 'estePC', label: 'Este PC', icon: <EstePCIcon size={48} /> },
+	{ id: 'archivos', label: 'Archivos', icon: <FileExplorerIcon size={48} /> },
+	{ id: 'apps', label: 'Apps', icon: <AppStoreIcon size={48} /> },
+	{
+		id: 'configuracion',
+		label: 'Configuracion',
+		icon: <ConfiguracionIcon size={48} />,
+	},
+	{ id: 'vpn', label: 'VPN', icon: <VPNAppIcon size={48} /> },
+	{ id: 'consola', label: 'Consola', icon: <ConsolaIcon size={48} /> },
+] as const
+
+function SecondaryTalentoDesktopApps() {
+	return (
+		<>
+			{TUTORIAL_EXAMPLE_APPS.map((app) => (
+				<div
+					key={app.id}
+					className={`${styles.iconoApp} ${styles.iconoAppEstatico}`}
+					data-example-app={app.id}
+					aria-hidden="true"
+				>
+					<div className={styles.iconoAppImagen}>{app.icon}</div>
+					<span className={styles.iconoAppNombre}>{app.label}</span>
+				</div>
+			))}
+		</>
+	)
+}
+
 type VentanaId =
 	| 'estePC'
 	| 'archivos'
@@ -136,6 +187,8 @@ type VentanaId =
 	| 'bibliotecavivaDespliegue'
 	| 'talentoandinoCorreo'
 	| 'talentoandinoPortal'
+	| 'talentoandinoAdministracion'
+	| 'talentoandinoDespliegue'
 	| 'talentoandinoVsCode'
 	| 'andeanlogixCorreo'
 	| 'andeanlogixPortal'
@@ -175,7 +228,8 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	const [ordenZ, setOrdenZ] = useState<VentanaId[]>([])
 	const [snapPreviewZone, setSnapPreviewZone] = useState<SnapZone>(null)
 	const [bvPortalView, setBvPortalView] = useState<BvPortalView>('loans')
-	const [taPortalView, setTaPortalView] = useState<TaPortalView>('applications')
+	const [taAdministracionView, setTaAdministracionView] =
+		useState<TaAdministracionView>('files')
 	const [alPortalView, setAlPortalView] = useState<AlPortalView>('tracking')
 	const [ndPortalView, setNdPortalView] = useState<NdPortalView>('sessions')
 	const ultimoClick = useRef<{ id: VentanaId; time: number } | null>(null)
@@ -387,6 +441,14 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	}
 
 	if (isTalentoAndinoCase && isTalentoPc) {
+		const archivosConfig = ventanasConfig.find(
+			(entry) => entry.id === 'archivos',
+		)
+		if (archivosConfig) {
+			archivosConfig.contenido = (
+				<ModalExploradorArchivos archivos={TA_PC_FILES} />
+			)
+		}
 		ventanasConfig.push(
 			{
 				id: 'talentoandinoCorreo',
@@ -398,14 +460,30 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 			{
 				id: 'talentoandinoPortal',
 				titulo: 'Portal TalentoAndino',
-				icono: <Upload size={14} />,
-				contenido: (
-					<TalentoAndinoPortalWindow
-						view={taPortalView}
-						onViewChange={setTaPortalView}
+				icono: (
+					<img src={talentoAndinoPortalIcon} alt="" width={14} height={14} />
+				),
+				contenido: <TalentoAndinoPortalWindow />,
+				posicionInicial: { x: 50, y: 30 },
+			},
+			{
+				id: 'talentoandinoAdministracion',
+				titulo: 'Administración TalentoAndino',
+				icono: (
+					<img
+						src={talentoAndinoAdministrationIcon}
+						alt=""
+						width={14}
+						height={14}
 					/>
 				),
-				posicionInicial: { x: 50, y: 30 },
+				contenido: (
+					<TalentoAndinoAdministracionWindow
+						view={taAdministracionView}
+						onViewChange={setTaAdministracionView}
+					/>
+				),
+				posicionInicial: { x: 55, y: 35 },
 			},
 			{
 				id: 'talentoandinoVsCode',
@@ -420,6 +498,13 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				),
 				contenido: <TalentoAndinoVsCodeWindow />,
 				posicionInicial: { x: 60, y: 40 },
+			},
+			{
+				id: 'talentoandinoDespliegue',
+				titulo: 'Despliegue',
+				icono: <Server size={14} />,
+				contenido: <TalentoAndinoDespliegueWindow />,
+				posicionInicial: { x: 70, y: 50 },
 			},
 		)
 	}
@@ -587,12 +672,17 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		openPending()
 		return unsubscribe
 	}, [])
+	const isTalentoCaseRef = useRef(isTalentoAndinoCase)
+	isTalentoCaseRef.current = isTalentoAndinoCase
+	const isTalentoPcRef = useRef(isTalentoPc)
+	isTalentoPcRef.current = isTalentoPc
 	useEffect(() => {
 		const openPending = () => {
 			const request = consumeTaWindowRequest()
 			if (!request) return
-			if (request.window === 'talentoandinoPortal') {
-				setTaPortalView(request.view ?? 'applications')
+			if (!isTalentoCaseRef.current || !isTalentoPcRef.current) return
+			if (request.window === 'talentoandinoAdministracion') {
+				setTaAdministracionView(request.view ?? 'files')
 			}
 			abrirVentanaRef.current(request.window)
 		}
@@ -773,7 +863,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 					)}
 
 					<div
-						className={`${styles.escritorio} ${getDesktopThemeClass(osCategory, dispositivoSeleccionado?.tipo)}`}
+						className={`${styles.escritorio} ${getDesktopThemeClass(osCategory, dispositivoSeleccionado?.tipo, isTalentoAndinoCase, dispositivoSeleccionado?.nombre)}`}
 						data-annotation-mode={registry?.annotationMode ? 'true' : undefined}
 					>
 						{!embedded && (
@@ -1065,6 +1155,11 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 										</button>
 									</>
 								) : null}
+								{isTalentoAndinoCase &&
+								dispositivoSeleccionado &&
+								!isTalentoPc ? (
+									<SecondaryTalentoDesktopApps />
+								) : null}
 								{isTalentoAndinoCase && isTalentoPc ? (
 									<>
 										<button
@@ -1082,17 +1177,62 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 										</button>
 										<button
 											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'archivos' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="archivos"
+											aria-label="Mis archivos"
+											onClick={(e) => handleClickIcono(e, 'archivos')}
+										>
+											<div className={styles.iconoAppImagen}>
+												<FileExplorerIcon size={48} />
+											</div>
+											<span className={styles.iconoAppNombre}>
+												Mis archivos
+											</span>
+										</button>
+										<button
+											type="button"
 											className={`${styles.iconoApp} ${iconoSeleccionado === 'talentoandinoPortal' ? styles.iconoAppSeleccionado : ''}`}
 											data-app-id="talentoandinoPortal"
+											aria-label="Portal TalentoAndino"
 											onClick={(e) =>
 												handleClickIcono(e, 'talentoandinoPortal')
 											}
 										>
-											<div className={styles.iconoAppImagen}>
-												<Upload size={48} color="#7aa7ea" />
+											<div
+												className={`${styles.iconoAppImagen} ${styles.iconoAppImagenPlana}`}
+											>
+												<img
+													src={talentoAndinoPortalIcon}
+													alt=""
+													width={48}
+													height={48}
+												/>
 											</div>
 											<span className={styles.iconoAppNombre}>
 												Portal TalentoAndino
+											</span>
+										</button>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'talentoandinoAdministracion' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="talentoandinoAdministracion"
+											aria-label="Administración TalentoAndino"
+											onClick={(e) =>
+												handleClickIcono(e, 'talentoandinoAdministracion')
+											}
+										>
+											<div
+												className={`${styles.iconoAppImagen} ${styles.iconoAppImagenPlana}`}
+											>
+												<img
+													src={talentoAndinoAdministrationIcon}
+													alt=""
+													width={48}
+													height={48}
+												/>
+											</div>
+											<span className={styles.iconoAppNombre}>
+												Administración TalentoAndino
 											</span>
 										</button>
 										<button
@@ -1114,6 +1254,20 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											<span className={styles.iconoAppNombre}>
 												Visual Studio Code
 											</span>
+										</button>
+										<button
+											type="button"
+											className={`${styles.iconoApp} ${iconoSeleccionado === 'talentoandinoDespliegue' ? styles.iconoAppSeleccionado : ''}`}
+											data-app-id="talentoandinoDespliegue"
+											aria-label="Despliegue"
+											onClick={(e) =>
+												handleClickIcono(e, 'talentoandinoDespliegue')
+											}
+										>
+											<div className={styles.iconoAppImagen}>
+												<Server size={48} color="#c4d0df" />
+											</div>
+											<span className={styles.iconoAppNombre}>Despliegue</span>
 										</button>
 									</>
 								) : null}

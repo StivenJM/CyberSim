@@ -13,31 +13,38 @@ import {
 import type { ExerciseReport } from '../core.js'
 import {
 	applyTalentoAndino,
-	createTalentoAndinoState,
+	emptyTaDocumentState,
 	evaluateTalentoAndinoReview,
+	sameTaDocumentState,
 	TA_ANALYZER_SCOPE,
 	TA_FIXTURES,
 	TA_FIXTURES_VERSION,
 	TA_FLOW_VERSION,
 	TA_LEGACY,
+	TA_LEGACY_FLOW_VERSION,
 	TA_LIMITS,
 	TA_POLICY_INITIAL,
+	TA_RECEPTION_INITIAL,
 	TA_REVIEW_CONDITIONS,
 	TA_REVIEW_INCIDENT_SUMMARY,
 	TA_REVIEW_VERSION,
 	TA_VERIFIER_VERSION,
 	type TaActor,
 	type TaChannel,
+	type TaDocumentState,
 	type TaField,
 	type TaInventoryAction,
 	type TaInventoryKind,
 	type TaObject,
 	type TaPolicy,
 	type TaProfile,
+	type TaReceptionStrategy,
 	type TaReviewConditionResult,
 	type TaReviewIncident,
 	type TaState,
-	talentoAndinoStateFor,
+	talentoAndinoStateForRevision,
+	taReceptionRevisionLabel,
+	taValueIsReception,
 	verifyTalentoAndino,
 } from './model.js'
 
@@ -57,7 +64,7 @@ export interface TaAnalysisStep {
 	readonly retrievable: boolean | null
 	readonly body: string | null
 	readonly interpretation: string | null
-	readonly final: 'admitted' | 'rejected' | 'none' | null
+	readonly final: 'admitted' | 'rejected' | 'pending_review' | 'none' | null
 	readonly reason: string | null
 }
 
@@ -102,16 +109,20 @@ export interface TaExecution {
 export interface TaRevision {
 	readonly id: string
 	readonly number: number
-	readonly policy: TaPolicy
-	readonly inventory: readonly TaInventoryAction[]
+	/** Current flow: only the reception decision is configurable. */
+	readonly reception?: TaReceptionStrategy
+	/** Historical flow-2 policy representation. */
+	readonly policy?: TaPolicy
+	readonly inventory?: readonly TaInventoryAction[]
 	readonly label: string
 	readonly savedAt: string
 	readonly appliedAt: string | null
 }
 
 export interface TaDraft {
-	readonly policy: TaPolicy
-	readonly inventory: readonly TaInventoryAction[]
+	readonly reception?: TaReceptionStrategy
+	readonly policy?: TaPolicy
+	readonly inventory?: readonly TaInventoryAction[]
 	readonly updatedAt: string
 }
 
@@ -128,6 +139,16 @@ export interface TaTestDraft {
 	readonly cannotInterpret: boolean
 }
 
+export type TaDocumentActionKind = 'isolate' | 'delete' | 'migrate'
+
+export interface TaDocumentEvent {
+	readonly id: string
+	readonly documentId: string
+	readonly documentName: string
+	readonly action: TaDocumentActionKind
+	readonly at: string
+}
+
 export interface TaAnalysisDraft {
 	readonly fixtureId: string
 	readonly actor: TaActor
@@ -141,7 +162,7 @@ export interface TaAnalysisDraft {
 	readonly body: string | null
 	readonly interpreted: string | null
 	readonly resolved: boolean
-	readonly final: 'admitted' | 'rejected' | null
+	readonly final: 'admitted' | 'rejected' | 'pending_review' | null
 	readonly reference: string | null
 	readonly reason: string | null
 	readonly steps: readonly TaAnalysisStep[]
@@ -171,6 +192,8 @@ export interface TaReview {
 	readonly appliedRevisionNumber: number
 	readonly savedRevisionId: string | null
 	readonly configurationSignature: string
+	/** Document treatment observed when the review ran. Absent in historic reviews. */
+	readonly documentState?: TaDocumentState
 	readonly conditions: readonly TaReviewConditionResult[]
 	readonly incidents: readonly TaReviewIncident[]
 	readonly revision: number
@@ -216,6 +239,9 @@ export interface TalentoAndinoCaseState {
 	readonly artifactSubmitted: boolean
 	readonly reportSubmitted: boolean
 	readonly technicalFailure: string | null
+	readonly serviceStatus: 'running' | 'stopped'
+	readonly documentState: TaDocumentState
+	readonly documentEvents: readonly TaDocumentEvent[]
 }
 
 export interface TalentoAndinoCaseWork {
@@ -249,6 +275,16 @@ export interface TalentoAndinoCaseSnapshot {
 }
 
 export const TA_INITIAL_REVISION: TaRevision = {
+	id: 'R0',
+	number: 0,
+	reception: TA_RECEPTION_INITIAL,
+	label: taReceptionRevisionLabel(TA_RECEPTION_INITIAL),
+	savedAt: '2026-10-20T13:20:00Z',
+	appliedAt: null,
+}
+
+/** Historical flow-2 initial revision kept for reading old attempts. */
+export const TA_LEGACY_INITIAL_REVISION: TaRevision = {
 	id: 'R0',
 	number: 0,
 	policy: TA_POLICY_INITIAL,
@@ -293,6 +329,9 @@ export function createTalentoAndinoCaseState(): TalentoAndinoCaseState {
 		artifactSubmitted: false,
 		reportSubmitted: false,
 		technicalFailure: null,
+		serviceStatus: 'running',
+		documentState: emptyTaDocumentState(),
+		documentEvents: [],
 	}
 }
 
@@ -325,19 +364,39 @@ export function taRevisionLabel(revision: Pick<TaRevision, 'number'>): string {
 		: `Versión ${revision.number}`
 }
 
+export function taRevisionUsesReception(revision: TaRevision): boolean {
+	return revision.reception !== undefined
+}
+
+export function taRevisionDisplayLabel(revision: TaRevision): string {
+	return revision.reception !== undefined
+		? taReceptionRevisionLabel(revision.reception)
+		: revision.label
+}
+
 export function taReviewConfigurationSignature(
-	appliedRevision: Pick<TaRevision, 'id' | 'number' | 'policy' | 'inventory'>,
+	appliedRevision: Pick<
+		TaRevision,
+		'id' | 'number' | 'reception' | 'policy' | 'inventory'
+	>,
 	savedRevisionId: string | null,
 ): string {
-	return computeAttemptContentHash({
-		appliedRevisionId: appliedRevision.id,
-		appliedRevisionNumber: appliedRevision.number,
-		appliedPolicy: appliedRevision.policy,
-		appliedInventory: appliedRevision.inventory,
-		savedRevisionId,
-	})
-		.replace('sha256:', '')
-		.slice(0, 16)
+	const payload =
+		appliedRevision.reception !== undefined
+			? {
+					appliedRevisionId: appliedRevision.id,
+					appliedRevisionNumber: appliedRevision.number,
+					appliedReception: appliedRevision.reception,
+					savedRevisionId,
+				}
+			: {
+					appliedRevisionId: appliedRevision.id,
+					appliedRevisionNumber: appliedRevision.number,
+					appliedPolicy: appliedRevision.policy,
+					appliedInventory: appliedRevision.inventory,
+					savedRevisionId,
+				}
+	return computeAttemptContentHash(payload).replace('sha256:', '').slice(0, 16)
 }
 
 export function isTaReviewCurrent(
@@ -352,22 +411,24 @@ export function isTaReviewCurrent(
 		review.appliedRevisionNumber === state.appliedRevision.number &&
 		review.savedRevisionId === savedRevisionId &&
 		review.configurationSignature ===
-			taReviewConfigurationSignature(state.appliedRevision, savedRevisionId)
+			taReviewConfigurationSignature(state.appliedRevision, savedRevisionId) &&
+		sameTaDocumentState(review.documentState, state.documentState)
 	)
 }
 
 export function taDomainState(
 	revision: TaRevision = TA_INITIAL_REVISION,
+	documentState?: TaDocumentState,
 ): TaState {
-	return talentoAndinoStateFor(revision.policy, revision.inventory)
+	return talentoAndinoStateForRevision(revision, documentState)
 }
 
 export function taInventoryVersion(
 	revision: TaRevision = TA_INITIAL_REVISION,
 ): string {
-	return revision.inventory.length === 0
-		? 'inventario-inicial'
-		: revision.inventory.join('|')
+	if (revision.reception !== undefined) return `recepcion:${revision.reception}`
+	const inventory = revision.inventory ?? []
+	return inventory.length === 0 ? 'inventario-inicial' : inventory.join('|')
 }
 
 export function taInventoryLabel(action: TaInventoryAction): string {
@@ -385,7 +446,7 @@ export function taSyntheticPendingState(
 		readonly revoked: boolean
 	},
 ): TaState {
-	const base = createTalentoAndinoState(revision.policy)
+	const base = talentoAndinoStateForRevision(revision)
 	return {
 		...base,
 		pending: [
@@ -510,6 +571,17 @@ export function runTalentoAndinoUpload(options: {
 	const pending = resolved.state.pending.find(
 		(entry) => entry.handle === handle,
 	)
+	if (pending?.resolved?.kind === 'pending_review') {
+		return {
+			...base,
+			admitted: null,
+			rejected: null,
+			reason: pending.resolved.reason,
+			handle,
+			field: fixture.field,
+			originalName: fixture.originalName,
+		}
+	}
 	if (pending?.resolved?.kind === 'rejected') {
 		return {
 			...base,
@@ -628,9 +700,15 @@ export function runTalentoAndinoAnalysis(options: {
 			? 'admitted'
 			: pending?.resolved?.kind === 'rejected'
 				? 'rejected'
-				: 'none'
+				: pending?.resolved?.kind === 'pending_review'
+					? 'pending_review'
+					: 'none'
 	const reason =
-		pending?.resolved?.kind === 'rejected' ? pending.resolved.reason : null
+		pending?.resolved?.kind === 'rejected' ||
+		pending?.resolved?.kind === 'pending_review'
+			? pending.resolved.reason
+			: null
+	const pendingReview = resolvedKind === 'pending_review'
 	const steps: TaAnalysisStep[] = [
 		{
 			label: 'Recepción de la carga',
@@ -665,8 +743,8 @@ export function runTalentoAndinoAnalysis(options: {
 	]
 	return {
 		...base,
-		admitted: resolvedKind === 'admitted',
-		rejected: resolvedKind === 'rejected',
+		admitted: pendingReview ? null : resolvedKind === 'admitted',
+		rejected: pendingReview ? null : resolvedKind === 'rejected',
 		reason,
 		handle,
 		steps,
@@ -749,14 +827,20 @@ export function taObservedResultLabel(observed: TaObserved): string {
 	if (observed.technicalError) return 'Fallo técnico'
 	if (observed.kind === 'inspect') return 'Inspección'
 	if (observed.reason === 'browser_blocked') return 'Bloqueado por el navegador'
-	if (observed.kind === 'analysis')
-		return observed.steps.at(-1)?.final === 'rejected'
-			? 'Rechazado al concluir'
-			: observed.steps.at(-1)?.final === 'admitted'
-				? 'Admitido al concluir'
-				: 'Sin concluir'
+	if (observed.kind === 'analysis') {
+		const final = observed.steps.at(-1)?.final
+		if (final === 'rejected') return 'Rechazado al concluir'
+		if (final === 'admitted') return 'Admitido al concluir'
+		if (final === 'pending_review') return 'Pendiente de revisión'
+		return 'Sin concluir'
+	}
 	if (observed.denied) return 'Denegado'
 	if (observed.rejected) return 'Rechazado'
+	if (
+		observed.reason === 'pending_review' ||
+		observed.reason === 'requires_review'
+	)
+		return 'Pendiente de revisión'
 	if (observed.admitted) return 'Admitido'
 	return 'Sin resultado'
 }
@@ -901,39 +985,115 @@ function validPolicy(value: unknown): value is TaPolicy {
 }
 
 function validRevision(value: unknown): value is TaRevision {
+	if (
+		!isCaseObject(value) ||
+		typeof value.id !== 'string' ||
+		value.id.length > 20 ||
+		!Number.isSafeInteger(value.number) ||
+		Number(value.number) < 0 ||
+		typeof value.label !== 'string' ||
+		value.label.length > 120 ||
+		typeof value.savedAt !== 'string' ||
+		!Number.isFinite(Date.parse(value.savedAt)) ||
+		!(
+			value.appliedAt === null ||
+			(typeof value.appliedAt === 'string' &&
+				Number.isFinite(Date.parse(value.appliedAt)))
+		)
+	)
+		return false
+	if (taValueIsReception(value.reception)) {
+		return value.policy === undefined && value.inventory === undefined
+	}
 	return (
-		isCaseObject(value) &&
-		typeof value.id === 'string' &&
-		value.id.length <= 20 &&
-		Number.isSafeInteger(value.number) &&
-		Number(value.number) >= 0 &&
+		value.reception === undefined &&
 		validPolicy(value.policy) &&
 		Array.isArray(value.inventory) &&
 		value.inventory.length <= 3 &&
 		value.inventory.every((entry) =>
 			(INVENTORY_ACTIONS as readonly unknown[]).includes(entry),
-		) &&
-		typeof value.label === 'string' &&
-		value.label.length <= 120 &&
-		typeof value.savedAt === 'string' &&
-		Number.isFinite(Date.parse(value.savedAt)) &&
-		(value.appliedAt === null ||
-			(typeof value.appliedAt === 'string' &&
-				Number.isFinite(Date.parse(value.appliedAt))))
+		)
 	)
 }
 
 function validDraft(value: unknown): value is TaDraft {
+	if (
+		!isCaseObject(value) ||
+		typeof value.updatedAt !== 'string' ||
+		!Number.isFinite(Date.parse(value.updatedAt))
+	)
+		return false
+	if (taValueIsReception(value.reception)) {
+		return value.policy === undefined && value.inventory === undefined
+	}
 	return (
-		isCaseObject(value) &&
+		value.reception === undefined &&
 		validPolicy(value.policy) &&
 		Array.isArray(value.inventory) &&
 		value.inventory.length <= 3 &&
 		value.inventory.every((entry) =>
 			(INVENTORY_ACTIONS as readonly unknown[]).includes(entry),
-		) &&
-		typeof value.updatedAt === 'string' &&
-		Number.isFinite(Date.parse(value.updatedAt))
+		)
+	)
+}
+
+function validReceptionObserved(execution: TaExecution): boolean {
+	const observed = execution.observed
+	if (observed.channel === 'direct' && observed.denied === false) return false
+	if (
+		(execution.operation === 'upload_form' ||
+			execution.operation === 'upload_direct') &&
+		observed.admitted === true
+	) {
+		return (
+			observed.objectReference !== null &&
+			/^TA-\d{4}\.(pdf|jpg)$/.test(observed.objectReference)
+		)
+	}
+	if (
+		observed.reason === 'pending_review' ||
+		observed.reason === 'requires_review'
+	) {
+		return observed.admitted === null && observed.rejected === null
+	}
+	if (observed.rejected) {
+		return (
+			observed.admitted === false &&
+			(observed.reason === 'rejected_size' ||
+				observed.reason === 'rejected_type' ||
+				observed.reason === 'rejected_content' ||
+				observed.reason === 'browser_blocked')
+		)
+	}
+	return true
+}
+
+function validateReceptionState(state: TalentoAndinoCaseState): void {
+	const revisions = [
+		state.appliedRevision,
+		...(state.savedRevision ? [state.savedRevision] : []),
+		...state.revisions,
+	]
+	const receptionFormat = state.appliedRevision.reception !== undefined
+	assert(
+		revisions.every(
+			(revision) => (revision.reception !== undefined) === receptionFormat,
+		),
+		'No se pueden mezclar revisiones de recepción y políticas históricas.',
+	)
+	assert(
+		state.draft === null ||
+			(state.draft.reception !== undefined) === receptionFormat,
+		'El borrador no corresponde al formato de la revisión aplicada.',
+	)
+	if (!receptionFormat) return
+	assert(
+		state.executions.every(validReceptionObserved),
+		'Las ejecuciones no cumplen las garantías de recepción y descarga.',
+	)
+	assert(
+		state.documentState.migrated.length === 0,
+		'El almacenamiento privado no requiere traslados en este flujo.',
 	)
 }
 
@@ -1020,7 +1180,8 @@ function validAnalysisDraft(value: unknown): value is TaAnalysisDraft {
 		typeof value.resolved === 'boolean' &&
 		(value.final === null ||
 			value.final === 'admitted' ||
-			value.final === 'rejected') &&
+			value.final === 'rejected' ||
+			value.final === 'pending_review') &&
 		(value.reference === null || typeof value.reference === 'string') &&
 		(value.reason === null || typeof value.reason === 'string') &&
 		Array.isArray(value.steps)
@@ -1053,6 +1214,51 @@ const REVIEW_CONDITION_IDS = TA_REVIEW_CONDITIONS.map(
 )
 const REVIEW_STATUSES = ['met', 'not_met', 'incident']
 
+function validDocumentState(value: unknown): value is TaDocumentState {
+	if (!isCaseObject(value)) return false
+	const keys = ['isolated', 'deleted', 'migrated']
+	if (
+		Object.keys(value).length !== keys.length ||
+		!keys.every((key) => key in value)
+	)
+		return false
+	return keys.every((key) => {
+		const list = value[key]
+		return (
+			Array.isArray(list) &&
+			list.length <= 500 &&
+			list.every(
+				(entry) =>
+					typeof entry === 'string' && entry.length > 0 && entry.length <= 100,
+			) &&
+			new Set(list).size === list.length
+		)
+	})
+}
+
+function validDocumentEvent(value: unknown): value is TaDocumentEvent {
+	if (!isCaseObject(value)) return false
+	const fields = ['id', 'documentId', 'documentName', 'action', 'at']
+	return (
+		Object.keys(value).length === fields.length &&
+		Object.keys(value).every((key) => fields.includes(key)) &&
+		typeof value.id === 'string' &&
+		value.id.length > 0 &&
+		value.id.length <= 100 &&
+		typeof value.documentId === 'string' &&
+		value.documentId.length > 0 &&
+		value.documentId.length <= 100 &&
+		typeof value.documentName === 'string' &&
+		value.documentName.length > 0 &&
+		value.documentName.length <= 300 &&
+		(value.action === 'isolate' ||
+			value.action === 'delete' ||
+			value.action === 'migrate') &&
+		typeof value.at === 'string' &&
+		Number.isFinite(Date.parse(value.at))
+	)
+}
+
 function validReview(value: unknown): value is TaReview {
 	if (!isCaseObject(value)) return false
 	const fields = [
@@ -1068,9 +1274,17 @@ function validReview(value: unknown): value is TaReview {
 		'incidents',
 		'revision',
 	]
+	const keys = Object.keys(value)
+	const withDocuments = keys.includes('documentState')
+	const allowed = withDocuments ? [...fields, 'documentState'] : fields
 	if (
-		Object.keys(value).length !== fields.length ||
-		!Object.keys(value).every((key) => fields.includes(key))
+		keys.length !== allowed.length ||
+		!keys.every((key) => allowed.includes(key))
+	)
+		return false
+	if (
+		value.documentState !== undefined &&
+		!validDocumentState(value.documentState)
 	)
 		return false
 	if (
@@ -1287,6 +1501,23 @@ export function validateTalentoAndinoState(
 			typeof state.technicalFailure === 'string',
 		'Incidencia técnica inválida.',
 	)
+	assert(
+		state.serviceStatus === 'running' || state.serviceStatus === 'stopped',
+		'Estado del servicio inválido.',
+	)
+	assert(
+		validDocumentState(state.documentState),
+		'Estado de documentos inválido.',
+	)
+	assert(
+		Array.isArray(state.documentEvents) &&
+			state.documentEvents.length <= 500 &&
+			state.documentEvents.every(validDocumentEvent) &&
+			new Set(state.documentEvents.map((entry) => entry.id)).size ===
+				state.documentEvents.length,
+		'Eventos de documentos inválidos.',
+	)
+	validateReceptionState(state)
 	return state
 }
 
@@ -1424,7 +1655,9 @@ function knownRevision(
 		state.appliedRevision,
 		...(state.savedRevision ? [state.savedRevision] : []),
 		...state.revisions,
-		TA_INITIAL_REVISION,
+		taRevisionUsesReception(state.appliedRevision)
+			? TA_INITIAL_REVISION
+			: TA_LEGACY_INITIAL_REVISION,
 	].find(
 		(revision) =>
 			revision.id === id &&
@@ -1462,6 +1695,7 @@ function validateTaReviews(
 		)
 		const expected = evaluateTalentoAndinoReview(applied, saved, {
 			source: 'server',
+			documents: review.documentState ?? emptyTaDocumentState(),
 		})
 		expected.conditions.forEach((expectedCondition, index) => {
 			const stored = review.conditions[index]
@@ -1550,9 +1784,14 @@ export function prepareTalentoAndinoSnapshot(input: {
 	)
 	const legacyTechnical =
 		previous?.state.artifactSubmitted === true && previous.work.closure === null
+	const receptionFormat = taRevisionUsesReception(
+		candidate.state.appliedRevision,
+	)
 	const newFlow =
 		!legacyTechnical &&
-		(input.flow === TA_FLOW_VERSION ||
+		(receptionFormat ||
+			input.flow === TA_FLOW_VERSION ||
+			input.flow === TA_LEGACY_FLOW_VERSION ||
 			(input.flow === undefined &&
 				input.checkpoint === 'report' &&
 				!previous?.state.artifactSubmitted &&
@@ -1640,7 +1879,9 @@ export function prepareTalentoAndinoSnapshot(input: {
 				report:
 					work.deliverables.report ?? work.deliverableDrafts.report ?? null,
 			}
-			report = verifyTalentoAndino(taDomainState(state.appliedRevision))
+			report = verifyTalentoAndino(
+				taDomainState(state.appliedRevision, state.documentState),
+			)
 			const closure: TaFinalClosure = {
 				revision: input.serverRevision,
 				report: reportText,
@@ -1653,7 +1894,9 @@ export function prepareTalentoAndinoSnapshot(input: {
 				verification: report,
 				presentedAt: input.storedAt,
 				versions: {
-					flow: TA_FLOW_VERSION,
+					flow:
+						input.flow ??
+						(receptionFormat ? TA_FLOW_VERSION : TA_LEGACY_FLOW_VERSION),
 					review: TA_REVIEW_VERSION,
 					fixtures: TA_FIXTURES_VERSION,
 					verifier: TA_VERIFIER_VERSION,
@@ -1702,7 +1945,7 @@ export function prepareTalentoAndinoSnapshot(input: {
 				)
 				return execution
 			})
-			report = verifyTalentoAndino(taDomainState(applied))
+			report = verifyTalentoAndino(taDomainState(applied, state.documentState))
 			state = { ...state, artifactSubmitted: true }
 			const delivery: TaTechnicalDelivery = {
 				revision: input.serverRevision,

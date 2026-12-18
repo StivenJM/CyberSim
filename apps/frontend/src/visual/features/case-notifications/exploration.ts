@@ -5,7 +5,12 @@ import type { CaseNotificationScope } from './scope'
 const CASE_RESOURCE_TOOLS: Record<CaseNotificationScope, readonly string[]> = {
 	andinapay: ['andinapayExpediente', 'andinapayRepositorio', 'andinapayBanco'],
 	bibliotecaviva: ['bibliotecavivaPortal', 'bibliotecavivaVsCode'],
-	talentoandino: ['talentoandinoPortal', 'talentoandinoVsCode'],
+	talentoandino: [
+		'talentoandinoPortal',
+		'talentoandinoAdministracion',
+		'talentoandinoDespliegue',
+		'talentoandinoVsCode',
+	],
 	andeanlogix: [
 		'andeanlogixPortal',
 		'andeanlogixVsCode',

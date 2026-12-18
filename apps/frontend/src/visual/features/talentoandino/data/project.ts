@@ -1,14 +1,29 @@
-import type { TaPolicy } from '@cybersim/exercises'
+import {
+	TA_LIMITS,
+	type TaPolicy,
+	type TaReceptionStrategy,
+} from '@cybersim/exercises'
 
 export const TA_README_PATH = 'README.md'
+export const TA_SERVICE_DOC_PATH = 'documentacion/servicio.md'
+export const TA_SERVICE_CODE_PATH = 'servicio/documentos.py'
+export const TA_FORM_PATH = 'web/postulacion.html'
+
+export const TA_PROJECT_FILES = [
+	TA_SERVICE_DOC_PATH,
+	TA_SERVICE_CODE_PATH,
+	TA_FORM_PATH,
+	TA_README_PATH,
+]
+
+/** Historical flow-2 paths kept for reading old references and snapshots. */
 export const TA_LAUNCH_PATH = 'requisitos/lanzamiento.md'
 export const TA_SERVICE_PATH = 'requisitos/servicio.md'
-export const TA_FORM_PATH = 'web/postulacion.html'
 export const TA_RECEPTION_PATH = 'servicio/recepcion.policy'
 export const TA_STORAGE_PATH = 'servicio/almacenamiento.policy'
 export const TA_DELIVERY_PATH = 'servicio/entrega.policy'
 
-export const TA_PROJECT_FILES = [
+export const TA_LEGACY_PROJECT_FILES = [
 	TA_README_PATH,
 	TA_LAUNCH_PATH,
 	TA_SERVICE_PATH,
@@ -18,77 +33,220 @@ export const TA_PROJECT_FILES = [
 	TA_DELIVERY_PATH,
 ]
 
+export type TaEditorSection = 'reception' | 'storage' | 'delivery'
+
+export interface TaEditorTarget {
+	readonly path: string
+	readonly section?: TaEditorSection
+}
+
+/**
+ * Resolve old references to their logical destination in the current editor.
+ * The original historical resource identifiers remain untouched.
+ */
+export function taResolveEditorTarget(
+	path: string,
+	section?: string,
+): TaEditorTarget {
+	switch (path) {
+		case TA_LAUNCH_PATH:
+			return { path: TA_README_PATH }
+		case TA_SERVICE_PATH:
+			return { path: TA_SERVICE_DOC_PATH }
+		case TA_RECEPTION_PATH:
+			return { path: TA_SERVICE_CODE_PATH, section: 'reception' }
+		case TA_STORAGE_PATH:
+			return { path: TA_SERVICE_CODE_PATH, section: 'storage' }
+		case TA_DELIVERY_PATH:
+			return { path: TA_SERVICE_CODE_PATH, section: 'delivery' }
+		default:
+			return {
+				path,
+				section:
+					section === 'reception' ||
+					section === 'storage' ||
+					section === 'delivery'
+						? section
+						: undefined,
+			}
+	}
+}
+
 export const TA_README = `# Servicio de documentos de TalentoAndino
 
-Este proyecto representa la recepción, el almacenamiento y la entrega de documentos del portal.
+Aquí está el código que usa el portal al recibir, guardar y entregar documentos. Puedes cambiar cómo se revisan los nuevos envíos desde \`servicio/documentos.py\`.
 
 Materiales:
-- requisitos/lanzamiento.md: decisiones registradas antes de publicar el portal.
-- requisitos/servicio.md: funcionamiento que la organización necesita conservar.
+- documentacion/servicio.md: cómo funciona la recepción, el guardado y la entrega.
+- servicio/documentos.py: recepción, almacenamiento y descarga representados.
 - web/postulacion.html: formulario utilizado por los postulantes.
-- servicio/recepcion.policy: recepción y admisión.
-- servicio/almacenamiento.policy: ubicación y nombres.
-- servicio/entrega.policy: recuperación de documentos.
-
-Los archivos .policy utilizan una notación declarativa de laboratorio. Sus cambios modifican las reglas representadas por este entorno.
 
 Los archivos de prueba son elementos inertes del catálogo del caso. No se ejecuta su contenido.`
 
-export const TA_LAUNCH = `# Decisiones del lanzamiento
+export const TA_SERVICE_DOC = `# Funcionamiento del servicio
 
-Objetivo:
-Permitir que un candidato adjunte documentos a una postulación y que Reclutamiento pueda abrirlos.
+1. El portal envía el archivo al servicio cuando el postulante pulsa Enviar.
+2. El servicio decide si lo admite: comprueba el tamaño, el tipo declarado y la recepción del documento.
+3. Los documentos disponibles solo se entregan a quien tenga permiso para consultar esa postulación.
 
-Acuerdos registrados:
-- Mostrar ‘Solo PDF o JPG’ en el formulario.
-- Guardar lo que llegue desde la carga.
-- Conservar el nombre recibido para reconocer el documento.
-- Devolver un enlace al archivo guardado.
-- Reutilizar la carpeta pública del sitio para publicar los documentos.
+## Tipos y límites
 
-Criterios usados en la demostración:
-- El candidato puede seleccionar un archivo.
-- El archivo aparece después de enviarlo.
-- El enlace permite abrirlo.
+- Hoja de vida: PDF · Hasta 5 MiB · Límite de 5 242 880 bytes.
+- Fotografía: JPG · Hasta 2 MiB · Límite de 2 097 152 bytes.
 
-La revisión del diseño no incluyó casos de contenido diferente al anunciado, colisiones de nombres, acceso durante el análisis ni tratamiento de archivos ya publicados.`
+## Almacenamiento y descarga
 
-export const TA_SERVICE = `# Funcionamiento requerido
-
-Hoja de vida:
-- Documento PDF completo y sin componentes activos admitidos por este servicio.
-- Extensión .pdf, sin distinguir mayúsculas.
-- Tamaño máximo: 5 MiB, equivalentes a 5 242 880 bytes.
-
-Fotografía:
-- Imagen JPEG completa.
-- Extensión .jpg o .jpeg, sin distinguir mayúsculas.
-- Tamaño máximo: 2 MiB, equivalentes a 2 097 152 bytes.
-
-En esta versión no se admiten otros formatos, documentos cifrados ni documentos incompletos.
-
-Los límites exactos están incluidos: un documento con el tamaño máximo permitido debe funcionar.
-
-Un archivo legítimo debe conservar su relación con la postulación y poder recuperarse por su propietario o por el reclutador asignado. Un visitante y un postulante ajeno no deben obtenerlo.
-
-Un archivo pendiente de revisión, rechazado o aislado no debe entregarse como documento aprobado.
-
-La organización necesita conservar los documentos legítimos que ya estaban almacenados y la información necesaria para investigar los elementos sospechosos.`
+- En almacenamiento cada documento recibe una clave privada generada por el servicio. El nombre original queda asociado a la postulación como metadato.
+- En descarga se comprueba que el documento esté disponible y que la persona esté autorizada para esa postulación. Un documento pendiente, rechazado, aislado o eliminado no se entrega por el acceso ordinario.
+- La revisión de contenido se representa con el catálogo inerte del escenario; no inspecciona documentos reales ni ejecuta su contenido.`
 
 export const TA_FORM = `<form>
   <label>Hoja de vida</label>
   <input name="cv" type="file"
-         accept=".pdf,.jpg,.jpeg">
+         accept=".pdf">
   <label>Fotografía</label>
   <input name="photo" type="file"
-         accept=".pdf,.jpg,.jpeg">
-  <p>Solo PDF o JPG</p>
+         accept=".jpg,.jpeg">
+  <p>Hoja de vida: PDF · Fotografía: JPG</p>
   <button type="submit">Enviar postulación</button>
 </form>`
 
 export const TA_INITIAL_FLOW =
-	'Flujo representado: recibir una solicitud, conservar el contenido recibido, registrar el nombre del usuario y devolver una referencia para recuperarlo.'
+	'Flujo representado: recibir una solicitud, revisar tamaño y tipo declarado, decidir la admisión y guardar en almacenamiento privado con una clave generada.'
 
+export type TaReceptionOption = {
+	readonly id: TaReceptionStrategy
+	readonly label: string
+}
+
+export const TA_RECEPTION_OPTIONS: readonly TaReceptionOption[] = [
+	{ id: 'declared_only', label: 'Opción 1' },
+	{ id: 'content_validation', label: 'Opción 2' },
+	{ id: 'pending_review', label: 'Opción 3' },
+	{ id: 'extension_check', label: 'Opción 4' },
+]
+
+const MIB = 1024 * 1024
+const LIMITS_MIB = {
+	cv: TA_LIMITS.cv / MIB,
+	photo: TA_LIMITS.photo / MIB,
+}
+
+const RECEPTION_DECLARED_ONLY_LINES = [
+	'    return guardar_documento(archivo, campo, postulacion)',
+]
+
+const RECEPTION_PENDING_LINES = [
+	'    return dejar_pendiente_de_revision(archivo, campo, postulacion)',
+]
+
+const RECEPTION_EXTENSION_LINES = [
+	'    if archivo.nombre.endswith(".php"):',
+	'        return rechazar("La extensión no está permitida")',
+	'',
+	'    return guardar_documento(archivo, campo, postulacion)',
+]
+
+const RECEPTION_CONTENT_LINES = [
+	'    resultado = analizar_contenido(archivo, campo)',
+	'',
+	'    if resultado.valido:',
+	'        return guardar_documento(archivo, campo, postulacion)',
+	'',
+	'    if resultado.requiere_revision:',
+	'        return dejar_pendiente_de_revision(archivo, campo, postulacion)',
+	'',
+	'    return rechazar("El contenido del archivo no cumple las reglas")',
+]
+
+export function taReceptionBlockLines(
+	reception: TaReceptionStrategy,
+): readonly string[] {
+	switch (reception) {
+		case 'content_validation':
+			return RECEPTION_CONTENT_LINES
+		case 'pending_review':
+			return RECEPTION_PENDING_LINES
+		case 'extension_check':
+			return RECEPTION_EXTENSION_LINES
+		default:
+			return RECEPTION_DECLARED_ONLY_LINES
+	}
+}
+
+export function taServiceCodeLines(
+	reception: TaReceptionStrategy,
+): readonly string[] {
+	const lines: string[] = [
+		'# Servicio de documentos del Portal TalentoAndino.',
+		'',
+		'MIB = 1024 * 1024',
+		'LIMITES = {',
+		`    "hoja_de_vida": ${LIMITS_MIB.cv} * MIB,`,
+		`    "fotografia": ${LIMITS_MIB.photo} * MIB,`,
+		'}',
+		'',
+		'',
+		'def recibir_documento(archivo, campo, postulacion, usuario):',
+		'    """El portal llama a esta función cuando el postulante pulsa Enviar."""',
+		'    if not postulacion.pertenece_a(usuario):',
+		'        return acceso_denegado()',
+		'',
+		'    limite = LIMITES.get(campo)',
+		'    if limite is None:',
+		'        return rechazar("El campo no recibe documentos")',
+		'',
+		'    if archivo.tamano_bytes > limite:',
+		'        return rechazar("El archivo supera el tamaño permitido")',
+		'',
+		'    if not tipo_declarado_admitido(archivo, campo):',
+		'        return rechazar("El formato declarado no corresponde al campo")',
+		'',
+		...taReceptionBlockLines(reception),
+		'',
+		'',
+		'def guardar_documento(archivo, campo, postulacion):',
+		'    """Guarda un documento que ya pasó la validación."""',
+		'    clave = almacenamiento_privado.guardar_con_id_nuevo(archivo)',
+		'    return documentos.registrar(',
+		'        postulacion=postulacion,',
+		'        campo=campo,',
+		'        clave_privada=clave,',
+		'        nombre_original=archivo.nombre,',
+		'    )',
+		'',
+		'',
+		'def descargar_documento(documento_id, usuario):',
+		'    """Entrega un documento disponible a una persona autorizada."""',
+		'    documento = documentos.buscar(documento_id)',
+		'',
+		'    if documento is None or not documento.disponible_para_descarga():',
+		'        return documento_no_disponible()',
+		'',
+		'    if not documento.puede_ser_consultado_por(usuario):',
+		'        return acceso_denegado()',
+		'',
+		'    return enviar_adjunto(',
+		'        almacenamiento_privado.leer(documento.clave_privada),',
+		'        nombre=documento.nombre_original,',
+		'    )',
+	]
+	return lines
+}
+
+export function taServiceCode(reception: TaReceptionStrategy): string {
+	return taServiceCodeLines(reception).join('\n')
+}
+
+export function taStaticFileContents(): Record<string, string> {
+	return {
+		[TA_README_PATH]: TA_README,
+		[TA_SERVICE_DOC_PATH]: TA_SERVICE_DOC,
+		[TA_FORM_PATH]: TA_FORM,
+	}
+}
+
+/* Historical representation used only when reading a flow-2 attempt. */
 const VALIDATION_DSL: Record<TaPolicy['validation'], string> = {
 	V0: 'navegador',
 	V1: 'extension_y_mime',
@@ -129,170 +287,47 @@ ubicacion = ${STORAGE_DSL[policy.storage]}${
 	}
 }
 
-export function taStaticFileContents(): Record<string, string> {
+export const TA_LEGACY_LAUNCH = `# Decisiones del lanzamiento
+
+Objetivo:
+Permitir que un candidato adjunte documentos a una postulación y que Reclutamiento pueda abrirlos.
+
+Acuerdos registrados:
+- Mostrar ‘Solo PDF o JPG’ en el formulario.
+- Guardar lo que llegue desde la carga.
+- Conservar el nombre recibido para reconocer el documento.
+- Devolver un enlace al archivo guardado.
+- Reutilizar la carpeta pública del sitio para publicar los documentos.
+
+La revisión del diseño no incluyó casos de contenido diferente al anunciado, colisiones de nombres, acceso durante el análisis ni tratamiento de archivos ya publicados.`
+
+export const TA_LEGACY_SERVICE = `# Funcionamiento requerido
+
+Hoja de vida:
+- Documento PDF completo y sin componentes activos admitidos por este servicio.
+- Extensión .pdf, sin distinguir mayúsculas.
+- Tamaño máximo: 5 MiB, equivalentes a 5 242 880 bytes.
+
+Fotografía:
+- Imagen JPEG completa.
+- Extensión .jpg o .jpeg, sin distinguir mayúsculas.
+- Tamaño máximo: 2 MiB, equivalentes a 2 097 152 bytes.
+
+No se admiten otros formatos, documentos cifrados ni documentos incompletos.
+
+Los límites exactos están incluidos: un documento con el tamaño máximo permitido debe funcionar.
+
+Un archivo legítimo debe conservar su relación con la postulación y poder recuperarse por su propietario o por el reclutador asignado. Un visitante y un postulante ajeno no deben obtenerlo.
+
+Un archivo pendiente de revisión, rechazado o aislado no debe entregarse como documento aprobado.
+
+La organización necesita conservar los documentos legítimos que ya estaban almacenados y la información necesaria para investigar los elementos sospechosos.`
+
+export function taLegacyStaticFileContents(): Record<string, string> {
 	return {
 		[TA_README_PATH]: TA_README,
-		[TA_LAUNCH_PATH]: TA_LAUNCH,
-		[TA_SERVICE_PATH]: TA_SERVICE,
+		[TA_LAUNCH_PATH]: TA_LEGACY_LAUNCH,
+		[TA_SERVICE_PATH]: TA_LEGACY_SERVICE,
 		[TA_FORM_PATH]: TA_FORM,
 	}
-}
-
-export interface TaAlternative {
-	readonly id: string
-	readonly label: string
-	readonly fragment: string
-	readonly description: string
-}
-
-export interface TaAlternativeGroup {
-	readonly field: keyof TaPolicy
-	readonly title: string
-	readonly alternatives: readonly TaAlternative[]
-}
-
-export const TA_POLICY_ALTERNATIVES: readonly TaAlternativeGroup[] = [
-	{
-		field: 'validation',
-		title: 'Validación del archivo',
-		alternatives: [
-			{
-				id: 'V2',
-				label: 'Contenido y destino del documento',
-				fragment: 'validacion = contenido_por_campo',
-				description:
-					'Normaliza la extensión, comprueba el campo y usa el perfil observado del catálogo. Rechaza estructuras incompletas y componentes activos representados.',
-			},
-			{
-				id: 'V1',
-				label: 'Extensión y tipo declarado',
-				fragment: 'validacion = extension_y_mime',
-				description:
-					'Verifica la extensión por campo y compara el MIME declarado con los tipos admitidos. No inspecciona el contenido.',
-			},
-			{
-				id: 'V0',
-				label: 'Comprobación en el navegador',
-				fragment: 'validacion = navegador',
-				description:
-					'El receptor admite los archivos del catálogo sin verificar su tipo. El filtro visual no impide una petición directa.',
-			},
-		],
-	},
-	{
-		field: 'size',
-		title: 'Tamaño',
-		alternatives: [
-			{
-				id: 'L1',
-				label: 'Límites por documento',
-				fragment: 'limites = por_campo',
-				description:
-					'Hoja de vida hasta 5 MiB y fotografía hasta 2 MiB, medidos por el receptor antes de la admisión definitiva.',
-			},
-			{
-				id: 'L0',
-				label: 'Sin límite del receptor',
-				fragment: 'limites = ninguno',
-				description: 'El receptor no aplica límites de tamaño.',
-			},
-		],
-	},
-	{
-		field: 'name',
-		title: 'Nombre del archivo guardado',
-		alternatives: [
-			{
-				id: 'N1',
-				label: 'Generar identificador interno',
-				fragment: 'nombre = identificador_interno',
-				description:
-					'Genera TA-0100.pdf, TA-0101.jpg, etc. La extensión interna deriva del perfil validado y el nombre original se conserva como metadato.',
-			},
-			{
-				id: 'N0',
-				label: 'Conservar el nombre recibido',
-				fragment: 'nombre = original',
-				description:
-					'Usa el nombre recibido como referencia representada. Permite observar colisiones o referencias controladas por el usuario.',
-			},
-		],
-	},
-	{
-		field: 'storage',
-		title: 'Ubicación de los archivos',
-		alternatives: [
-			{
-				id: 'S1',
-				label: 'Almacenamiento privado',
-				fragment: 'ubicacion = privada_fuera_del_sitio',
-				description:
-					'Los documentos quedan fuera del árbol servido por el sitio.',
-			},
-			{
-				id: 'S2',
-				label: 'Carpeta segregada',
-				fragment:
-					'ubicacion = segregada_sin_interprete\nacceso_directo = denegado',
-				description:
-					'Deniega el acceso HTTP directo y deshabilita la interpretación en la configuración del servidor representado.',
-			},
-			{
-				id: 'S0',
-				label: 'Carpeta pública con intérprete',
-				fragment: 'ubicacion = publica_con_interprete',
-				description:
-					'El objeto puede recuperarse directamente desde la carpeta pública del sitio.',
-			},
-		],
-	},
-	{
-		field: 'delivery',
-		title: 'Acceso a la descarga',
-		alternatives: [
-			{
-				id: 'D1',
-				label: 'Entrega por registro',
-				fragment: 'canal = registro_autorizado',
-				description:
-					'Recupera por identidad de registro, comprueba el estado admitido y el actor autorizado, y devuelve un adjunto representado.',
-			},
-			{
-				id: 'D0',
-				label: 'Enlace directo',
-				fragment: 'canal = enlace_directo',
-				description:
-					'Depende de que exista un origen directo accesible para recuperar el documento.',
-			},
-		],
-	},
-	{
-		field: 'publication',
-		title: 'Disponibilidad durante el análisis',
-		alternatives: [
-			{
-				id: 'P1',
-				label: 'Registrar al concluir el análisis',
-				fragment: 'publicacion = despues_de_admitir',
-				description:
-					'Mantiene el estado pendiente, no descargable, y publica solo después de admitir el documento.',
-			},
-			{
-				id: 'P0',
-				label: 'Registrar antes del análisis',
-				fragment: 'publicacion = antes_del_analisis',
-				description:
-					'Expone una admisión provisional antes del resultado del análisis y revoca esa admisión si falla.',
-			},
-		],
-	},
-]
-
-export function taAlternativeFor(
-	field: keyof TaPolicy,
-	id: string,
-): TaAlternative | undefined {
-	return TA_POLICY_ALTERNATIVES.find(
-		(group) => group.field === field,
-	)?.alternatives.find((alternative) => alternative.id === id)
 }

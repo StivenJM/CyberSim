@@ -1005,6 +1005,12 @@ describe('exploration gate and attempt binding', () => {
 				'bibliotecaviva',
 			),
 		).toBe(false)
+		expect(
+			hasExploredCaseResources(
+				[toolEvent('tool.opened', 'talentoandinoAdministracion')],
+				'talentoandino',
+			),
+		).toBe(true)
 
 		const briefing = apSnapshot({
 			noticeRead: true,

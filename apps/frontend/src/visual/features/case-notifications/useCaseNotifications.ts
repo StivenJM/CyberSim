@@ -246,6 +246,7 @@ export function useCaseNotifications(
 									'ta:report-received',
 									'ta:storage-error',
 									'ta:session-conflict',
+									'ta:saved-change',
 								]
 							: scope === 'andeanlogix'
 								? [...ANDEANLOGIX_RESOLVED_IDS]

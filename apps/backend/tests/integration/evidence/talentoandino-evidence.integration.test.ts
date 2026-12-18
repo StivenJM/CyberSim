@@ -6,12 +6,16 @@ import {
 	runTalentoAndinoUpload,
 	TA_FIXTURES_VERSION,
 	TA_FLOW_VERSION,
+	TA_LEGACY_FLOW_VERSION,
+	TA_LEGACY_INITIAL_REVISION,
 	TA_REVIEW_VERSION,
 	TA_VERSIONS,
+	type TaDocumentState,
 	type TaExecution,
 	type TalentoAndinoCaseSnapshot,
 	type TaReview,
 	type TaRevision,
+	taInventoryVersion,
 	taReviewConfigurationSignature,
 } from '@cybersim/exercises'
 import { validateAttemptRecord } from '@cybersim/scenario-contract'
@@ -47,6 +51,21 @@ const REFERENCE: TaRevision = {
 	appliedAt: serverTime,
 }
 
+const RECEPTION_REFERENCE: TaRevision = {
+	id: 'R1',
+	number: 1,
+	reception: 'content_validation',
+	label: 'Recepción: Comprobar contenido antes de admitir',
+	savedAt: serverTime,
+	appliedAt: serverTime,
+}
+
+const RECEPTION_DOCUMENTS: TaDocumentState = {
+	isolated: ['LG02'],
+	deleted: ['LG03'],
+	migrated: [],
+}
+
 function uploadExecution(
 	revision: TaRevision = REFERENCE,
 	fixtureId = 'T01',
@@ -67,7 +86,7 @@ function uploadExecution(
 		channel: null,
 		revisionId: revision.id,
 		revisionNumber: revision.number,
-		inventoryVersion: revision.inventory.join('|'),
+		inventoryVersion: taInventoryVersion(revision),
 		expected: 'admit',
 		expectedText: 'Espero que se admita.',
 		observed,
@@ -108,7 +127,11 @@ function draftSnapshot(
 }
 
 async function harness(
-	options: { readonly flow?: boolean; readonly attemptId?: string } = {},
+	options: {
+		readonly flow?: boolean
+		readonly legacyFlow?: boolean
+		readonly attemptId?: string
+	} = {},
 ) {
 	const attemptId = options.attemptId ?? 'ledger-ta'
 	const store = new InMemoryAttemptStore()
@@ -117,7 +140,11 @@ async function harness(
 		attemptId,
 		caseId: 'cwe-434-talentoandino',
 		actorPseudonym: 'actor-1',
-		versions: options.flow ? TA_VERSIONS : LEGACY_TA_VERSIONS,
+		versions: options.flow
+			? TA_VERSIONS
+			: options.legacyFlow
+				? { ...LEGACY_TA_VERSIONS, flow: TA_LEGACY_FLOW_VERSION }
+				: LEGACY_TA_VERSIONS,
 	})
 	let operation = 0
 	const submit = async (
@@ -142,9 +169,13 @@ async function harness(
 	return { service, store, submit, attemptId }
 }
 
-function automaticReview(applied: TaRevision): TaReview {
+function automaticReview(
+	applied: TaRevision,
+	documents?: TaDocumentState,
+): TaReview {
 	const evaluation = evaluateTalentoAndinoReview(applied, null, {
 		source: 'client',
+		documents,
 	})
 	return {
 		reviewId: 'review-1',
@@ -157,6 +188,7 @@ function automaticReview(applied: TaRevision): TaReview {
 		configurationSignature: taReviewConfigurationSignature(applied, null),
 		conditions: evaluation.conditions,
 		incidents: evaluation.incidents,
+		...(documents ? { documentState: documents } : {}),
 		revision: 1,
 	}
 }
@@ -180,8 +212,8 @@ function newFlowSnapshot(
 }
 
 describe('TalentoAndino case evidence', () => {
-	it('closes a new attempt directly with the initial version and its teacher battery', async () => {
-		expect(TA_FLOW_VERSION).toBe('talentoandino-flow-2')
+	it('closes a reception attempt directly with the initial version and its teacher battery', async () => {
+		expect(TA_FLOW_VERSION).toBe('talentoandino-flow-3')
 		const h = await harness({ flow: true, attemptId: 'ledger-ta-new' })
 		const snapshot = newFlowSnapshot({
 			work: {
@@ -211,6 +243,8 @@ describe('TalentoAndino case evidence', () => {
 		expect(closed.state.reportSubmitted).toBe(true)
 		expect(closed.work.closure?.report).toContain('queda pendiente')
 		expect(closed.work.closure?.appliedRevision.id).toBe('R0')
+		expect(closed.work.closure?.appliedRevision.reception).toBe('declared_only')
+		expect(closed.work.closure?.versions.flow).toBe(TA_FLOW_VERSION)
 		expect(closed.work.closure?.verification?.Q).toBe(false)
 		expect(validateAttemptRecord(record as never)).toEqual({
 			ok: true,
@@ -231,25 +265,26 @@ describe('TalentoAndino case evidence', () => {
 		expect(replay.status).toBe('replayed')
 	})
 
-	it('keeps applied revision, operations and automatic review in one closure with separate provenance', async () => {
+	it('keeps applied reception revision, operations and automatic review in one closure with separate provenance', async () => {
 		const h = await harness({ flow: true, attemptId: 'ledger-ta-valid' })
-		const run = uploadExecution(REFERENCE)
-		const review = automaticReview(REFERENCE)
+		const run = uploadExecution(RECEPTION_REFERENCE)
+		const review = automaticReview(RECEPTION_REFERENCE, RECEPTION_DOCUMENTS)
 		const snapshot = newFlowSnapshot({
 			state: {
 				...createTalentoAndinoCaseState(),
 				noticeRead: true,
-				appliedRevision: REFERENCE,
-				revisions: [REFERENCE],
+				appliedRevision: RECEPTION_REFERENCE,
+				revisions: [RECEPTION_REFERENCE],
+				documentState: RECEPTION_DOCUMENTS,
 				executions: [run],
 				reviews: [review],
 			},
 			work: {
 				...emptyTalentoAndinoCaseWork(),
 				diagnosisDraft:
-					'El receptor usa el nombre original en una ruta pública.',
+					'La recepción comprueba el tamaño y el tipo declarado, pero no el contenido.',
 				decision:
-					'Separé la validación, el nombre interno y la entrega mediada.',
+					'Compruebo el contenido antes de admitir y trato los archivos sospechosos.',
 				reportDraft:
 					'Las postulaciones válidas se conservaron y los archivos ajenos se rechazaron.',
 			},
@@ -272,11 +307,13 @@ describe('TalentoAndino case evidence', () => {
 		const closed = record?.caseEvidence
 			?.snapshot as unknown as TalentoAndinoCaseSnapshot
 		expect(closed.work.closure).toMatchObject({
-			diagnosis: 'El receptor usa el nombre original en una ruta pública.',
-			decision: 'Separé la validación, el nombre interno y la entrega mediada.',
+			diagnosis:
+				'La recepción comprueba el tamaño y el tipo declarado, pero no el contenido.',
+			decision:
+				'Compruebo el contenido antes de admitir y trato los archivos sospechosos.',
 			report:
 				'Las postulaciones válidas se conservaron y los archivos ajenos se rechazaron.',
-			appliedRevision: REFERENCE,
+			appliedRevision: RECEPTION_REFERENCE,
 		})
 		expect(closed.work.closure?.reviews).toEqual([review])
 		expect(closed.work.closure?.executions).toEqual([run])
@@ -291,8 +328,8 @@ describe('TalentoAndino case evidence', () => {
 
 	it('rejects tampered automatic reviews and executions from unknown revisions', async () => {
 		const h = await harness({ flow: true, attemptId: 'ledger-ta-bad' })
-		const run = uploadExecution(REFERENCE)
-		const review = automaticReview(REFERENCE)
+		const run = uploadExecution(RECEPTION_REFERENCE)
+		const review = automaticReview(RECEPTION_REFERENCE, RECEPTION_DOCUMENTS)
 		const tampered: TaReview = {
 			...review,
 			conditions: review.conditions.map((condition, index) =>
@@ -309,8 +346,9 @@ describe('TalentoAndino case evidence', () => {
 			state: {
 				...createTalentoAndinoCaseState(),
 				noticeRead: true,
-				appliedRevision: REFERENCE,
-				revisions: [REFERENCE],
+				appliedRevision: RECEPTION_REFERENCE,
+				revisions: [RECEPTION_REFERENCE],
+				documentState: RECEPTION_DOCUMENTS,
 				executions: [run],
 				reviews: [tampered],
 			},
@@ -348,6 +386,55 @@ describe('TalentoAndino case evidence', () => {
 		const closed = record?.caseEvidence
 			?.snapshot as unknown as TalentoAndinoCaseSnapshot
 		expect(closed.work.closure?.diagnosis).toBe('Diagnóstico escrito tarde.')
+		expect(validateAttemptRecord(record as never)).toEqual({
+			ok: true,
+			errors: [],
+		})
+	})
+
+	it('keeps a legacy flow-2 attempt closable with its policy revision semantics', async () => {
+		const h = await harness({
+			legacyFlow: true,
+			attemptId: 'ledger-ta-flow2',
+		})
+		const base = draftSnapshot()
+		const snapshot: TalentoAndinoCaseSnapshot = {
+			...base,
+			state: {
+				...base.state,
+				executions: [
+					{ ...uploadExecution(TA_LEGACY_INITIAL_REVISION), id: 'TA-TEST-000' },
+					...base.state.executions,
+				],
+				reviews: [automaticReview(TA_LEGACY_INITIAL_REVISION)],
+			},
+			work: {
+				...base.work,
+				reportDraft:
+					'Informe de un intento anterior con reglas e inventario guardados.',
+			},
+		}
+		const saved = await h.submit('report', snapshot)
+		if (saved.status === 'rejected') throw new Error(saved.errors.join(' | '))
+		expect(saved.status).toBe('applied')
+		const record = await h.store.load('ledger-ta-flow2')
+		expect(record?.versions.flow).toBe(TA_LEGACY_FLOW_VERSION)
+		const closed = record?.caseEvidence
+			?.snapshot as unknown as TalentoAndinoCaseSnapshot
+		expect(closed.state.appliedRevision).toMatchObject({
+			policy: REFERENCE.policy,
+			inventory: REFERENCE.inventory,
+		})
+		expect(closed.state.appliedRevision.reception).toBeUndefined()
+		expect(closed.work.closure?.versions.flow).toBe(TA_LEGACY_FLOW_VERSION)
+		expect(closed.work.closure?.reviews[0]?.appliedRevisionId).toBe('R0')
+		expect(
+			closed.work.closure?.executions.map((entry) => entry.revisionId),
+		).toEqual(['R0', 'R1'])
+		expect(closed.work.closure?.verification?.Q).toBe(true)
+		expect(
+			record?.tests.filter((test) => test.source === 'teacher'),
+		).toHaveLength(9)
 		expect(validateAttemptRecord(record as never)).toEqual({
 			ok: true,
 			errors: [],

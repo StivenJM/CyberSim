@@ -3,6 +3,7 @@ import {
 	AccionesRealizables,
 	ObjetosManejables,
 } from '../../shared/types/AccionesEnums'
+import { TipoDispositivo } from '../../shared/types/DeviceEnums'
 import type {
 	Activo,
 	Escenario,
@@ -631,13 +632,15 @@ export class EscenarioController {
 
 	public getWorkstationsYServers(): Entidad[] {
 		const workstationsYServers: Entidad[] = []
+		const incluirServidoresTalentoAndino =
+			this.escenario.exercise?.caseId === 'cwe-434-talentoandino'
 
 		for (const [entidad, container] of this.ecsManager.getEntidades()) {
-			if (
-				container.tiene(
-					WorkstationComponent,
-				) /* || container.tiene(ServidorComponent)*/
-			) {
+			const esWorkstation = container.tiene(WorkstationComponent)
+			const esServidorTalentoAndino =
+				incluirServidoresTalentoAndino &&
+				container.get(DispositivoComponent)?.tipo === TipoDispositivo.SERVER
+			if (esWorkstation || esServidorTalentoAndino) {
 				workstationsYServers.push(entidad)
 			}
 		}

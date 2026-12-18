@@ -11,6 +11,7 @@ import {
 	TA_FIXTURES_VERSION,
 	TA_FLOW_VERSION,
 	TA_INITIAL_REVISION,
+	TA_LEGACY_INITIAL_REVISION,
 	TA_POLICY_INITIAL,
 	TA_REVIEW_CONDITIONS,
 	TA_REVIEW_INCIDENT_SUMMARY,
@@ -182,9 +183,9 @@ describe('TalentoAndino visible review conditions', () => {
 		])
 	})
 
-	it('reports every unmet condition for the initial state without inventing incidents', () => {
+	it('reports every unmet condition for the historical initial state without inventing incidents', () => {
 		const initial: TaRevision = {
-			...TA_INITIAL_REVISION,
+			...TA_LEGACY_INITIAL_REVISION,
 			policy: TA_POLICY_INITIAL,
 			inventory: [],
 		}
@@ -505,7 +506,7 @@ describe('TalentoAndino new flow closure and review validation', () => {
 			observed: { ...execution.observed, body: 'TA:T99' },
 		}
 		const initialReview = reviewFor({
-			...TA_INITIAL_REVISION,
+			...TA_LEGACY_INITIAL_REVISION,
 			policy: TA_POLICY_INITIAL,
 			inventory: [],
 		})
@@ -515,7 +516,7 @@ describe('TalentoAndino new flow closure and review validation', () => {
 					...snapshot,
 					state: {
 						...snapshot.state,
-						appliedRevision: TA_INITIAL_REVISION,
+						appliedRevision: TA_LEGACY_INITIAL_REVISION,
 						revisions: [],
 						executions: [altered],
 						reviews: [initialReview],
@@ -592,10 +593,52 @@ describe('TalentoAndino new flow closure and review validation', () => {
 		).toThrow(/conservarse/)
 	})
 
-	it('keeps review currency stable across draft edits and invalidates on saved or applied changes', () => {
-		const state = createTalentoAndinoCaseState()
-		const review = reviewFor({
+	it('invalidates a review when document treatment changes and evaluates it from the snapshot', () => {
+		const applied: TaRevision = {
 			...TA_INITIAL_REVISION,
+			id: 'R1',
+			number: 1,
+			reception: 'content_validation',
+		}
+		const baseState = createTalentoAndinoCaseState()
+		const review = reviewFor(applied, null, {
+			documentState: { isolated: [], deleted: [], migrated: [] },
+		})
+		expect(
+			isTaReviewCurrent(review, { ...baseState, appliedRevision: applied }),
+		).toBe(true)
+		expect(
+			isTaReviewCurrent(review, {
+				...baseState,
+				appliedRevision: applied,
+				documentState: {
+					isolated: ['LG02'],
+					deleted: [],
+					migrated: [],
+				},
+			}),
+		).toBe(false)
+		const evaluation = evaluateTalentoAndinoReview(applied, null, {
+			documents: {
+				isolated: ['LG02', 'LG03'],
+				deleted: [],
+				migrated: [],
+			},
+		})
+		expect(
+			evaluation.conditions.find(
+				(condition) => condition.conditionId === 'legacy_treatment',
+			)?.status,
+		).toBe('met')
+	})
+
+	it('keeps review currency stable across draft edits and invalidates on saved or applied changes', () => {
+		const state = {
+			...createTalentoAndinoCaseState(),
+			appliedRevision: TA_LEGACY_INITIAL_REVISION,
+		}
+		const review = reviewFor({
+			...TA_LEGACY_INITIAL_REVISION,
 			policy: TA_POLICY_INITIAL,
 			inventory: [],
 		})
@@ -606,11 +649,11 @@ describe('TalentoAndino new flow closure and review validation', () => {
 			}),
 		).toBe(true)
 		const saved: TaRevision = {
-			...TA_INITIAL_REVISION,
 			id: 'R1',
 			number: 1,
 			policy: REFERENCE,
 			inventory: [],
+			label: 'Revisión de prueba',
 			savedAt: '2026-12-10T12:00:00.000Z',
 			appliedAt: null,
 		}
@@ -643,6 +686,7 @@ describe('TalentoAndino new flow closure and review validation', () => {
 
 	it('keeps the legacy diagnosis, technical and report branches frozen', () => {
 		const diagnosisCandidate = makeSnapshot({
+			state: { appliedRevision: TA_LEGACY_INITIAL_REVISION },
 			work: { diagnosisDraft: 'El receptor admite todo.' },
 		})
 		const diagnosed = prepareTalentoAndinoSnapshot({

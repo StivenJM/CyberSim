@@ -277,4 +277,71 @@ describe('talentoAndino exercise', () => {
 		expect(state.rejected).toHaveLength(0)
 		expect(state.objects).toHaveLength(0)
 	})
+
+	it('records isolation, deletion and migration as distinct document actions', () => {
+		const base = createTalentoAndinoState(REFERENCE)
+		const isolated = applyTalentoAndino(base, {
+			kind: 'isolate_document',
+			id: 'LG02',
+		})
+		if (!isolated.ok) throw new Error(isolated.code)
+		expect(isolated.effects).toContain('document:isolate:LG02')
+		expect(isolated.state.documentState.isolated).toEqual(['LG02'])
+		expect(isolated.state.documentState.deleted).toEqual([])
+
+		const deleted = applyTalentoAndino(base, {
+			kind: 'delete_document',
+			id: 'LG03',
+		})
+		if (!deleted.ok) throw new Error(deleted.code)
+		expect(deleted.effects).toContain('document:delete:LG03')
+		expect(deleted.state.documentState.deleted).toEqual(['LG03'])
+		expect(deleted.state.documentState.isolated).toEqual([])
+
+		const effective = talentoAndinoStateFor(REFERENCE, [], {
+			isolated: ['LG02'],
+			deleted: ['LG03'],
+			migrated: ['LG01'],
+		})
+		expect(
+			applyTalentoAndino(effective, {
+				kind: 'retrieve',
+				reference: 'LG02',
+				actor: 'candidato-1',
+				channel: 'handler',
+			}),
+		).toMatchObject({ ok: false, code: 'QUARANTINED' })
+		expect(
+			applyTalentoAndino(effective, {
+				kind: 'retrieve',
+				reference: 'LG03',
+				actor: 'visitante',
+				channel: 'direct',
+			}),
+		).toMatchObject({ ok: false, code: 'DELETED' })
+		expect(
+			applyTalentoAndino(effective, {
+				kind: 'retrieve',
+				reference: 'LG01',
+				actor: 'candidato-1',
+				channel: 'handler',
+			}),
+		).toMatchObject({ ok: true })
+		expect(
+			applyTalentoAndino(effective, {
+				kind: 'retrieve',
+				reference: 'LG01',
+				actor: 'visitante',
+				channel: 'direct',
+			}),
+		).toMatchObject({ ok: false, code: 'NOT_SERVED' })
+
+		const report = verifyTalentoAndino(effective)
+		expect(report.B).toBe(true)
+		expect(report.Q).toBe(true)
+		const q5 = report.checks.find((check) => check.id === 'TA-Q5')
+		expect(q5?.passed).toBe(true)
+		expect(q5?.evidence).toContain('LG02=aislado')
+		expect(q5?.evidence).toContain('LG03=eliminado')
+	})
 })

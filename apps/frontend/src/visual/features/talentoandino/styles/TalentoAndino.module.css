@@ -125,6 +125,274 @@
 	gap: 0.9rem;
 }
 
+.filesPanel {
+	container-type: inline-size;
+}
+
+.filesLayout {
+	display: grid;
+	grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+	gap: 1rem;
+	align-items: start;
+	min-width: 0;
+}
+
+.filesListColumn {
+	display: flex;
+	flex-direction: column;
+	gap: 0.6rem;
+	min-width: 0;
+}
+
+.filesList {
+	display: flex;
+	flex-direction: column;
+	gap: 0.45rem;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.fileListItem {
+	min-width: 0;
+}
+
+.filesListColumn h3,
+.previewPanel h3 {
+	margin: 0;
+	color: #334155;
+	font-size: 0.9rem;
+}
+
+@container (max-width: 760px) {
+	.filesLayout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+@media (max-width: 760px) {
+	.filesLayout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.previewPanel {
+	display: flex;
+	flex-direction: column;
+	gap: 0.7rem;
+	min-width: 0;
+	padding: 0.9rem;
+	border: 1px solid #d8deea;
+	border-radius: 0.55rem;
+	background: #ffffff;
+}
+
+.previewBody {
+	min-width: 0;
+	min-height: 15rem;
+}
+
+.previewEmpty {
+	margin: 0;
+	color: #627087;
+	font-size: 0.85rem;
+	font-style: italic;
+}
+
+.previewContent {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	min-width: 0;
+}
+
+.previewFileName {
+	margin: 0;
+	color: #172b45;
+	font-size: 0.95rem;
+	overflow-wrap: anywhere;
+	word-break: break-word;
+}
+
+.previewUnavailable {
+	margin: 0;
+	padding: 0.85rem;
+	border: 1px dashed #d8deea;
+	border-radius: 0.4rem;
+	background: #f8fafc;
+	color: #526174;
+	font-size: 0.84rem;
+}
+
+.pendingPreview {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	padding: 0.85rem;
+	border: 1px solid #d8deea;
+	border-radius: 0.4rem;
+	background: #f8fafc;
+	color: #334155;
+	font-size: 0.84rem;
+	line-height: 1.45;
+}
+
+.pendingPreview strong {
+	color: #172b45;
+	font-size: 0.88rem;
+}
+
+.pendingPreview p {
+	margin: 0;
+}
+
+.reviewBadge {
+	display: inline-block;
+	padding: 0.16rem 0.4rem;
+	border: 1px solid #d8deea;
+	border-radius: 0.3rem;
+	background: #f1f5f9;
+	color: #526174;
+	font-size: 0.7rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.cvPreview {
+	display: flex;
+	flex-direction: column;
+	gap: 0.9rem;
+	width: 100%;
+	max-width: 32rem;
+	margin: 0 auto;
+	padding: 1.15rem 1.25rem;
+	border: 1px solid #d8deea;
+	border-radius: 0.25rem;
+	background: #ffffff;
+	color: #172b45;
+	box-shadow: 0 10px 24px -20px rgba(15, 23, 42, 0.45);
+}
+
+.cvHeader {
+	padding-bottom: 0.65rem;
+	border-bottom: 1px solid #d8deea;
+}
+
+.cvHeader h5 {
+	margin: 0;
+	color: #10233b;
+	font-size: 1.15rem;
+	letter-spacing: 0.01em;
+}
+
+.cvHeader p {
+	margin: 0.2rem 0 0;
+	color: #526174;
+	font-size: 0.8rem;
+}
+
+.cvSection {
+	display: flex;
+	flex-direction: column;
+	gap: 0.3rem;
+}
+
+.cvSection h6 {
+	margin: 0;
+	color: #1d4f9c;
+	font-size: 0.72rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+.cvSection p {
+	margin: 0;
+	color: #334155;
+	font-size: 0.78rem;
+	line-height: 1.45;
+}
+
+.photoPreview {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.55rem;
+	margin: 0;
+	padding: 0.9rem;
+	border: 1px solid #d8deea;
+	border-radius: 0.5rem;
+	background: #f8fafc;
+}
+
+.photoSample {
+	display: block;
+	width: min(100%, 22rem);
+	height: auto;
+	border-radius: 0.45rem;
+}
+
+.photoPreview figcaption {
+	color: #526174;
+	font-size: 0.78rem;
+}
+
+.scriptPreview {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	min-width: 0;
+}
+
+.previewAlert {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.55rem;
+	padding: 0.65rem 0.75rem;
+	border: 1px solid #e6a3a3;
+	border-radius: 0.45rem;
+	background: #fdf0f0;
+	color: #8a1f1f;
+	font-size: 0.84rem;
+	line-height: 1.45;
+}
+
+.previewAlert strong {
+	display: block;
+	font-size: 0.86rem;
+}
+
+.previewAlert p {
+	margin: 0.2rem 0 0;
+}
+
+.fragmentSection {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	min-width: 0;
+}
+
+.fragmentSection h5 {
+	margin: 0;
+	color: #334155;
+	font-size: 0.78rem;
+}
+
+.previewFragment {
+	margin: 0;
+	padding: 0.85rem 0.95rem;
+	border: 1px solid #3b3b3b;
+	border-radius: 0.35rem;
+	background: #1e1e1e;
+	color: #eeeeee;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 0.8rem;
+	line-height: 1.45;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 .card {
 	display: flex;
 	flex-direction: column;
@@ -210,6 +478,7 @@
 .formGrid select,
 .fullWidth textarea,
 .filters select,
+.filtersSecondary select,
 .inlineSelect select {
 	padding: 0.38rem 0.45rem;
 	border: 1px solid #c5d2e4;
@@ -364,6 +633,129 @@
 	color: #1d4f9c;
 }
 
+.fileRow {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.25rem;
+	min-width: 0;
+}
+
+.fileSelect {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+	padding: 0.55rem 0.6rem;
+	border: 1px solid #d8deea;
+	border-radius: 0.45rem;
+	background: #ffffff;
+	color: #1c2533;
+	font: inherit;
+	font-size: 0.84rem;
+	text-align: left;
+	cursor: pointer;
+}
+
+.fileSelect:hover {
+	border-color: #b9c8df;
+	background: #f8fafc;
+}
+
+.fileSelect:focus-visible {
+	outline: 2px solid #2f6fd0;
+	outline-offset: 2px;
+}
+
+.fileSelectSelected,
+.fileSelectSelected:hover {
+	border-color: #2f6fd0;
+	background: #eef4ff;
+	box-shadow: 0 0 0 1px rgba(47, 111, 208, 0.25);
+	font-weight: 650;
+}
+
+.fileSelectIcon {
+	display: inline-flex;
+	flex-shrink: 0;
+	color: #526174;
+}
+
+.fileSelectSelected .fileSelectIcon {
+	color: #1d4f9c;
+}
+
+.fileSelectName {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	word-break: break-word;
+}
+
+.fileActions {
+	position: relative;
+	flex-shrink: 0;
+}
+
+.moreButton {
+	display: inline-grid;
+	place-items: center;
+	width: 2rem;
+	height: 2rem;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 0.35rem;
+	background: transparent;
+	color: #334155;
+	cursor: pointer;
+}
+
+.moreButton:hover:not(:disabled) {
+	border-color: #d8deea;
+	background: #eef2f8;
+}
+
+.moreButton:disabled {
+	color: #94a3b8;
+	cursor: not-allowed;
+}
+
+.fileMenu {
+	position: absolute;
+	top: calc(100% + 0.25rem);
+	right: 0;
+	z-index: 5;
+	display: flex;
+	flex-direction: column;
+	min-width: 8.5rem;
+	padding: 0.25rem;
+	border: 1px solid #d8deea;
+	border-radius: 0.45rem;
+	background: #ffffff;
+	box-shadow: 0 12px 28px -16px rgba(15, 23, 42, 0.45);
+}
+
+.fileMenuItem {
+	padding: 0.45rem 0.6rem;
+	border: 0;
+	border-radius: 0.3rem;
+	background: transparent;
+	color: #1c2533;
+	font: inherit;
+	font-size: 0.82rem;
+	text-align: left;
+	cursor: pointer;
+}
+
+.fileMenuItem:hover:not(:disabled) {
+	background: #eef2f8;
+}
+
+.fileMenuItem:disabled {
+	color: #94a3b8;
+	cursor: not-allowed;
+}
+
 .inspection {
 	display: flex;
 	flex-direction: column;
@@ -396,12 +788,262 @@
 	background: #ffffff;
 }
 
-.filters label {
+.filters label,
+.filtersSecondary label {
 	display: flex;
 	flex-direction: column;
 	gap: 0.2rem;
 	font-size: 0.72rem;
 	color: #526174;
+}
+
+.recordsPanel {
+	container-type: inline-size;
+}
+
+.recordsFilters {
+	display: flex;
+	flex-direction: column;
+	gap: 0.55rem;
+}
+
+.filtersSecondary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 0.6rem;
+}
+
+.filtersSecondaryLabel {
+	padding-bottom: 0.35rem;
+	color: #6b7a91;
+	font-size: 0.7rem;
+	font-weight: 600;
+	letter-spacing: 0.03em;
+	text-transform: uppercase;
+}
+
+.logHeader,
+.logRow {
+	display: grid;
+	grid-template-columns: 9.5rem minmax(0, 1fr) minmax(8rem, 14rem) auto;
+	gap: 0.75rem;
+	align-items: start;
+}
+
+.logHeader {
+	padding: 0 0.65rem 0.15rem;
+	color: #6b7a91;
+	font-size: 0.68rem;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.logList {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	margin: 0;
+	padding: 0;
+	border-top: 1px solid #d8deea;
+	list-style: none;
+}
+
+.logItem {
+	border-bottom: 1px solid #e2e8f0;
+	background: transparent;
+}
+
+.logItemExpanded {
+	background: #f8fafc;
+}
+
+.logRow {
+	padding: 0.65rem;
+}
+
+.logDate {
+	color: #526174;
+	font-size: 0.78rem;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.45;
+	white-space: nowrap;
+}
+
+.logEvent {
+	display: flex;
+	flex-direction: column;
+	gap: 0.18rem;
+	min-width: 0;
+}
+
+.logTitle {
+	color: #172b45;
+	font-size: 0.84rem;
+	font-weight: 600;
+	line-height: 1.4;
+}
+
+.logDetail {
+	color: #526174;
+	font-size: 0.78rem;
+	line-height: 1.4;
+}
+
+.logStale {
+	color: #7a4d00;
+	font-size: 0.74rem;
+	line-height: 1.4;
+}
+
+.logFile {
+	min-width: 0;
+	color: #334155;
+	font-size: 0.8rem;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+}
+
+.logToggle {
+	align-self: start;
+	padding: 0.3rem 0.5rem;
+	border: 1px solid transparent;
+	border-radius: 0.3rem;
+	background: transparent;
+	color: #1d4f9c;
+	font: inherit;
+	font-size: 0.76rem;
+	font-weight: 600;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.logToggle:hover {
+	border-color: #d8deea;
+	background: #eef2f8;
+}
+
+.logToggle:focus-visible {
+	outline: 2px solid #2f6fd0;
+	outline-offset: 2px;
+}
+
+.logDetails {
+	display: flex;
+	flex-direction: column;
+	gap: 0.65rem;
+	padding: 0.7rem 0.65rem 0.8rem;
+	border-top: 1px solid #e2e8f0;
+}
+
+.logNote {
+	margin: 0;
+	color: #334155;
+	font-size: 0.82rem;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.logContext {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 1.25rem;
+	margin: 0;
+}
+
+.logContext div {
+	display: flex;
+	flex-direction: column;
+	gap: 0.1rem;
+}
+
+.logContext dt {
+	color: #6b7a91;
+	font-size: 0.68rem;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.logContext dd {
+	margin: 0;
+	color: #1c2533;
+	font-size: 0.8rem;
+}
+
+.logTechnical {
+	margin: 0;
+	padding-top: 0.55rem;
+	border-top: 1px solid #e2e8f0;
+}
+
+.logTechnical summary {
+	padding: 0.15rem 0;
+	color: #334155;
+	font-size: 0.78rem;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.logTechnical summary:focus-visible {
+	outline: 2px solid #2f6fd0;
+	outline-offset: 2px;
+}
+
+.logTechnicalBody {
+	display: flex;
+	flex-direction: column;
+	gap: 0.6rem;
+	padding-top: 0.5rem;
+}
+
+@container (max-width: 700px) {
+	.logHeader {
+		display: none;
+	}
+
+	.logRow {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.35rem 0.75rem;
+	}
+
+	.logDate {
+		flex-basis: 100%;
+	}
+
+	.logEvent {
+		flex: 1 1 12rem;
+	}
+
+	.logFile {
+		flex-basis: 100%;
+	}
+}
+
+@media (max-width: 700px) {
+	.logHeader {
+		display: none;
+	}
+
+	.logRow {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.35rem 0.75rem;
+	}
+
+	.logDate {
+		flex-basis: 100%;
+	}
+
+	.logEvent {
+		flex: 1 1 12rem;
+	}
+
+	.logFile {
+		flex-basis: 100%;
+	}
 }
 
 .log {
@@ -569,16 +1211,59 @@
 }
 
 .diff {
-	margin: 0;
-	padding: 0.55rem;
-	max-height: 16rem;
-	overflow: auto;
-	border-radius: 0.4rem;
-	background: #0f172a;
-	color: #d6e2f5;
+	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 	font-size: 0.74rem;
+}
+
+.diffSideLabels {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+	margin-bottom: 0.35rem;
+}
+
+.previewLabel {
+	margin: 0 0 0.3rem;
+	color: #9fb4d4;
+	font-size: 0.7rem;
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+}
+
+.diffSideLabels .previewLabel {
+	margin: 0;
+}
+
+.diffRow {
+	display: grid;
+	grid-template-columns: 2.3rem 2.3rem 1rem minmax(0, 1fr);
+	gap: 0.35rem;
+	padding: 0 0.2rem;
 	white-space: pre-wrap;
 	word-break: break-word;
+}
+
+.diffNumber {
+	color: #64748b;
+	text-align: right;
+	user-select: none;
+}
+
+.diffAdded {
+	background: rgba(46, 160, 67, 0.18);
+}
+
+.diffRemoved {
+	background: rgba(248, 81, 73, 0.18);
+}
+
+.diffSign {
+	color: #94a3b8;
+	user-select: none;
+}
+
+.diffText {
+	white-space: pre-wrap;
 }
 
 .codeLine {
@@ -589,8 +1274,437 @@
 	word-break: break-word;
 }
 
+.codeLineButton {
+	width: 100%;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.codeLineButton:hover {
+	background: rgba(148, 163, 184, 0.12);
+}
+
+.serviceSections {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.35rem;
+}
+
+.serviceSection,
+.serviceSectionActive {
+	padding: 0.42rem 0.55rem;
+	border: 1px solid #cdd8e8;
+	border-radius: 0.4rem;
+	background: #ffffff;
+	color: #334155;
+	font: inherit;
+	font-size: 0.76rem;
+	cursor: pointer;
+}
+
+.serviceSectionActive {
+	border-color: #7aa7ea;
+	background: #eef4ff;
+	color: #1d4f9c;
+	font-weight: 700;
+}
+
+.readOnlyBadge {
+	display: inline-block;
+	margin: 0;
+	padding: 0.18rem 0.45rem;
+	border: 1px solid #cdd8e8;
+	border-radius: 0.35rem;
+	background: #f1f5f9;
+	color: #526174;
+	font-size: 0.7rem;
+	font-weight: 650;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
 .lineNumber {
 	color: #64748b;
 	text-align: right;
 	user-select: none;
+}
+
+.done {
+	display: inline-block;
+	padding: 0.2rem 0.45rem;
+	border: 1px solid #9fd6b1;
+	border-radius: 0.35rem;
+	background: #edfbf1;
+	color: #1f6b3a;
+	font-size: 0.74rem;
+	font-weight: 600;
+}
+
+.portalShell {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+	overflow: hidden;
+	container-type: inline-size;
+	background: #f4f6fa;
+	color: #1c2533;
+}
+
+.portalHeader {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	padding: 0.9rem clamp(1rem, 4cqw, 2.5rem);
+	border-bottom: 1px solid #d8deea;
+	background: #ffffff;
+}
+
+.portalBrand {
+	display: flex;
+	align-items: center;
+	gap: 0.65rem;
+}
+
+.portalAppIcon {
+	flex-shrink: 0;
+	width: 2rem;
+	height: 2rem;
+	border-radius: 0.5rem;
+	object-fit: cover;
+}
+
+.portalBrandName {
+	font-size: 1.05rem;
+	font-weight: 750;
+	letter-spacing: -0.01em;
+	color: #14263e;
+}
+
+.portalMain {
+	flex: 1;
+	width: 100%;
+	max-width: 46rem;
+	min-height: 0;
+	margin: 0 auto;
+	padding: clamp(1.5rem, 4cqw, 2.9rem) clamp(1rem, 4cqw, 2rem) 3rem;
+	overflow-y: auto;
+}
+
+.portalIntro h1 {
+	margin: 0 0 0.65rem;
+	max-width: 18ch;
+	color: #10233b;
+	font-size: clamp(1.85rem, 4.6cqw, 2.65rem);
+	line-height: 1.12;
+	letter-spacing: -0.025em;
+	text-wrap: balance;
+}
+
+.portalIntro p {
+	max-width: 56ch;
+	margin: 0;
+	color: #526174;
+	font-size: 1rem;
+	line-height: 1.55;
+}
+
+.portalForm {
+	display: flex;
+	flex-direction: column;
+	gap: 1.25rem;
+	margin-top: 1.8rem;
+	padding: clamp(1rem, 3cqw, 1.75rem);
+	border: 1px solid #dbe3ef;
+	border-radius: 1rem;
+	background: #ffffff;
+	box-shadow:
+		0 1px 2px rgba(16, 35, 59, 0.05),
+		0 22px 42px -32px rgba(16, 35, 59, 0.35);
+}
+
+.portalSection {
+	display: flex;
+	flex-direction: column;
+	gap: 0.8rem;
+	min-width: 0;
+}
+
+.portalSectionHead h2 {
+	margin: 0;
+	color: #16283f;
+	font-size: 1.12rem;
+	font-weight: 720;
+	letter-spacing: -0.01em;
+}
+
+.portalHint {
+	margin: 0.25rem 0 0;
+	color: #5c6b82;
+	font-size: 0.86rem;
+	line-height: 1.45;
+}
+
+.portalAttachRow,
+.portalAttached {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	min-width: 0;
+}
+
+.portalAttachRow {
+	justify-content: flex-start;
+}
+
+.portalFileInfo {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 16rem;
+	gap: 0.12rem;
+	min-width: 0;
+	padding: 0.65rem 0.8rem;
+	border: 1px solid #dbe3ef;
+	border-radius: 0.65rem;
+	background: #f8fafc;
+}
+
+.portalFileKind {
+	color: #627087;
+	font-size: 0.7rem;
+	font-weight: 650;
+	letter-spacing: 0.045em;
+	text-transform: uppercase;
+}
+
+.portalFileName {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	word-break: break-word;
+	color: #172b45;
+	font-size: 0.95rem;
+	font-weight: 650;
+}
+
+.portalFileSize {
+	color: #5c6b82;
+	font-size: 0.8rem;
+}
+
+.portalAttached .secondary,
+.portalAttachRow .secondary {
+	flex-shrink: 0;
+	padding: 0.6rem 0.95rem;
+	font-size: 0.84rem;
+	font-weight: 600;
+}
+
+.portalSubmitRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.55rem;
+}
+
+.portalSubmitRow .primary {
+	min-width: 12rem;
+	padding: 0.7rem 1.1rem;
+	font-size: 0.88rem;
+	font-weight: 650;
+}
+
+.portalPhotoToggleRow {
+	padding-top: 1.2rem;
+	border-top: 1px solid #e7edf6;
+}
+
+.portalSecondaryAction {
+	padding: 0.2rem 0;
+	border: 0;
+	background: transparent;
+	color: #1d4f9c;
+	font: inherit;
+	font-size: 0.88rem;
+	font-weight: 650;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+
+.portalSecondaryAction:hover:not(:disabled) {
+	color: #143c7a;
+}
+
+.portalSecondaryAction:disabled {
+	color: #8a97a8;
+	cursor: not-allowed;
+}
+
+.portalPhotoPanel {
+	padding-top: 1.2rem;
+	border-top: 1px solid #e7edf6;
+}
+
+.portalShell button:focus-visible,
+.portalDialog button:focus-visible {
+	outline: 3px solid #2f6fd0;
+	outline-offset: 2px;
+}
+
+.portalDialogOverlay {
+	position: absolute;
+	inset: 0;
+	z-index: 20;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 1rem;
+	background: rgba(10, 22, 38, 0.5);
+}
+
+.portalDialog {
+	display: flex;
+	flex-direction: column;
+	width: min(62rem, 100%);
+	height: min(40rem, 100%);
+	max-height: 100%;
+	overflow: hidden;
+	border: 1px solid rgba(16, 35, 59, 0.12);
+	border-radius: 0.75rem;
+	background: #ffffff;
+	box-shadow: 0 24px 60px -24px rgba(5, 15, 30, 0.6);
+}
+
+.portalDialog:focus {
+	outline: none;
+}
+
+.portalDialogHeader {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	padding: 0.8rem 1.1rem;
+	border-bottom: 1px solid #d8deea;
+}
+
+.portalDialogHeader h2 {
+	margin: 0;
+	color: #14263e;
+	font-size: 1.02rem;
+	font-weight: 700;
+}
+
+.portalDialogClose {
+	display: inline-grid;
+	place-items: center;
+	width: 2rem;
+	height: 2rem;
+	padding: 0;
+	border: 0;
+	border-radius: 0.4rem;
+	background: transparent;
+	color: #526174;
+	cursor: pointer;
+}
+
+.portalDialogClose:hover {
+	background: #eef2f8;
+	color: #172b45;
+}
+
+.portalDialogBody {
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
+	background: #191919;
+}
+
+.portalDialogActions {
+	display: flex;
+	flex-shrink: 0;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 0.55rem;
+	padding: 0.8rem 1.1rem;
+	border-top: 1px solid #d8deea;
+	background: #ffffff;
+}
+
+.portalDialogActions button {
+	min-width: 6.5rem;
+	padding: 0.6rem 0.95rem;
+	font-size: 0.86rem;
+	font-weight: 600;
+}
+
+@container (max-width: 34rem) {
+	.portalHeader {
+		padding: 0.85rem 1rem;
+	}
+
+	.portalMain {
+		padding: 1.35rem 1rem 2rem;
+	}
+
+	.portalForm {
+		padding: 1rem;
+		border-radius: 0.8rem;
+	}
+
+	.portalAttached {
+		align-items: stretch;
+	}
+
+	.portalAttached .secondary,
+	.portalSubmitRow .primary,
+	.portalAttachRow .secondary {
+		width: 100%;
+	}
+
+	.portalDialogOverlay {
+		padding: 0.5rem;
+	}
+
+	.portalDialog {
+		width: 100%;
+		height: 100%;
+	}
+
+	.portalDialogActions button {
+		flex: 1;
+	}
+}
+
+.adminFeedback {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.55rem 1.1rem;
+	background: #ffffff;
+	border-top: 1px solid #d8deea;
+}
+
+.detailValue {
+	overflow-wrap: anywhere;
+	word-break: break-word;
+}
+
+details > summary {
+	cursor: pointer;
+	color: #1d4f9c;
+	font-size: 0.8rem;
+	font-weight: 600;
+}
+
+details[open] > summary {
+	margin-bottom: 0.4rem;
 }

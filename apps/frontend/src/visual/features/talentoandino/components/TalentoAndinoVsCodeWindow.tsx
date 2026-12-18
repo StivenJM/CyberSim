@@ -1,7 +1,9 @@
 import {
+	TA_RECEPTION_INITIAL,
 	type TaPolicy,
+	type TaReceptionStrategy,
 	type TaRevision,
-	taRevisionLabel,
+	taReceptionRevisionLabel,
 } from '@cybersim/exercises'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
@@ -9,38 +11,31 @@ import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { useAnnotationTarget } from '../../activity-registry/annotationTarget'
 import { CaseVsCodeShell } from '../../case-workbench/components/CaseVsCodeShell'
-import { taBlockRef, taFileRef, taRevisionRef } from '../activity'
+import { taBlockRef, taFileRef } from '../activity'
 import {
 	TA_DELIVERY_PATH,
-	TA_POLICY_ALTERNATIVES,
+	TA_LEGACY_PROJECT_FILES,
 	TA_PROJECT_FILES,
 	TA_README_PATH,
+	TA_RECEPTION_OPTIONS,
 	TA_RECEPTION_PATH,
+	TA_SERVICE_CODE_PATH,
 	TA_STORAGE_PATH,
+	taLegacyStaticFileContents,
 	taPolicyFileContents,
+	taServiceCodeLines,
 	taStaticFileContents,
 } from '../data/project'
 import { useTalentoAndinoCase } from '../hooks/useTalentoAndinoCase'
+import { saveTalentoAndinoRevision } from '../revisionActions'
 import styles from '../styles/TalentoAndino.module.css'
 import { lineDiff } from '../utils/diff'
 
-const POLICY_PATHS = new Set([
+const LEGACY_POLICY_PATHS = new Set([
 	TA_RECEPTION_PATH,
 	TA_STORAGE_PATH,
 	TA_DELIVERY_PATH,
 ])
-
-const FIELD_OF_PATH: Record<string, readonly (keyof TaPolicy)[]> = {
-	[TA_RECEPTION_PATH]: ['validation', 'size', 'publication'],
-	[TA_STORAGE_PATH]: ['name', 'storage'],
-	[TA_DELIVERY_PATH]: ['delivery'],
-}
-
-const FILE_HEADING: Record<string, string> = {
-	[TA_RECEPTION_PATH]: 'Recepción de documentos',
-	[TA_STORAGE_PATH]: 'Almacenamiento',
-	[TA_DELIVERY_PATH]: 'Descarga de documentos',
-}
 
 function CodeLines({ lines }: { readonly lines: readonly string[] }) {
 	return (
@@ -59,13 +54,15 @@ function CodeLines({ lines }: { readonly lines: readonly string[] }) {
 	)
 }
 
-function contentFor(
-	path: string,
-	policy: TaPolicy,
-	staticContents: Record<string, string>,
-): string {
-	if (POLICY_PATHS.has(path)) return taPolicyFileContents(policy)[path] ?? ''
-	return staticContents[path] ?? ''
+function fallbackPolicy(): TaPolicy {
+	return {
+		validation: 'V0',
+		size: 'L0',
+		name: 'N0',
+		storage: 'S0',
+		delivery: 'D0',
+		publication: 'P0',
+	}
 }
 
 export function TalentoAndinoVsCodeWindow() {
@@ -79,42 +76,78 @@ export function TalentoAndinoVsCodeWindow() {
 	const busyRef = useRef(false)
 	const lastOpened = useRef<string | null>(null)
 
+	const legacySnapshot =
+		state.appliedRevision.reception === undefined &&
+		state.appliedRevision.policy !== undefined
+	const files = legacySnapshot ? TA_LEGACY_PROJECT_FILES : TA_PROJECT_FILES
 	const frozen = state.artifactSubmitted || state.reportSubmitted
 	const writable = registry ? registry.canWrite : true
-	const appliedVersion = taRevisionLabel(state.appliedRevision)
 	const activeDisplay: TaRevision = state.draft
-		? {
-				id: 'borrador',
-				number:
-					Math.max(
-						state.appliedRevision.number,
-						...state.revisions.map((entry) => entry.number),
-					) + 1,
-				policy: state.draft.policy,
-				inventory: state.draft.inventory,
-				label: 'Borrador sin guardar',
-				savedAt: state.draft.updatedAt,
-				appliedAt: null,
-			}
+		? state.draft.reception !== undefined
+			? {
+					id: 'borrador',
+					number:
+						Math.max(
+							state.appliedRevision.number,
+							...state.revisions.map((entry) => entry.number),
+						) + 1,
+					reception: state.draft.reception,
+					label: taReceptionRevisionLabel(state.draft.reception),
+					savedAt: state.draft.updatedAt,
+					appliedAt: null,
+				}
+			: {
+					id: 'borrador',
+					number:
+						Math.max(
+							state.appliedRevision.number,
+							...state.revisions.map((entry) => entry.number),
+						) + 1,
+					policy: state.draft.policy ?? fallbackPolicy(),
+					inventory: state.draft.inventory ?? [],
+					label: 'Borrador sin guardar',
+					savedAt: state.draft.updatedAt,
+					appliedAt: null,
+				}
 		: (state.savedRevision ?? state.appliedRevision)
 	const staticContents = useMemo(() => taStaticFileContents(), [])
-	const content = contentFor(selected, activeDisplay.policy, staticContents)
-	const appliedContent = contentFor(
-		selected,
-		state.appliedRevision.policy,
-		staticContents,
-	)
+	const legacyStaticContents = useMemo(() => taLegacyStaticFileContents(), [])
+
+	const contentFor = (path: string, revision: TaRevision): string => {
+		if (legacySnapshot) {
+			if (LEGACY_POLICY_PATHS.has(path))
+				return (
+					taPolicyFileContents(revision.policy ?? fallbackPolicy())[path] ?? ''
+				)
+			return legacyStaticContents[path] ?? ''
+		}
+		if (path === TA_SERVICE_CODE_PATH)
+			return taServiceCodeLines(
+				revision.reception ?? TA_RECEPTION_INITIAL,
+			).join('\n')
+		return staticContents[path] ?? ''
+	}
+
+	const content = contentFor(selected, activeDisplay)
+	const appliedContent = contentFor(selected, state.appliedRevision)
 	const lines = useMemo(() => content.split('\n'), [content])
 	const diffRows = useMemo(
 		() => lineDiff(appliedContent.split('\n'), content.split('\n')),
 		[appliedContent, content],
 	)
-	const hasChanges =
-		POLICY_PATHS.has(selected) && diffRows.some((row) => row.kind !== 'same')
-	const showComparison = POLICY_PATHS.has(selected) && showDiff && hasChanges
+	const hasChanges = diffRows.some((row) => row.kind !== 'same')
+	const showComparison = showDiff && hasChanges
 	const canEdit =
-		!frozen && writable && !registry?.readOnly && POLICY_PATHS.has(selected)
+		!legacySnapshot &&
+		!frozen &&
+		writable &&
+		!registry?.readOnly &&
+		selected === TA_SERVICE_CODE_PATH
 	const annotationRevision = activeDisplay.id
+
+	useEffect(() => {
+		if (!files.includes(selected)) setSelected(TA_README_PATH)
+	}, [files, selected])
 
 	const fileTarget = useAnnotationTarget(
 		escenario
@@ -123,15 +156,8 @@ export function TalentoAndinoVsCodeWindow() {
 		`Anotación · ${selected}`,
 	)
 	const blockTarget = useAnnotationTarget(
-		escenario && canEdit
-			? [
-					taBlockRef(
-						escenario,
-						selected,
-						FIELD_OF_PATH[selected]?.[0] ?? 'politica',
-						annotationRevision,
-					),
-				]
+		escenario && selected === TA_SERVICE_CODE_PATH
+			? [taBlockRef(escenario, selected, 'reception', annotationRevision)]
 			: [],
 		`Anotación · ${selected}`,
 	)
@@ -159,52 +185,15 @@ export function TalentoAndinoVsCodeWindow() {
 		setBusy(true)
 		setError('')
 		try {
-			await store.run(command)
-			const latest = store.getSnapshot()
-			if (command.kind === 'apply_revision') {
-				setShowDiff(false)
-			}
-			if (registry && escenario) {
-				if (command.kind === 'save_revision') {
-					const revision = latest.state.savedRevision
-					if (revision) {
-						void registry.record(
-							'revision.saved',
-							[
-								taRevisionRef(
-									escenario,
-									revision.id,
-									`${revision.id} · ${revision.label}`,
-								),
-							],
-							{ revisionId: revision.id, detail: revision.label },
-						)
-					}
-				}
-				if (command.kind === 'apply_revision') {
-					const revision = latest.state.appliedRevision
-					const ref = taRevisionRef(
-						escenario,
-						revision.id,
-						`${revision.id} · ${revision.label}`,
-					)
-					void registry.record('revision.applied', [ref], {
-						revisionId: revision.id,
-						detail: revision.label,
-					})
-					void registry.record('change.applied', [ref], {
-						changeId: revision.id,
-						revision: revision.id,
-					})
-				}
+			if (command.kind === 'save_revision') {
+				await saveTalentoAndinoRevision({ store, registry, escenario })
+			} else {
+				await store.run(command)
+				if (command.kind === 'select_reception') setShowDiff(true)
 			}
 		} catch (cause) {
 			if (command.kind === 'save_revision') {
 				setError('No se pudieron guardar los cambios.')
-			} else if (command.kind === 'apply_revision') {
-				setError(
-					`No se pudo aplicar el cambio. El servicio sigue usando ${appliedVersion}.`,
-				)
 			} else {
 				setError(
 					cause instanceof Error
@@ -218,16 +207,9 @@ export function TalentoAndinoVsCodeWindow() {
 		}
 	}
 
-	const choose = (field: keyof TaPolicy, value: string) => {
-		const policy = {
-			...activeDisplay.policy,
-			[field]: value,
-		} as TaPolicy
-		void applyCommand({
-			kind: 'select_draft',
-			policy,
-			inventory: [...activeDisplay.inventory],
-		})
+	const chooseReception = (reception: TaReceptionStrategy) => {
+		if (!canEdit) return
+		void applyCommand({ kind: 'select_reception', reception })
 	}
 
 	const save = () => {
@@ -238,58 +220,77 @@ export function TalentoAndinoVsCodeWindow() {
 		void applyCommand({ kind: 'save_revision' })
 	}
 
-	const apply = () => {
-		if (state.draft) {
-			setError('Hay cambios sin guardar.')
-			return
-		}
-		if (!state.savedRevision) {
-			setError('No hay una revisión guardada para aplicar.')
-			return
-		}
-		void applyCommand({ kind: 'apply_revision' })
-	}
-
 	const discard = () => {
 		if (!state.draft) return
 		void applyCommand({ kind: 'discard_draft' })
 	}
 
-	const statusText = state.draft
+	const statusMessage = state.draft
 		? 'Hay cambios sin guardar.'
 		: state.savedRevision
-			? `Cambio guardado. El servicio sigue usando ${appliedVersion}.`
-			: state.appliedRevision.appliedAt
-				? `El servicio ya está usando ${appliedVersion}.`
-				: `Versión en uso: ${appliedVersion}.`
+			? state.serviceStatus === 'stopped'
+				? 'Cambios guardados. Inicia el servicio desde Despliegue para aplicarlos.'
+				: 'Cambios guardados. Reinicia el servicio desde Despliegue para aplicarlos.'
+			: null
+	const heading =
+		selected === TA_SERVICE_CODE_PATH && !legacySnapshot
+			? 'Recepción de documentos'
+			: (selected.split('/').pop() ?? selected)
 
 	return (
 		<div className={styles.vscodeWindow}>
 			<CaseVsCodeShell
 				rootName="talentoandino"
-				files={TA_PROJECT_FILES}
+				files={files}
 				selected={selected}
 				onSelect={setSelected}
 				lineCount={showComparison ? diffRows.length : lines.length}
 				language={
 					showComparison
 						? 'Diff'
-						: POLICY_PATHS.has(selected)
-							? 'Policy DSL'
-							: 'Plain Text'
+						: selected.endsWith('.py')
+							? 'Python'
+							: selected.endsWith('.md')
+								? 'Markdown'
+								: selected.endsWith('.html')
+									? 'HTML'
+									: 'Plain Text'
 				}
 				dataTestId="talentoandino-vscode"
 				editorAnnotationTarget={fileTarget}
 			>
 				{showComparison ? (
-					<pre className={styles.diff}>
-						{diffRows
-							.map(
-								(row) =>
-									`${row.kind === 'added' ? '+' : row.kind === 'removed' ? '−' : ' '} ${row.text}`,
-							)
-							.join('\n')}
-					</pre>
+					<section className={styles.diff} aria-label="Cambios de recepción">
+						<div className={styles.diffSideLabels}>
+							<span className={styles.previewLabel}>Antes</span>
+							<span className={styles.previewLabel}>Después</span>
+						</div>
+						{diffRows.map((row, index) => (
+							<div
+								// biome-ignore lint/suspicious/noArrayIndexKey: las filas del diff son posicionales.
+								key={`diff-${index}`}
+								className={
+									row.kind === 'added'
+										? `${styles.diffRow} ${styles.diffAdded}`
+										: row.kind === 'removed'
+											? `${styles.diffRow} ${styles.diffRemoved}`
+											: styles.diffRow
+								}
+								data-diff-kind={row.kind}
+							>
+								<span className={styles.diffNumber}>{row.oldLine ?? ''}</span>
+								<span className={styles.diffNumber}>{row.newLine ?? ''}</span>
+								<span className={styles.diffSign}>
+									{row.kind === 'added'
+										? '+'
+										: row.kind === 'removed'
+											? '−'
+											: ' '}
+								</span>
+								<span className={styles.diffText}>{row.text || '\u00a0'}</span>
+							</div>
+						))}
+					</section>
 				) : (
 					<div {...blockTarget}>
 						<CodeLines lines={lines} />
@@ -302,56 +303,45 @@ export function TalentoAndinoVsCodeWindow() {
 				aria-label={`Estado de ${selected}`}
 			>
 				<div className={styles.statusCard}>
-					<h2>{FILE_HEADING[selected] ?? selected.split('/').pop()}</h2>
-					<p className={styles.revision}>{taRevisionLabel(activeDisplay)}</p>
-					<p className={styles.muted}>{statusText}</p>
-					<p className={styles.scope}>
-						Los archivos .policy representan un DSL declarativo de laboratorio;
-						no son una API de un proveedor real.
-					</p>
+					<h2>{heading}</h2>
+					{statusMessage ? (
+						<p role="status" className={styles.muted}>
+							{statusMessage}
+						</p>
+					) : null}
+					{legacySnapshot ? (
+						<p className={styles.scope}>
+							Expediente histórico: se muestra la representación original de sus
+							archivos.
+						</p>
+					) : null}
 					{frozen || registry?.readOnly ? (
 						<p className={styles.muted}>Esta entrega es de solo lectura.</p>
 					) : null}
 
-					{POLICY_PATHS.has(selected)
-						? (FIELD_OF_PATH[selected] ?? []).map((field) => {
-								const group = TA_POLICY_ALTERNATIVES.find(
-									(entry) => entry.field === field,
-								)
-								if (!group) return null
-								return (
-									<fieldset key={field} className={styles.alternatives}>
-										<legend>{group.title}</legend>
-										<div className={styles.altList}>
-											{group.alternatives.map((alternative) => (
-												<label
-													key={alternative.id}
-													className={styles.alt}
-													data-active={
-														activeDisplay.policy[field] === alternative.id
-													}
-												>
-													<input
-														type="radio"
-														name={`ta-${field}`}
-														checked={
-															activeDisplay.policy[field] === alternative.id
-														}
-														disabled={!canEdit || busy}
-														onChange={() => choose(field, alternative.id)}
-													/>
-													<span>
-														<strong>{alternative.label}</strong>
-														<code>{alternative.fragment}</code>
-														<small>{alternative.description}</small>
-													</span>
-												</label>
-											))}
-										</div>
-									</fieldset>
-								)
-							})
-						: null}
+					{selected === TA_SERVICE_CODE_PATH && !legacySnapshot ? (
+						<fieldset className={styles.alternatives}>
+							<legend>Opciones de recepción</legend>
+							<div className={styles.altList}>
+								{TA_RECEPTION_OPTIONS.map((option) => (
+									<label
+										key={option.id}
+										className={styles.alt}
+										data-active={activeDisplay.reception === option.id}
+									>
+										<input
+											type="radio"
+											name="ta-reception"
+											checked={activeDisplay.reception === option.id}
+											disabled={!canEdit || busy}
+											onChange={() => chooseReception(option.id)}
+										/>
+										<span>{option.label}</span>
+									</label>
+								))}
+							</div>
+						</fieldset>
+					) : null}
 
 					{canEdit ? (
 						<div className={styles.actions}>
@@ -362,14 +352,6 @@ export function TalentoAndinoVsCodeWindow() {
 								disabled={busy || !state.draft}
 							>
 								Guardar cambios
-							</button>
-							<button
-								type="button"
-								className={styles.primary}
-								onClick={() => void apply()}
-								disabled={busy || Boolean(state.draft) || !state.savedRevision}
-							>
-								Aplicar cambios
 							</button>
 							{hasChanges ? (
 								<button

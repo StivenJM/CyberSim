@@ -3,27 +3,27 @@
 import {
 	createTalentoAndinoCaseState,
 	emptyTalentoAndinoCaseWork,
-	TA_POLICY_INITIAL,
+	TA_LEGACY_INITIAL_REVISION,
 	type TaPolicy,
+	type TaReceptionStrategy,
 	type TaRevision,
+	taReceptionRevisionLabel,
 } from '@cybersim/exercises'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import {
+	cleanup,
+	render,
+	screen,
+	waitFor,
+	within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useSyncExternalStore } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 type Snapshot = {
 	state: ReturnType<typeof createTalentoAndinoCaseState>
 	work: ReturnType<typeof emptyTalentoAndinoCaseWork>
-}
-
-const REFERENCE: TaPolicy = {
-	validation: 'V2',
-	size: 'L1',
-	name: 'N1',
-	storage: 'S1',
-	delivery: 'D1',
-	publication: 'P1',
 }
 
 const runtime = vi.hoisted(() => ({
@@ -64,26 +64,40 @@ vi.mock('../../src/visual/features/activity-registry/annotationTarget', () => ({
 	useAnnotationTarget: () => ({}),
 }))
 
+function revision(
+	id: string,
+	number: number,
+	reception: TaReceptionStrategy,
+): TaRevision {
+	return {
+		id,
+		number,
+		reception,
+		label: taReceptionRevisionLabel(reception),
+		savedAt: '2026-10-20T13:00:00.000Z',
+		appliedAt: number === 0 ? null : '2026-10-20T13:05:00.000Z',
+	}
+}
+
 const store = {
 	run: vi.fn(async (command: Record<string, unknown>) => {
 		const current = runtime.snapshot
 		if (!current) throw new Error('missing snapshot')
 		const state = current.state
-		if (command.kind === 'select_draft') {
+		if (command.kind === 'select_reception') {
 			runtime.snapshot = {
 				...current,
 				state: {
 					...state,
 					draft: {
-						policy: command.policy as TaPolicy,
-						inventory: command.inventory as TaRevision['inventory'],
-						updatedAt: '2026-12-10T12:00:00.000Z',
+						reception: command.reception as TaReceptionStrategy,
+						updatedAt: '2026-10-20T13:10:00.000Z',
 					},
 				},
 			}
 		} else if (command.kind === 'save_revision') {
 			const draft = state.draft
-			if (!draft) throw new Error('No hay cambios para guardar.')
+			if (!draft?.reception) throw new Error('No hay cambios para guardar.')
 			const number =
 				Math.max(
 					state.appliedRevision.number,
@@ -92,10 +106,9 @@ const store = {
 			const saved: TaRevision = {
 				id: `R${number}`,
 				number,
-				policy: draft.policy,
-				inventory: draft.inventory,
-				label: 'Revisión guardada',
-				savedAt: '2026-12-10T12:01:00.000Z',
+				reception: draft.reception,
+				label: taReceptionRevisionLabel(draft.reception),
+				savedAt: '2026-10-20T13:20:00.000Z',
 				appliedAt: null,
 			}
 			runtime.snapshot = {
@@ -107,43 +120,32 @@ const store = {
 					revisions: [...state.revisions, saved],
 				},
 			}
-		} else if (command.kind === 'apply_revision') {
-			const saved = state.savedRevision
-			if (!saved) throw new Error('No hay una revisión guardada para aplicar.')
-			const applied = {
-				...saved,
-				appliedAt: '2026-12-10T12:02:00.000Z',
-			}
-			runtime.snapshot = {
-				...current,
-				state: {
-					...state,
-					savedRevision: null,
-					appliedRevision: applied,
-					revisions: state.revisions.map((entry) =>
-						entry.id === applied.id ? applied : entry,
-					),
-				},
-			}
 		} else if (command.kind === 'discard_draft') {
-			runtime.snapshot = {
-				...current,
-				state: { ...state, draft: null },
-			}
+			runtime.snapshot = { ...current, state: { ...state, draft: null } }
 		}
 		if (!runtime.snapshot) throw new Error('missing snapshot')
+		for (const listener of listeners) listener()
 		return runtime.snapshot.state
 	}),
 	getSnapshot: () => runtime.snapshot,
+	subscribe: (listener: () => void) => {
+		listeners.add(listener)
+		return () => {
+			listeners.delete(listener)
+		}
+	},
 	markMaterialSeen: vi.fn(),
 }
+
+const listeners = new Set<() => void>()
 
 vi.mock(
 	'../../src/visual/features/talentoandino/hooks/useTalentoAndinoCase',
 	() => ({
 		useTalentoAndinoCase: () => {
-			if (!runtime.snapshot) throw new Error('missing snapshot')
-			return { ...runtime.snapshot, store }
+			const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot)
+			if (!snapshot) throw new Error('missing snapshot')
+			return { ...snapshot, store }
 		},
 	}),
 )
@@ -157,22 +159,6 @@ function snapshot(overrides: Partial<Snapshot['state']> = {}): Snapshot {
 	}
 }
 
-function savedRevision(
-	id = 'R1',
-	policy: TaPolicy = REFERENCE,
-	inventory: TaRevision['inventory'] = [],
-): TaRevision {
-	return {
-		id,
-		number: Number(id.slice(1)),
-		policy,
-		inventory,
-		label: 'Revisión guardada',
-		savedAt: '2026-12-10T11:00:00.000Z',
-		appliedAt: null,
-	}
-}
-
 function renderEditor() {
 	return render(
 		<MemoryRouter>
@@ -181,11 +167,11 @@ function renderEditor() {
 	)
 }
 
-async function openPolicy(
+async function openFile(
 	user: ReturnType<typeof userEvent.setup>,
 	name: string,
 ) {
-	await user.click(screen.getByRole('button', { name: new RegExp(name) }))
+	await user.click(screen.getByRole('button', { name }))
 }
 
 afterEach(() => {
@@ -196,153 +182,353 @@ afterEach(() => {
 })
 
 describe('TalentoAndinoVsCodeWindow', () => {
-	it('edits policy without a sealed diagnosis and preserves the saved-pending base fields and inventory', async () => {
-		runtime.snapshot = snapshot({
-			sealedDiagnosis: null,
-			appliedRevision: {
-				...snapshot().state.appliedRevision,
-			},
-			savedRevision: savedRevision('R1', REFERENCE, ['quarantine:LG02']),
-			revisions: [savedRevision('R1', REFERENCE, ['quarantine:LG02'])],
-		})
+	it('shows the new documentation tree and its literal materials', async () => {
+		runtime.snapshot = snapshot()
 		const user = userEvent.setup()
 		renderEditor()
-		expect(screen.getByText(/# Servicio de documentos/)).toBeTruthy()
 
-		await openPolicy(user, 'recepcion\\.policy')
+		for (const name of [
+			'documentacion',
+			'servicio.md',
+			'servicio',
+			'documentos.py',
+			'web',
+			'postulacion.html',
+			'README.md',
+		])
+			expect(screen.getByRole('button', { name })).toBeTruthy()
+		expect(screen.queryByRole('button', { name: 'incidente.md' })).toBeNull()
+		expect(screen.queryByRole('button', { name: 'requisitos' })).toBeNull()
+		expect(screen.queryByRole('button', { name: 'lanzamiento.md' })).toBeNull()
+		expect(screen.queryByRole('button', { name: /\.policy/ })).toBeNull()
+		expect(
+			screen.getByText(
+				/Aquí está el código que usa el portal al recibir, guardar y entregar documentos/,
+			),
+		).toBeTruthy()
+
+		expect(
+			screen.queryByText(
+				/Configuración inicial|Versión inicial|Revisión inicial|Versión en uso/,
+			),
+		).toBeNull()
+
+		await openFile(user, 'servicio.md')
+		expect(
+			screen.getByText(
+				/El portal envía el archivo al servicio cuando el postulante pulsa Enviar\./,
+			),
+		).toBeTruthy()
+		expect(screen.getByText(/catálogo inerte del escenario/)).toBeTruthy()
+		expect(
+			screen.queryByText(
+				/Configuración inicial|Versión inicial|Revisión inicial|Versión en uso/,
+			),
+		).toBeNull()
+	})
+
+	it('shows documentos.py as Python with four reception options and only the selected block', async () => {
+		runtime.snapshot = snapshot()
+		const user = userEvent.setup()
+		renderEditor()
+
+		await openFile(user, 'documentos.py')
+		expect(screen.getByText('Python')).toBeTruthy()
+		expect(
+			screen.getByText('# Servicio de documentos del Portal TalentoAndino.'),
+		).toBeTruthy()
+		expect(screen.getByText('"hoja_de_vida": 5 * MIB,')).toBeTruthy()
+		expect(screen.getByText('"fotografia": 2 * MIB,')).toBeTruthy()
+		expect(
+			screen.getByText('return guardar_documento(archivo, campo, postulacion)'),
+		).toBeTruthy()
 		expect(
 			screen.getByRole('heading', { name: 'Recepción de documentos' }),
 		).toBeTruthy()
-		expect(screen.getByText('Versión 1')).toBeTruthy()
+		expect(
+			screen.queryByText(
+				'¿Qué hace el servicio después de revisar el formato declarado y el tamaño?',
+			),
+		).toBeNull()
+		expect(screen.queryByText('Configuración inicial')).toBeNull()
+		expect(
+			screen.queryByText('El servicio usa la configuración inicial.'),
+		).toBeNull()
+		expect(
+			screen.queryByText(
+				'documentos.py representa el comportamiento del servicio. Solo puedes cambiar la decisión de recepción.',
+			),
+		).toBeNull()
+		expect(
+			screen.queryByText(
+				'Cambios guardados. Reinicia el servicio desde Despliegue para aplicarlos.',
+			),
+		).toBeNull()
+		expect(
+			screen.queryByText(
+				'Cambios guardados. Inicia el servicio desde Despliegue para aplicarlos.',
+			),
+		).toBeNull()
+		expect(screen.getAllByRole('radio')).toHaveLength(4)
+		expect(screen.getByRole('radio', { name: 'Opción 1' })).toHaveProperty(
+			'checked',
+			true,
+		)
+		for (const label of ['Opción 2', 'Opción 3', 'Opción 4'])
+			expect(screen.getByRole('radio', { name: label })).toBeTruthy()
+		expect(screen.queryByRole('radio', { name: 'Opción 5' })).toBeNull()
+		expect(
+			screen.queryByText(
+				'El envío queda pendiente y el documento todavía no se puede descargar.',
+			),
+		).toBeNull()
+		expect(
+			screen.queryByText(
+				'El servicio revisa el contenido del documento y su correspondencia con el campo. Si lo valida, lo guarda. Si el resultado no es concluyente, lo deja pendiente.',
+			),
+		).toBeNull()
+		expect(document.querySelectorAll('[data-editable="true"]')).toHaveLength(0)
+		expect(document.querySelectorAll('input[type="radio"]')).toHaveLength(4)
+		expect(screen.queryByRole('button', { name: 'Almacenamiento' })).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Descarga' })).toBeNull()
+		expect(screen.queryByText('Solo lectura')).toBeNull()
+	})
+
+	it('opens the code diff when reception changes and saves the pending change', async () => {
+		runtime.snapshot = snapshot({
+			appliedRevision: revision('R0', 0, 'declared_only'),
+			revisions: [revision('R0', 0, 'declared_only')],
+		})
+		const user = userEvent.setup()
+		renderEditor()
+		await openFile(user, 'documentos.py')
+
+		await user.click(screen.getByRole('radio', { name: 'Opción 2' }))
+		expect(store.run).toHaveBeenCalledWith({
+			kind: 'select_reception',
+			reception: 'content_validation',
+		})
+		expect(
+			screen.getByText('resultado = analizar_contenido(archivo, campo)'),
+		).toBeTruthy()
+		expect(
+			screen.getAllByText(
+				'return guardar_documento(archivo, campo, postulacion)',
+			),
+		).toHaveLength(2)
 		expect(
 			screen.getByText(
-				'Cambio guardado. El servicio sigue usando Versión inicial.',
+				'return dejar_pendiente_de_revision(archivo, campo, postulacion)',
 			),
 		).toBeTruthy()
-		expect(screen.getByText('Validación del archivo')).toBeTruthy()
-		expect(screen.getByText('Tamaño')).toBeTruthy()
-		expect(screen.getByText('Disponibilidad durante el análisis')).toBeTruthy()
-
-		await user.click(screen.getByRole('radio', { name: /Extensión y tipo/ }))
-		expect(store.run).toHaveBeenCalledWith({
-			kind: 'select_draft',
-			policy: { ...REFERENCE, validation: 'V1' },
-			inventory: ['quarantine:LG02'],
-		})
+		expect(
+			screen.getByText(
+				'return rechazar("El contenido del archivo no cumple las reglas")',
+			),
+		).toBeTruthy()
 		expect(screen.getByText('Hay cambios sin guardar.')).toBeTruthy()
-	})
+		expect(screen.queryByText('Borrador')).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Aplicar cambios' })).toBeNull()
 
-	it('shows the group headings and one comparison control only with real differences', async () => {
-		runtime.snapshot = snapshot({
-			appliedRevision: {
-				...snapshot().state.appliedRevision,
-			},
-		})
-		const user = userEvent.setup()
-		renderEditor()
-		await openPolicy(user, 'almacenamiento\\.policy')
-		expect(screen.getByRole('heading', { name: 'Almacenamiento' })).toBeTruthy()
-		expect(screen.getByText('Nombre del archivo guardado')).toBeTruthy()
-		expect(screen.getByText('Ubicación de los archivos')).toBeTruthy()
-		expect(screen.queryByRole('button', { name: 'Ver cambios' })).toBeNull()
-
-		await user.click(
-			screen.getByRole('radio', { name: /Almacenamiento privado/ }),
-		)
-		const actions = screen.getByText('Guardar cambios').closest('div')
-		expect(actions).toBeTruthy()
-		if (actions) {
-			expect(
-				within(actions).getAllByRole('button', { name: 'Ver cambios' }),
-			).toHaveLength(1)
-		}
-		await user.click(screen.getByRole('button', { name: 'Ver cambios' }))
+		expect(screen.getByText('Antes')).toBeTruthy()
+		expect(screen.getByText('Después')).toBeTruthy()
+		const added = document.querySelectorAll('[data-diff-kind="added"]')
+		const removed = document.querySelectorAll('[data-diff-kind="removed"]')
+		expect(added.length).toBeGreaterThan(0)
+		expect(removed.length).toBeGreaterThan(0)
 		expect(
-			screen.getAllByRole('button', { name: 'Volver al código' }),
-		).toHaveLength(1)
-		expect(
-			screen.getAllByText(/ubicacion = privada_fuera_del_sitio/).length,
-		).toBeGreaterThan(0)
-	})
-
-	it('saves and applies once with literal statuses and error messages', async () => {
-		const saved = savedRevision('R1', REFERENCE, [])
-		runtime.snapshot = snapshot({
-			appliedRevision: {
-				...snapshot().state.appliedRevision,
-			},
-			savedRevision: saved,
-			revisions: [saved],
-		})
-		const user = userEvent.setup()
-		renderEditor()
-		await openPolicy(user, 'recepcion\\.policy')
-		await user.click(screen.getByRole('button', { name: 'Aplicar cambios' }))
-		expect(runtime.snapshot?.state.appliedRevision.id).toBe('R1')
-		expect(
-			screen.getByText('El servicio ya está usando Versión 1.'),
-		).toBeTruthy()
-		expect(
-			runtime.record.mock.calls.filter(
-				([event]) => event === 'revision.applied',
+			Array.from(added).some((row) =>
+				row.textContent?.includes(
+					'resultado = analizar_contenido(archivo, campo)',
+				),
 			),
-		).toHaveLength(1)
+		).toBe(true)
 		expect(
-			runtime.record.mock.calls.filter(([event]) => event === 'change.applied'),
-		).toHaveLength(1)
+			screen
+				.getByText('if not tipo_declarado_admitido(archivo, campo):')
+				.closest('[data-diff-kind]')
+				?.getAttribute('data-diff-kind'),
+		).toBe('same')
+		expect(
+			Array.from(removed).some((row) =>
+				row.textContent?.includes(
+					'return guardar_documento(archivo, campo, postulacion)',
+				),
+			),
+		).toBe(true)
+		expect(
+			Array.from(added).every((row) => /diffAdded/.test(row.className)),
+		).toBe(true)
+		expect(
+			Array.from(removed).every((row) => /diffRemoved/.test(row.className)),
+		).toBe(true)
+		await user.click(screen.getByRole('button', { name: 'Volver al código' }))
 
-		cleanup()
-		runtime.record.mockClear()
+		await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+		await waitFor(() => {
+			expect(
+				screen.getByText(
+					'Cambios guardados. Reinicia el servicio desde Despliegue para aplicarlos.',
+				),
+			).toBeTruthy()
+		})
+		expect(screen.queryByText('Configuración inicial')).toBeNull()
+		expect(store.run).toHaveBeenCalledWith({ kind: 'save_revision' })
+		const savedCall = runtime.record.mock.calls.find(
+			([event]) => event === 'revision.saved',
+		)
+		expect(savedCall?.[2]).toMatchObject({
+			revisionId: 'R1',
+			detail: 'Cambios guardados',
+		})
+	})
+
+	it('keeps reception edits disabled in read-only deliveries and keeps drafts discardable', async () => {
 		runtime.snapshot = snapshot({
 			draft: {
-				policy: { ...TA_POLICY_INITIAL, validation: 'V2' },
-				inventory: [],
-				updatedAt: '2026-12-10T12:00:00.000Z',
+				reception: 'content_validation',
+				updatedAt: '2026-10-20T13:10:00.000Z',
 			},
 		})
-		store.run.mockRejectedValueOnce(new Error('save failed'))
-		renderEditor()
-		await openPolicy(user, 'recepcion\\.policy')
+		const user = userEvent.setup()
+		const view = renderEditor()
+		await openFile(user, 'documentos.py')
+		expect(screen.getByRole('radio', { name: 'Opción 2' })).toHaveProperty(
+			'checked',
+			true,
+		)
 		expect(screen.getByText('Hay cambios sin guardar.')).toBeTruthy()
 		expect(
-			screen.getByRole('button', { name: 'Aplicar cambios' }),
-		).toHaveProperty('disabled', true)
+			screen.getByRole('button', { name: 'Descartar borrador' }),
+		).toHaveProperty('disabled', false)
+		await user.click(screen.getByRole('button', { name: 'Descartar borrador' }))
+		expect(store.run).toHaveBeenCalledWith({ kind: 'discard_draft' })
+		await waitFor(() => {
+			expect(screen.getByRole('radio', { name: 'Opción 1' })).toHaveProperty(
+				'checked',
+				true,
+			)
+		})
+		expect(screen.queryByText('Hay cambios sin guardar.')).toBeNull()
+
+		cleanup()
+		store.run.mockClear()
+		runtime.snapshot = snapshot({
+			appliedRevision: revision('R1', 1, 'content_validation'),
+			revisions: [revision('R1', 1, 'content_validation')],
+			artifactSubmitted: true,
+			reportSubmitted: true,
+		})
+		view.unmount()
+		renderEditor()
+		await openFile(user, 'documentos.py')
+		expect(screen.getByText('Esta entrega es de solo lectura.')).toBeTruthy()
+		expect(screen.getByRole('radio', { name: 'Opción 2' })).toHaveProperty(
+			'disabled',
+			true,
+		)
+		expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull()
+		expect(
+			screen.queryByRole('button', { name: 'Descartar borrador' }),
+		).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Almacenamiento' })).toBeNull()
+	})
+
+	it('reports save failures and preserves the historical policy representation for old attempts', async () => {
+		runtime.snapshot = snapshot({
+			draft: {
+				reception: 'content_validation',
+				updatedAt: '2026-10-20T13:10:00.000Z',
+			},
+		})
+		const user = userEvent.setup()
+		renderEditor()
+		await openFile(user, 'documentos.py')
+		store.run.mockRejectedValueOnce(new Error('save failed'))
 		await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 		expect(screen.getByText('No se pudieron guardar los cambios.')).toBeTruthy()
 
 		cleanup()
+		const legacyPolicy: TaPolicy = {
+			validation: 'V2',
+			size: 'L1',
+			name: 'N1',
+			storage: 'S1',
+			delivery: 'D1',
+			publication: 'P1',
+		}
 		runtime.snapshot = snapshot({
-			savedRevision: saved,
-			revisions: [saved],
+			appliedRevision: TA_LEGACY_INITIAL_REVISION,
+			revisions: [],
+			sealedDiagnosis: 'Diagnóstico histórico.',
 		})
-		store.run.mockRejectedValueOnce(new Error('apply failed'))
+		runtime.snapshot = {
+			...runtime.snapshot,
+			state: {
+				...runtime.snapshot.state,
+				appliedRevision: {
+					...TA_LEGACY_INITIAL_REVISION,
+					policy: legacyPolicy,
+				},
+			},
+		}
 		renderEditor()
-		await openPolicy(user, 'recepcion\\.policy')
-		await user.click(screen.getByRole('button', { name: 'Aplicar cambios' }))
+		expect(
+			screen.getByRole('button', { name: 'recepcion.policy' }),
+		).toBeTruthy()
+		await openFile(user, 'recepcion.policy')
+		expect(screen.getByText(/validacion = contenido_por_campo/)).toBeTruthy()
 		expect(
 			screen.getByText(
-				'No se pudo aplicar el cambio. El servicio sigue usando Versión inicial.',
+				'Expediente histórico: se muestra la representación original de sus archivos.',
 			),
 		).toBeTruthy()
+		expect(screen.queryByText('Revisión inicial')).toBeNull()
+		expect(screen.queryByText('Versión inicial')).toBeNull()
+		expect(screen.queryByText('Configuración inicial')).toBeNull()
+		expect(
+			within(
+				screen.getByRole('complementary', { name: /recepcion\.policy/ }),
+			).queryByRole('radio'),
+		).toBeNull()
 	})
 
-	it('keeps frozen deliveries read-only and shows the literal notice', async () => {
+	it('keeps the editor clean after applied changes and when the service is stopped with saved changes', async () => {
+		const applied = revision('R1', 1, 'content_validation')
 		runtime.snapshot = snapshot({
-			artifactSubmitted: true,
-			reportSubmitted: true,
+			appliedRevision: applied,
+			revisions: [applied],
 		})
 		const user = userEvent.setup()
 		renderEditor()
-		await openPolicy(user, 'entrega\\.policy')
+		await openFile(user, 'documentos.py')
+
+		for (const label of [
+			'Configuración inicial',
+			'Cambios aplicados',
+			'Cambios guardados',
+			'Hay cambios sin guardar.',
+			'Cambios guardados. Reinicia el servicio desde Despliegue para aplicarlos.',
+		])
+			expect(screen.queryByText(label)).toBeNull()
+		expect(screen.getAllByRole('radio')).toHaveLength(4)
+
+		cleanup()
+		const saved = revision('R1', 1, 'content_validation')
+		runtime.snapshot = snapshot({
+			serviceStatus: 'stopped',
+			appliedRevision: revision('R0', 0, 'declared_only'),
+			savedRevision: { ...saved, appliedAt: null },
+			revisions: [saved],
+		})
+		renderEditor()
+		await openFile(user, 'documentos.py')
 		expect(
-			screen.getByRole('heading', { name: 'Descarga de documentos' }),
+			screen.getByText(
+				'Cambios guardados. Inicia el servicio desde Despliegue para aplicarlos.',
+			),
 		).toBeTruthy()
-		expect(screen.getByText('Acceso a la descarga')).toBeTruthy()
-		expect(screen.getByText('Esta entrega es de solo lectura.')).toBeTruthy()
-		expect(
-			screen.getByRole('radio', { name: /Entrega por registro/ }),
-		).toHaveProperty('disabled', true)
-		expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull()
-		expect(screen.queryByRole('button', { name: 'Aplicar cambios' })).toBeNull()
+		expect(screen.queryByText(/Reinicia el servicio/)).toBeNull()
+		expect(screen.queryByText('Configuración inicial')).toBeNull()
 	})
 })

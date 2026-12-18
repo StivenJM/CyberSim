@@ -17,7 +17,7 @@ dominio, componentes React aislados, integración HTTP y PostgreSQL real.
 |---|---|---|---|---|
 | AndinaPay (CWE-321) | `src/andinapay` | token filtrado en `.env`, copia R01/R02 con K1 | rotar `SETTLEMENT_ARCHIVE_TOKEN` → reiniciar `app-payments` (recuperación y prevención aplicadas por el reinicio) | B1, B2, Q1–Q3, C1–C5 |
 | BibliotecaViva (CWE-89) | `src/bibliotecaviva` | concat, un título, sesión S101, SQLite en worker | separar consulta y valores, identidad de sesión, prueba del reporte | BV-S-B, BV-S-Q, BV-S-C, BV-S-report |
-| TalentoAndino (CWE-434) | `src/talentoandino` | V0/L0/N0/S0/D0/P0 | V2/L1/N1 + S1 o S2 + D1 + P1, cuarentena y migración | TA-B1, TA-B2, TA-Q1–Q6, TA-C1 |
+| TalentoAndino (CWE-434) | `src/talentoandino` | recepción pendiente de revisión; almacenamiento privado y descarga autorizada fijos | comprobar contenido antes de admitir en `servicio/documentos.py`, aislar o eliminar LG02/LG03, guardar y cargar en Despliegue | TA-B1, TA-B2, TA-Q1–Q6, TA-C1 |
 | AndeanLogix (CWE-306) | `src/andeanlogix` | ui_only, bypass activo, ingreso público | server_roles, sin bypass, ops_only | B306, Q306, C306 |
 | NubeAndina (CWE-502) | `src/nubeandina` | N0, commit eager | N6 (o N3/N4) + staged | NA-B1, NA-B2, NA-Q1–Q6, NA-C1 |
 
@@ -30,9 +30,12 @@ dominio, componentes React aislados, integración HTTP y PostgreSQL real.
   un worker aislado dentro del navegador. El perfil de la oficina comprueba las búsquedas
   habituales, la sesión S102, el porcentaje literal, el apóstrofo, la búsqueda del reporte y la
   ausencia de mutación. El modelo completo conserva su batería B89/Q89/C89 sin debilitarse.
-- **TalentoAndino** clasifica el catálogo inerte T01–T13 y el inventario LG01–LG03, aplica límites
-  exactos, asigna IDs internos sin usar el nombre original y conserva la relación del propietario.
-  La cuarentena bloquea la entrega y el contraste intercala la admisión provisional P0.
+- **TalentoAndino** clasifica el catálogo inerte T01–T13 y el inventario LG01–LG03. En el flujo de
+  recepción, los envíos válidos quedan pendientes al iniciar; al comprobar contenido se admite
+  según el análisis, se rechaza el contenido inválido y se conserva pendiente el resultado no
+  concluyente. El almacenamiento privado con clave generada y la descarga autorizada son fijos, y
+  el fallo del analizador se distingue de un rechazo. La rama histórica de políticas conserva los
+  límites, el contraste P0 y la cuarentena/migración para intentos anteriores.
 - **AndeanLogix** despacha 144 peticiones (seis identidades × tres acciones × dos métodos × dos redes
   × dos modos de mantenimiento) contra un oráculo escrito desde la ficha, más seis encabezados
   falsificados, cuatro payloads inválidos y dos seguimientos anónimos.
@@ -45,8 +48,9 @@ dominio, componentes React aislados, integración HTTP y PostgreSQL real.
 - BibliotecaViva rechaza antes de la base cualquier filtro que no sea texto, claves de entrada
   desconocidas y páginas fuera de 1–4, con independencia de la política de validación. La política
   `raw` de errores falla Q aunque los valores estén enlazados.
-- TalentoAndino exige S1 o S2: un directorio público S0 falla Q6 incluso si la entrega pasa por el
-  handler, porque el origen directo sigue expuesto.
+- TalentoAndino verifica en recepción el almacenamiento privado fijo, la clave generada, la
+  autorización por propuesta y el bloqueo de pendientes, rechazados, aislados o eliminados. La
+  rama histórica de políticas conserva la exigencia de S1 o S2 y el fallo de S0 por origen directo.
 - AndeanLogix devuelve `not_supported` para una operación fuera del catálogo y bloquea una red
   desconocida antes del handler.
 - NubeAndina rechaza campos adicionales en el documento y exige vigencia en formato ISO antes de

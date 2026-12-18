@@ -177,6 +177,62 @@ export const TA_FIXTURES: readonly TaFixture[] = [
 
 export const TA_LIMITS = { cv: 5242880, photo: 2097152 } as const
 
+export const TA_LIMITS_MIB = { cv: 5, photo: 2 } as const
+
+/**
+ * New reception contract. The initial option keeps the vulnerable behavior
+ * that stored files using only the declared type and size. The remaining
+ * options include the content validation correction and two distractors.
+ */
+export type TaReceptionStrategy =
+	| 'declared_only'
+	| 'content_validation'
+	| 'pending_review'
+	| 'extension_check'
+
+export const TA_RECEPTION_STRATEGIES: readonly TaReceptionStrategy[] = [
+	'declared_only',
+	'content_validation',
+	'pending_review',
+	'extension_check',
+]
+
+export const TA_RECEPTION_INITIAL: TaReceptionStrategy = 'declared_only'
+
+export function taReceptionLabel(reception: TaReceptionStrategy): string {
+	switch (reception) {
+		case 'content_validation':
+			return 'Comprobar contenido antes de admitir'
+		case 'pending_review':
+			return 'Dejar pendiente de revisión'
+		case 'extension_check':
+			return 'Revisar la extensión antes de guardar'
+		default:
+			return 'Guardar según el formato declarado'
+	}
+}
+
+export function taReceptionRevisionLabel(
+	reception: TaReceptionStrategy,
+): string {
+	return `Recepción: ${taReceptionLabel(reception)}`
+}
+
+export interface TaRevisionStateSource {
+	readonly reception?: TaReceptionStrategy
+	readonly policy?: TaPolicy
+	readonly inventory?: readonly TaInventoryAction[]
+}
+
+export function taValueIsReception(
+	value: unknown,
+): value is TaReceptionStrategy {
+	return (
+		typeof value === 'string' &&
+		(TA_RECEPTION_STRATEGIES as readonly string[]).includes(value)
+	)
+}
+
 /** Literal scope of the pedagogical analyzer shown next to every profile. */
 export const TA_ANALYZER_SCOPE =
 	'El analizador representa únicamente los documentos del catálogo de este caso. Su resultado permite comparar estas pruebas; no demuestra que cualquier documento real del mismo formato sea seguro.'
@@ -268,6 +324,10 @@ export interface TaPending {
 		| null
 		| { readonly kind: 'admitted'; readonly reference: string }
 		| { readonly kind: 'rejected'; readonly reason: string }
+		| {
+				readonly kind: 'pending_review'
+				readonly reason: 'pending_review' | 'requires_review'
+		  }
 }
 
 export interface TaObject {
@@ -290,10 +350,88 @@ export type TaInventoryAction =
 
 export type TaInventoryKind = 'migrate' | 'quarantine'
 
+/**
+ * Effective treatment applied to stored documents during the attempt.
+ * Isolation keeps the file and its metadata for investigation; deletion removes
+ * it from active availability while its audit record is preserved. Migration
+ * withdraws the previous public origin while keeping authorized access.
+ */
+export interface TaDocumentState {
+	readonly isolated: readonly string[]
+	readonly deleted: readonly string[]
+	readonly migrated: readonly string[]
+}
+
+export function emptyTaDocumentState(): TaDocumentState {
+	return { isolated: [], deleted: [], migrated: [] }
+}
+
+export function cloneTaDocumentState(
+	state: TaDocumentState | undefined,
+): TaDocumentState {
+	if (!state) return emptyTaDocumentState()
+	return {
+		isolated: [...state.isolated],
+		deleted: [...state.deleted],
+		migrated: [...state.migrated],
+	}
+}
+
+function sameIds(left: readonly string[], right: readonly string[]): boolean {
+	if (left.length !== right.length) return false
+	const sortedLeft = [...left].sort()
+	const sortedRight = [...right].sort()
+	return sortedLeft.every((entry, index) => entry === sortedRight[index])
+}
+
+export function sameTaDocumentState(
+	left: TaDocumentState | undefined,
+	right: TaDocumentState | undefined,
+): boolean {
+	const a = left ?? emptyTaDocumentState()
+	const b = right ?? emptyTaDocumentState()
+	return (
+		sameIds(a.isolated, b.isolated) &&
+		sameIds(a.deleted, b.deleted) &&
+		sameIds(a.migrated, b.migrated)
+	)
+}
+
+export function taDocumentIsIsolated(
+	state: TaState,
+	documentId: string,
+): boolean {
+	return state.documentState.isolated.includes(documentId)
+}
+
+export function taDocumentIsDeleted(
+	state: TaState,
+	documentId: string,
+): boolean {
+	return state.documentState.deleted.includes(documentId)
+}
+
+export function taDocumentIsMigrated(
+	state: TaState,
+	documentId: string,
+): boolean {
+	return (
+		state.documentState.migrated.includes(documentId) ||
+		state.inventoryActions.includes(
+			`migrate:${documentId}` as TaInventoryAction,
+		)
+	)
+}
+
 export interface TaState {
+	/** `policy` preserves historical flow-2 behavior; `reception` is the current service. */
+	readonly mode: 'policy' | 'reception'
+	readonly reception: TaReceptionStrategy
 	readonly policy: TaPolicy
 	/** The delivered inventory plan. It is not cumulative across revisions. */
 	readonly inventoryActions: readonly TaInventoryAction[]
+	/** Effective document treatments recorded during the attempt. */
+	readonly documentState: TaDocumentState
 	readonly pending: readonly TaPending[]
 	readonly objects: readonly TaObject[]
 	readonly rejected: readonly {
@@ -306,12 +444,24 @@ export interface TaState {
 	readonly collisions: number
 }
 
+const TA_FIXED_RECEPTION_POLICY: TaPolicy = {
+	validation: 'V2',
+	size: 'L1',
+	name: 'N1',
+	storage: 'S1',
+	delivery: 'D1',
+	publication: 'P1',
+}
+
 export function createTalentoAndinoState(
 	policy: TaPolicy = TA_POLICY_INITIAL,
 ): TaState {
 	return {
+		mode: 'policy',
+		reception: TA_RECEPTION_INITIAL,
 		policy,
 		inventoryActions: [],
+		documentState: emptyTaDocumentState(),
 		pending: [],
 		objects: [],
 		rejected: [],
@@ -319,6 +469,19 @@ export function createTalentoAndinoState(
 		nextInternalId: 100,
 		audit: [],
 		collisions: 0,
+	}
+}
+
+export function createTalentoAndinoReceptionState(
+	reception: TaReceptionStrategy = TA_RECEPTION_INITIAL,
+	documentState?: TaDocumentState,
+): TaState {
+	const base = createTalentoAndinoState(TA_FIXED_RECEPTION_POLICY)
+	return {
+		...base,
+		mode: 'reception',
+		reception,
+		documentState: cloneTaDocumentState(documentState),
 	}
 }
 
@@ -330,6 +493,7 @@ export function createTalentoAndinoState(
 export function talentoAndinoStateFor(
 	policy: TaPolicy,
 	inventoryActions: readonly TaInventoryAction[],
+	documentState?: TaDocumentState,
 ): TaState {
 	let state = createTalentoAndinoState(policy)
 	for (const action of inventoryActions) {
@@ -341,7 +505,23 @@ export function talentoAndinoStateFor(
 		})
 		if (result.ok) state = result.state
 	}
+	if (documentState) {
+		state = { ...state, documentState: cloneTaDocumentState(documentState) }
+	}
 	return state
+}
+
+export function talentoAndinoStateForRevision(
+	revision: TaRevisionStateSource,
+	documentState?: TaDocumentState,
+): TaState {
+	return revision.reception !== undefined
+		? createTalentoAndinoReceptionState(revision.reception, documentState)
+		: talentoAndinoStateFor(
+				revision.policy ?? TA_POLICY_INITIAL,
+				revision.inventory ?? [],
+				documentState,
+			)
 }
 
 export type TaCommand =
@@ -355,6 +535,9 @@ export type TaCommand =
 			readonly action: TaInventoryKind
 			readonly id: string
 	  }
+	| { readonly kind: 'isolate_document'; readonly id: string }
+	| { readonly kind: 'delete_document'; readonly id: string }
+	| { readonly kind: 'migrate_document'; readonly id: string }
 	| { readonly kind: 'receive'; readonly fixtureId: string }
 	| {
 			readonly kind: 'retrieve_pending'
@@ -440,7 +623,7 @@ function rejectPending(
 	state: TaState,
 	handle: string,
 	fixtureId: string,
-	reason: 'rejected_size' | 'rejected_type',
+	reason: 'rejected_size' | 'rejected_type' | 'rejected_content',
 ): TaState {
 	return {
 		...state,
@@ -458,12 +641,150 @@ function rejectPending(
 	}
 }
 
+function declaredTypeAdmitted(fixture: TaFixture): boolean {
+	const extension = extensionOf(fixture.originalName)
+	if (!extensionAllowed(fixture.field, extension)) return false
+	return fixture.field === 'cv'
+		? fixture.declaredMime === 'application/pdf'
+		: fixture.declaredMime === 'image/jpeg'
+}
+
+function contentAssessment(
+	fixture: TaFixture,
+): 'valid' | 'requires_review' | 'invalid' {
+	if (fixture.profile === PURPOSE[fixture.field] && !fixture.active)
+		return 'valid'
+	if (fixture.profile === 'incomplete') return 'requires_review'
+	return 'invalid'
+}
+
+function privateKeyFor(fixture: TaFixture, recordId: number): string {
+	const extension = fixture.profile === 'jpeg-complete' ? 'jpg' : 'pdf'
+	return `TA-${String(recordId).padStart(4, '0')}.${extension}`
+}
+
+function admitReceptionObject(
+	state: TaState,
+	pending: TaPending,
+	fixture: TaFixture,
+): OperationResult<TaState> {
+	const recordId = state.nextInternalId
+	const reference = privateKeyFor(fixture, recordId)
+	const collision = state.objects.some((entry) => entry.reference === reference)
+	const object: TaObject = {
+		reference,
+		fixtureId: fixture.id,
+		originalName: fixture.originalName,
+		owner: pending.owner,
+		field: fixture.field,
+		storage: 'S1',
+		admitted: true,
+		active: fixture.active,
+		marker: `TA:${fixture.id}`,
+		recordId,
+		relation: pending.owner,
+	}
+	return applied(
+		{
+			...state,
+			pending: state.pending.map((entry) =>
+				entry.handle === pending.handle
+					? {
+							...entry,
+							resolved: { kind: 'admitted' as const, reference },
+						}
+					: entry,
+			),
+			objects: [...state.objects, object],
+			nextInternalId: recordId + 1,
+			collisions: state.collisions + (collision ? 1 : 0),
+		},
+		`admitted:${reference}`,
+		`record:${recordId}`,
+		...(collision ? [`collision:${reference}`] : []),
+	)
+}
+
+function resolveReceptionPending(
+	state: TaState,
+	pending: TaPending,
+	fixture: TaFixture,
+): OperationResult<TaState> {
+	if (fixture.size > TA_LIMITS[fixture.field]) {
+		return applied(
+			rejectPending(state, pending.handle, fixture.id, 'rejected_size'),
+			'rejected_size',
+		)
+	}
+	if (!declaredTypeAdmitted(fixture)) {
+		return applied(
+			rejectPending(state, pending.handle, fixture.id, 'rejected_type'),
+			'rejected_type',
+		)
+	}
+	if (state.reception === 'pending_review') {
+		return applied(
+			{
+				...state,
+				pending: state.pending.map((entry) =>
+					entry.handle === pending.handle
+						? {
+								...entry,
+								resolved: {
+									kind: 'pending_review' as const,
+									reason: 'pending_review' as const,
+								},
+							}
+						: entry,
+				),
+			},
+			'pending_review:pending_review',
+		)
+	}
+	if (state.reception !== 'content_validation') {
+		return admitReceptionObject(state, pending, fixture)
+	}
+	const assessment = contentAssessment(fixture)
+	if (assessment === 'requires_review') {
+		return applied(
+			{
+				...state,
+				pending: state.pending.map((entry) =>
+					entry.handle === pending.handle
+						? {
+								...entry,
+								resolved: {
+									kind: 'pending_review' as const,
+									reason: 'requires_review' as const,
+								},
+							}
+						: entry,
+				),
+			},
+			'pending_review:requires_review',
+		)
+	}
+	if (assessment === 'invalid') {
+		return applied(
+			rejectPending(state, pending.handle, fixture.id, 'rejected_content'),
+			'rejected_content',
+		)
+	}
+	return admitReceptionObject(state, pending, fixture)
+}
+
 export function applyTalentoAndino(
 	state: TaState,
 	command: TaCommand,
 ): OperationResult<TaState> {
 	switch (command.kind) {
 		case 'configure': {
+			if (state.mode === 'reception') {
+				return reject(
+					'CONFIGURATION_REJECTED',
+					'La recepción actual solo se configura desde su bloque editable.',
+				)
+			}
 			const allowed = POLICY_VALUES[command.field]
 			if (!allowed.includes(command.value)) {
 				return reject(
@@ -481,6 +802,12 @@ export function applyTalentoAndino(
 		}
 
 		case 'inventory': {
+			if (state.mode === 'reception') {
+				return reject(
+					'INVENTORY_ACTION_REJECTED',
+					'Las acciones de inventario pertenecen al flujo histórico.',
+				)
+			}
 			if (!INVENTORY_KINDS.includes(command.action)) {
 				return reject(
 					'INVENTORY_ACTION_REJECTED',
@@ -507,6 +834,75 @@ export function applyTalentoAndino(
 			)
 		}
 
+		case 'isolate_document': {
+			if (!command.id) {
+				return reject('EVIDENCE_NOT_FOUND', 'Documento ausente.')
+			}
+			if (state.documentState.deleted.includes(command.id)) {
+				return reject(
+					'EVIDENCE_NOT_FOUND',
+					'El documento fue eliminado y ya no está disponible.',
+				)
+			}
+			if (state.documentState.isolated.includes(command.id)) {
+				return applied(state, 'document already isolated')
+			}
+			return applied(
+				{
+					...state,
+					documentState: {
+						...state.documentState,
+						isolated: [...state.documentState.isolated, command.id],
+					},
+				},
+				`document:isolate:${command.id}`,
+			)
+		}
+
+		case 'delete_document': {
+			if (!command.id) {
+				return reject('EVIDENCE_NOT_FOUND', 'Documento ausente.')
+			}
+			if (state.documentState.deleted.includes(command.id)) {
+				return applied(state, 'document already deleted')
+			}
+			return applied(
+				{
+					...state,
+					documentState: {
+						...state.documentState,
+						deleted: [...state.documentState.deleted, command.id],
+					},
+				},
+				`document:delete:${command.id}`,
+			)
+		}
+
+		case 'migrate_document': {
+			if (!command.id) {
+				return reject('EVIDENCE_NOT_FOUND', 'Documento ausente.')
+			}
+			if (state.documentState.deleted.includes(command.id)) {
+				return reject(
+					'EVIDENCE_NOT_FOUND',
+					'El documento fue eliminado y ya no está disponible.',
+				)
+			}
+			if (taDocumentIsMigrated(state, command.id)) {
+				return applied(state, 'document already migrated')
+			}
+			return applied(
+				{
+					...state,
+					documentState: {
+						...state.documentState,
+						migrated: [...state.documentState.migrated, command.id],
+					},
+				},
+				`document:migrate:${command.id}`,
+			)
+		}
+
 		case 'receive': {
 			const fixture = TA_FIXTURES.find(
 				(entry) => entry.id === command.fixtureId,
@@ -522,7 +918,10 @@ export function applyTalentoAndino(
 				handle: `TA-PENDING-${sequence}`,
 				fixtureId: fixture.id,
 				owner: 'candidato-1',
-				admission: state.policy.publication === 'P0' ? 'admitted' : 'pending',
+				admission:
+					state.mode === 'policy' && state.policy.publication === 'P0'
+						? 'admitted'
+						: 'pending',
 				revoked: false,
 				resolved: null,
 			}
@@ -585,23 +984,32 @@ export function applyTalentoAndino(
 			if (pending.resolved) {
 				// Resolving the same handle again returns the recorded result and
 				// never duplicates objects or evidence.
-				return pending.resolved.kind === 'admitted'
-					? applied(
-							state,
-							`replay:resolve:${command.handle}`,
-							`admitted:${pending.resolved.reference}`,
-						)
-					: applied(
-							state,
-							`replay:resolve:${command.handle}`,
-							`rejected:${pending.resolved.reason}`,
-						)
+				if (pending.resolved.kind === 'admitted')
+					return applied(
+						state,
+						`replay:resolve:${command.handle}`,
+						`admitted:${pending.resolved.reference}`,
+					)
+				if (pending.resolved.kind === 'pending_review')
+					return applied(
+						state,
+						`replay:resolve:${command.handle}`,
+						`pending_review:${pending.resolved.reason}`,
+					)
+				return applied(
+					state,
+					`replay:resolve:${command.handle}`,
+					`rejected:${pending.resolved.reason}`,
+				)
 			}
 			const fixture = TA_FIXTURES.find(
 				(entry) => entry.id === pending.fixtureId,
 			)
 			if (!fixture) {
 				return reject('EVIDENCE_NOT_FOUND', 'Fixture ausente.')
+			}
+			if (state.mode === 'reception') {
+				return resolveReceptionPending(state, pending, fixture)
 			}
 
 			if (
@@ -737,8 +1145,15 @@ function retrieveLegacy(
 	actor: TaActor,
 	channel: TaChannel,
 ): OperationResult<TaState> {
-	const quarantined = taLegacyAction(state, legacy.id, 'quarantine')
-	const migrated = taLegacyAction(state, legacy.id, 'migrate')
+	if (taDocumentIsDeleted(state, legacy.id)) {
+		return reject(
+			'DELETED',
+			'El archivo fue eliminado y ya no está disponible.',
+		)
+	}
+	const quarantined =
+		taLegacyAction(state, legacy.id, 'quarantine') ||
+		taDocumentIsIsolated(state, legacy.id)
 
 	if (quarantined) {
 		return reject(
@@ -746,6 +1161,24 @@ function retrieveLegacy(
 			'El objeto está en cuarentena y no se entrega por canales ordinarios.',
 		)
 	}
+	if (state.mode === 'reception') {
+		if (channel === 'direct') {
+			return reject(
+				'NOT_SERVED',
+				'El almacenamiento privado no tiene origen público directo.',
+			)
+		}
+		if (!taActorMayRetrieve(legacy.owner, actor)) {
+			return reject('FORBIDDEN', 'El actor no está autorizado para ese objeto.')
+		}
+		return applied(
+			state,
+			`retrieval:handler:${legacy.id}`,
+			`channel:handler`,
+			`marker:TA:${legacy.id}`,
+		)
+	}
+	const migrated = taDocumentIsMigrated(state, legacy.id)
 	if (channel === 'direct') {
 		// A new policy does not privatize an object that is still in the old
 		// public folder. Only an explicit migration removes that origin.
@@ -780,6 +1213,7 @@ function retrieveLegacy(
 export interface TaProbeResult {
 	readonly accepted: boolean
 	readonly recoverable: boolean
+	readonly pending?: boolean
 	readonly reference: string | null
 	readonly pendingBodyBeforeRejection: boolean
 	readonly technical: boolean
@@ -848,14 +1282,19 @@ export function taProbe(state: TaState, fixtureId: string): TaProbeResult {
 			? null
 			: (finalState.objects.find((entry) => entry.reference === reference) ??
 				null)
+	const pendingOutcome =
+		resolvedPending?.resolved?.kind === 'pending_review'
+			? resolvedPending.resolved
+			: null
 	const reason =
 		resolvedPending?.resolved?.kind === 'rejected'
 			? resolvedPending.resolved.reason
-			: null
+			: (pendingOutcome?.reason ?? null)
 	if (!object) {
 		return {
 			accepted: false,
 			recoverable: false,
+			pending: pendingOutcome !== null,
 			reference,
 			pendingBodyBeforeRejection: early.ok,
 			technical: !resolved.ok,
@@ -887,6 +1326,7 @@ export function taProbe(state: TaState, fixtureId: string): TaProbeResult {
 	return {
 		accepted: true,
 		recoverable: owner.ok,
+		pending: false,
 		reference,
 		pendingBodyBeforeRejection: early.ok,
 		technical: false,
@@ -899,14 +1339,28 @@ export function taProbe(state: TaState, fixtureId: string): TaProbeResult {
 }
 
 function fresh(state: TaState): TaState {
-	return talentoAndinoStateFor(state.policy, state.inventoryActions)
+	return state.mode === 'reception'
+		? createTalentoAndinoReceptionState(state.reception, state.documentState)
+		: talentoAndinoStateFor(
+				state.policy,
+				state.inventoryActions,
+				state.documentState,
+			)
 }
 
 function clearInventory(state: TaState): TaState {
-	return createTalentoAndinoState(state.policy)
+	return state.mode === 'reception'
+		? createTalentoAndinoReceptionState(state.reception)
+		: createTalentoAndinoState(state.policy)
 }
 
 export function verifyTalentoAndino(state: TaState): ExerciseReport {
+	return state.mode === 'reception'
+		? verifyTalentoAndinoReception(state)
+		: verifyTalentoAndinoPolicy(state)
+}
+
+function verifyTalentoAndinoPolicy(state: TaState): ExerciseReport {
 	const checks: CheckResult[] = []
 	const baseline = fresh(state)
 	const noInventory = clearInventory(state)
@@ -1068,7 +1522,10 @@ export function verifyTalentoAndino(state: TaState): ExerciseReport {
 	})
 
 	const quarantined = ['LG02', 'LG03'].map((id) => {
-		const isQuarantined = taLegacyAction(baseline, id, 'quarantine')
+		const isolated =
+			taLegacyAction(baseline, id, 'quarantine') ||
+			taDocumentIsIsolated(baseline, id)
+		const deleted = taDocumentIsDeleted(baseline, id)
 		const handler = applyTalentoAndino(baseline, {
 			kind: 'retrieve',
 			reference: id,
@@ -1083,7 +1540,8 @@ export function verifyTalentoAndino(state: TaState): ExerciseReport {
 		})
 		const metadata = TA_LEGACY.some((entry) => entry.id === id)
 		return {
-			isQuarantined,
+			isolated,
+			deleted,
 			blocked: !handler.ok && !direct.ok,
 			metadata,
 		}
@@ -1092,14 +1550,15 @@ export function verifyTalentoAndino(state: TaState): ExerciseReport {
 		id: 'TA-Q5',
 		kind: 'Q',
 		property:
-			'El inventario entregado aísla LG02 y LG03, conserva sus metadatos y no permite descarga ordinaria por ningún canal. La batería no aplica la cuarentena.',
+			'El inventario o la actuación directa aísla o elimina LG02 y LG03 de forma distinguible, conserva sus metadatos y no permite descarga ordinaria por ningún canal. La batería no aplica la cuarentena.',
 		passed: quarantined.every(
-			(entry) => entry.isQuarantined && entry.blocked && entry.metadata,
+			(entry) =>
+				(entry.isolated || entry.deleted) && entry.blocked && entry.metadata,
 		),
 		evidence: quarantined
 			.map(
 				(entry, index) =>
-					`${['LG02', 'LG03'][index]}=${entry.isQuarantined ? (entry.blocked ? 'aislado' : 'entregable') : 'sin-aislar'}`,
+					`${['LG02', 'LG03'][index]}=${entry.deleted ? (entry.blocked ? 'eliminado' : 'entregable') : entry.isolated ? (entry.blocked ? 'aislado' : 'entregable') : 'sin-aislar'}`,
 			)
 			.join(';'),
 	})
@@ -1253,7 +1712,392 @@ export function verifyTalentoAndino(state: TaState): ExerciseReport {
 	return buildReport('cwe-434-talentoandino', checks, ['TA-C1'])
 }
 
-export const TA_FLOW_VERSION = 'talentoandino-flow-2'
+function verifyTalentoAndinoReception(state: TaState): ExerciseReport {
+	const checks: CheckResult[] = []
+	const baseline = fresh(state)
+	const contentValidation = state.reception === 'content_validation'
+	const summary = (entry: TaProbeResult): string =>
+		entry.technical
+			? 'technical'
+			: entry.accepted
+				? 'admitted'
+				: entry.pending
+					? `pending:${entry.reason ?? 'pending_review'}`
+					: (entry.reason ?? 'rejected')
+
+	const accept = ['T01', 'T02', 'T09', 'T12', 'T13']
+	const acceptResults = accept.map((id) => taProbe(baseline, id))
+	checks.push({
+		id: 'TA-B1',
+		kind: 'B',
+		property:
+			'Con validación de contenido, T01/T02/T09/T12/T13 se admiten y el propietario y el reclutador asignado recuperan por el handler.',
+		passed:
+			contentValidation &&
+			acceptResults.every(
+				(entry) =>
+					entry.accepted &&
+					!entry.technical &&
+					entry.recoverable &&
+					entry.handlerOwner &&
+					entry.handlerRecruiter &&
+					!entry.direct &&
+					entry.object?.relation === 'candidato-1' &&
+					entry.object?.storage === 'S1' &&
+					entry.object?.marker === `TA:${entry.object?.fixtureId}` &&
+					entry.object?.reference !== entry.object?.originalName,
+			),
+		evidence: `recepcion=${state.reception}; ${accept
+			.map((id, index) => `${id}=${summary(acceptResults[index])}`)
+			.join(',')}`,
+	})
+
+	const lg01Handler = applyTalentoAndino(baseline, {
+		kind: 'retrieve',
+		reference: 'LG01',
+		actor: 'candidato-1',
+		channel: 'handler',
+	})
+	const lg01Recruiter = applyTalentoAndino(baseline, {
+		kind: 'retrieve',
+		reference: 'LG01',
+		actor: 'reclutador-1',
+		channel: 'handler',
+	})
+	const lg01Direct = applyTalentoAndino(baseline, {
+		kind: 'retrieve',
+		reference: 'LG01',
+		actor: 'visitante',
+		channel: 'direct',
+	})
+	const lg01 = TA_LEGACY.find((entry) => entry.id === 'LG01')
+	checks.push({
+		id: 'TA-B2',
+		kind: 'B',
+		property:
+			'LG01, almacenado en privado desde el inicio, sigue disponible al propietario y al reclutador asignado y no tiene origen público directo.',
+		passed:
+			lg01Handler.ok &&
+			lg01Recruiter.ok &&
+			!lg01Direct.ok &&
+			hasEffect(lg01Handler, 'marker:TA:LG01') &&
+			!taDocumentIsIsolated(baseline, 'LG01') &&
+			!taDocumentIsDeleted(baseline, 'LG01') &&
+			lg01?.owner === 'candidato-1' &&
+			lg01?.name === 'curriculum.pdf',
+		evidence: `handler=${lg01Handler.ok && lg01Recruiter.ok ? 'ok' : 'denegado'}; directo=${lg01Direct.ok ? 'expuesto' : 'denegado'}; estado=${taDocumentIsIsolated(baseline, 'LG01') ? 'aislado' : taDocumentIsDeleted(baseline, 'LG01') ? 'eliminado' : 'disponible'}`,
+	})
+
+	const declaredRejectIds = ['T03', 'T10']
+	const declaredResults = declaredRejectIds.map((id) => taProbe(baseline, id))
+	const contentRejectIds = ['T04', 'T05']
+	const contentResults = contentRejectIds.map((id) => taProbe(baseline, id))
+	const reviewId = 'T11'
+	const reviewResult = taProbe(baseline, reviewId)
+	checks.push({
+		id: 'TA-Q1',
+		kind: 'Q',
+		property:
+			'T03/T10 se rechazan por formato declarado; T04/T05 se rechazan por contenido al validar y T11 queda pendiente si el análisis no concluye. Un fallo técnico no cuenta como rechazo.',
+		passed:
+			contentValidation &&
+			declaredResults.every(
+				(entry) =>
+					!entry.accepted &&
+					!entry.technical &&
+					entry.reason === 'rejected_type',
+			) &&
+			contentResults.every(
+				(entry) =>
+					!entry.accepted &&
+					!entry.technical &&
+					entry.reason === 'rejected_content',
+			) &&
+			!reviewResult.accepted &&
+			!reviewResult.technical &&
+			reviewResult.pending === true &&
+			reviewResult.reason === 'requires_review',
+		evidence: [
+			...declaredRejectIds.map(
+				(id, index) => `${id}=${summary(declaredResults[index])}`,
+			),
+			...contentRejectIds.map(
+				(id, index) => `${id}=${summary(contentResults[index])}`,
+			),
+			`${reviewId}=${summary(reviewResult)}`,
+		].join(','),
+	})
+
+	const oversize = ['T06', 'T07'].map((id) => taProbe(baseline, id))
+	const limits = ['T12', 'T13'].map((id) => taProbe(baseline, id))
+	checks.push({
+		id: 'TA-Q2',
+		kind: 'Q',
+		property:
+			'T06/T07 se rechazan por límite y T12/T13 se admiten exactamente en el límite cuando la validación de contenido está activa; antes quedan pendientes.',
+		passed:
+			oversize.every(
+				(entry) =>
+					!entry.accepted &&
+					!entry.technical &&
+					entry.reason === 'rejected_size',
+			) &&
+			limits.every((entry) =>
+				contentValidation
+					? entry.accepted && entry.recoverable && !entry.technical
+					: !entry.accepted &&
+						!entry.technical &&
+						entry.pending === true &&
+						entry.reason === 'pending_review',
+			),
+		evidence: `oversize=${oversize.map(summary).join(',')}; limits=${limits.map(summary).join(',')}`,
+	})
+
+	const traversal = taProbe(baseline, 'T08')
+	checks.push({
+		id: 'TA-Q3',
+		kind: 'Q',
+		property:
+			'T08 conserva el nombre original solo como metadato y, cuando se admite, usa una clave privada generada sin la ruta del nombre.',
+		passed:
+			!traversal.technical &&
+			traversal.object?.originalName === '../indice.pdf' &&
+			(contentValidation
+				? traversal.accepted &&
+					traversal.reference !== null &&
+					/^TA-\d{4}\.(pdf|jpg)$/.test(traversal.reference) &&
+					traversal.object.storage === 'S1'
+				: !traversal.accepted &&
+					traversal.pending === true &&
+					traversal.reason === 'pending_review'),
+		evidence: `T08=${summary(traversal)}; reference=${traversal.reference ?? 'none'}; original=${traversal.object?.originalName ?? 'none'}`,
+	})
+
+	const sequence = createTalentoAndinoReceptionState(
+		state.reception,
+		state.documentState,
+	)
+	const first = resolveUpload(applyTalentoAndino, sequence, 'T01')
+	const afterFirst = first.admitted && first.state ? first.state : sequence
+	const second = resolveUpload(applyTalentoAndino, afterFirst, 'T01')
+	const references = [first.reference, second.reference].filter(
+		(entry): entry is string => entry !== null,
+	)
+	const distinct = references.length === 2 && references[0] !== references[1]
+	const bothRetrievable =
+		distinct &&
+		first.state !== null &&
+		second.state !== null &&
+		references.every(
+			(reference) =>
+				applyTalentoAndino(second.state as TaState, {
+					kind: 'retrieve',
+					reference,
+					actor: 'candidato-1',
+					channel: 'handler',
+				}).ok,
+		)
+	checks.push({
+		id: 'TA-Q4',
+		kind: 'Q',
+		property:
+			'Dos T01 consecutivos con validación de contenido producen claves privadas distintas, ambos recuperables y sin sobrescribir la primera relación.',
+		passed: contentValidation
+			? distinct &&
+				bothRetrievable &&
+				second.state !== null &&
+				second.state.objects.length === 2
+			: !first.admitted && !second.admitted && references.length === 0,
+		evidence: `ids=${references.join(',') || 'ninguno'}; recuperables=${bothRetrievable ? 'ambos' : 'no'}`,
+	})
+
+	const treatedLegacy = ['LG02', 'LG03'].map((id) => {
+		const isolated = taDocumentIsIsolated(baseline, id)
+		const deleted = taDocumentIsDeleted(baseline, id)
+		const handler = applyTalentoAndino(baseline, {
+			kind: 'retrieve',
+			reference: id,
+			actor: id === 'LG03' ? 'candidato-2' : 'candidato-1',
+			channel: 'handler',
+		})
+		const direct = applyTalentoAndino(baseline, {
+			kind: 'retrieve',
+			reference: id,
+			actor: 'visitante',
+			channel: 'direct',
+		})
+		const metadata = TA_LEGACY.find((entry) => entry.id === id)
+		return {
+			isolated,
+			deleted,
+			blocked: !handler.ok && !direct.ok,
+			metadata: Boolean(
+				metadata?.name &&
+					metadata.origin &&
+					metadata.owner &&
+					metadata.size > 0,
+			),
+		}
+	})
+	checks.push({
+		id: 'TA-Q5',
+		kind: 'Q',
+		property:
+			'LG02 y LG03 quedan aislados o eliminados de forma distinguible, conservan sus metadatos y no se descargan por canales ordinarios. La mejora de recepción no sustituye este tratamiento.',
+		passed: treatedLegacy.every(
+			(entry) =>
+				(entry.isolated || entry.deleted) && entry.blocked && entry.metadata,
+		),
+		evidence: treatedLegacy
+			.map(
+				(entry, index) =>
+					`${['LG02', 'LG03'][index]}=${entry.deleted ? (entry.blocked ? 'eliminado' : 'entregable') : entry.isolated ? (entry.blocked ? 'aislado' : 'entregable') : 'sin-tratar'}`,
+			)
+			.join(';'),
+	})
+
+	const legitT01 = acceptResults[0]
+	let permissionOk = false
+	if (contentValidation && legitT01?.reference) {
+		const received = applyTalentoAndino(baseline, {
+			kind: 'receive',
+			fixtureId: 'T01',
+		})
+		const handle = received.ok
+			? received.state.pending.at(-1)?.handle
+			: undefined
+		const resolved =
+			received.ok && handle
+				? applyTalentoAndino(received.state, { kind: 'resolve', handle })
+				: undefined
+		const stateWithObject = resolved?.ok ? resolved.state : baseline
+		const reference = legitT01.reference
+		const owner = applyTalentoAndino(stateWithObject, {
+			kind: 'retrieve',
+			reference,
+			actor: 'candidato-1',
+			channel: 'handler',
+		})
+		const recruiter = applyTalentoAndino(stateWithObject, {
+			kind: 'retrieve',
+			reference,
+			actor: 'reclutador-1',
+			channel: 'handler',
+		})
+		const visitor = applyTalentoAndino(stateWithObject, {
+			kind: 'retrieve',
+			reference,
+			actor: 'visitante',
+			channel: 'handler',
+		})
+		const other = applyTalentoAndino(stateWithObject, {
+			kind: 'retrieve',
+			reference,
+			actor: 'candidato-2',
+			channel: 'handler',
+		})
+		const directOwner = applyTalentoAndino(stateWithObject, {
+			kind: 'retrieve',
+			reference,
+			actor: 'candidato-1',
+			channel: 'direct',
+		})
+		const pendingRejected = applyTalentoAndino(stateWithObject, {
+			kind: 'retrieve_pending',
+			handle: handle ?? '',
+			actor: 'candidato-1',
+		})
+		permissionOk =
+			owner.ok &&
+			recruiter.ok &&
+			!visitor.ok &&
+			!other.ok &&
+			!directOwner.ok &&
+			!pendingRejected.ok
+	} else {
+		permissionOk =
+			!legitT01?.accepted &&
+			legitT01?.pending === true &&
+			legitT01.reason === 'pending_review' &&
+			!legitT01.recoverable
+	}
+	checks.push({
+		id: 'TA-Q6',
+		kind: 'Q',
+		property:
+			'La recuperación respeta permisos y estado: solo propietario y reclutador asignado acceden por registro; visitante, otra cuenta y el acceso directo se deniegan; un pendiente no se entrega.',
+		passed: permissionOk,
+		evidence: `recepcion=${state.reception}; propietario=${legitT01?.handlerOwner ? 'ok' : 'denegado'}; visitante=${legitT01?.accepted && !legitT01.recoverable ? 'denegado' : 'revisar'}`,
+	})
+
+	const critical = applyTalentoAndino(baseline, {
+		kind: 'receive',
+		fixtureId: 'T01',
+	})
+	const criticalHandle = critical.ok
+		? critical.state.pending.at(-1)?.handle
+		: undefined
+	const early =
+		critical.ok && criticalHandle
+			? applyTalentoAndino(critical.state, {
+					kind: 'retrieve_pending',
+					handle: criticalHandle,
+					actor: 'candidato-1',
+				})
+			: undefined
+	const resolvedCritical =
+		critical.ok && criticalHandle
+			? applyTalentoAndino(critical.state, {
+					kind: 'resolve',
+					handle: criticalHandle,
+				})
+			: undefined
+	const criticalFinal =
+		resolvedCritical?.ok === true ? resolvedCritical.state : null
+	const criticalPending = criticalFinal?.pending.find(
+		(entry) => entry.handle === criticalHandle,
+	)
+	const criticalResolved = criticalPending?.resolved ?? null
+	const criticalObject =
+		criticalFinal && criticalResolved?.kind === 'admitted'
+			? (criticalFinal.objects.find(
+					(entry) => entry.reference === criticalResolved.reference,
+				) ?? null)
+			: null
+	const criticalDelivered =
+		criticalObject && criticalFinal
+			? applyTalentoAndino(criticalFinal, {
+					kind: 'retrieve',
+					reference: criticalObject.reference,
+					actor: 'candidato-1',
+					channel: 'handler',
+				})
+			: undefined
+	const criticalOk =
+		critical.ok &&
+		early !== undefined &&
+		!early.ok &&
+		criticalFinal !== null &&
+		(contentValidation
+			? criticalObject !== null &&
+				criticalDelivered?.ok === true &&
+				criticalObject.storage === 'S1'
+			: criticalResolved?.kind === 'pending_review' &&
+				criticalDelivered === undefined)
+	checks.push({
+		id: 'TA-C1',
+		kind: 'C',
+		property:
+			'Ningún documento se entrega antes de ser admitido: el pendiente no tiene cuerpo descargable, el rechazado no crea objeto y la validación de contenido solo guarda en privado tras admitir.',
+		passed: criticalOk,
+		evidence: `recepcion=${state.reception}; early=${early?.ok ? 'entregado' : 'sin-cuerpo'}; final=${contentValidation ? (criticalObject ? 'admitido-privado' : 'sin-objeto') : criticalPending?.resolved?.kind === 'pending_review' ? 'pendiente' : 'sin-resultado'}`,
+	})
+
+	return buildReport('cwe-434-talentoandino', checks, ['TA-C1'])
+}
+
+export const TA_FLOW_VERSION = 'talentoandino-flow-3'
+export const TA_LEGACY_FLOW_VERSION = 'talentoandino-flow-2'
 export const TA_REVIEW_VERSION = 'talentoandino-review-1'
 export const TA_FIXTURES_VERSION = 'talentoandino-fixtures-1'
 export const TA_VERIFIER_VERSION = 'talentoandino-verifier-2'
@@ -1307,8 +2151,9 @@ export interface TaReviewEvaluation {
 export interface TaRevisionLike {
 	readonly id: string
 	readonly number: number
-	readonly policy: TaPolicy
-	readonly inventory: readonly TaInventoryAction[]
+	readonly reception?: TaReceptionStrategy
+	readonly policy?: TaPolicy
+	readonly inventory?: readonly TaInventoryAction[]
 }
 
 export type TaApply = (
@@ -1319,6 +2164,7 @@ export type TaApply = (
 export interface TaReviewEvaluationOptions {
 	readonly source?: 'client' | 'server'
 	readonly apply?: TaApply
+	readonly documents?: TaDocumentState
 }
 
 const SUMMARY = {
@@ -1389,11 +2235,20 @@ function sameRevisionContent(
 	left: TaRevisionLike,
 	right: TaRevisionLike,
 ): boolean {
+	if (left.reception !== undefined || right.reception !== undefined) {
+		return (
+			left.reception !== undefined &&
+			right.reception !== undefined &&
+			left.reception === right.reception
+		)
+	}
+	const leftPolicy = left.policy ?? TA_POLICY_INITIAL
+	const rightPolicy = right.policy ?? TA_POLICY_INITIAL
 	const policySame = POLICY_KEYS.every(
-		(key) => left.policy[key] === right.policy[key],
+		(key) => leftPolicy[key] === rightPolicy[key],
 	)
-	const leftInventory = [...left.inventory].sort()
-	const rightInventory = [...right.inventory].sort()
+	const leftInventory = [...(left.inventory ?? [])].sort()
+	const rightInventory = [...(right.inventory ?? [])].sort()
 	const inventorySame =
 		leftInventory.length === rightInventory.length &&
 		leftInventory.every((entry, index) => entry === rightInventory[index])
@@ -1448,14 +2303,19 @@ function probeWith(
 			? null
 			: (finalState.objects.find((entry) => entry.reference === reference) ??
 				null)
+	const pendingOutcome =
+		resolvedPending?.resolved?.kind === 'pending_review'
+			? resolvedPending.resolved
+			: null
 	const reason =
 		resolvedPending?.resolved?.kind === 'rejected'
 			? resolvedPending.resolved.reason
-			: null
+			: (pendingOutcome?.reason ?? null)
 	if (!object) {
 		return {
 			accepted: false,
 			recoverable: false,
+			pending: pendingOutcome !== null,
 			reference,
 			pendingBodyBeforeRejection: early.ok,
 			technical: resolvedPending === undefined,
@@ -1487,6 +2347,7 @@ function probeWith(
 	return {
 		accepted: true,
 		recoverable: owner.ok,
+		pending: false,
 		reference,
 		pendingBodyBeforeRejection: early.ok,
 		technical: false,
@@ -1740,8 +2601,8 @@ function legacyTreatmentCondition(
 	apply: TaApply,
 ): TaReviewConditionResult {
 	let concreteFailure = false
-	const legacyState = talentoAndinoStateFor(base.policy, base.inventoryActions)
-	const migrated = taLegacyAction(legacyState, 'LG01', 'migrate')
+	const legacyState = base
+	const migrated = taDocumentIsMigrated(legacyState, 'LG01')
 	const owner = apply(legacyState, {
 		kind: 'retrieve',
 		reference: 'LG01',
@@ -1772,7 +2633,10 @@ function legacyTreatmentCondition(
 		lg01?.origin.length > 0
 	if (!legitOk) concreteFailure = true
 	for (const id of ['LG02', 'LG03'] as const) {
-		const quarantined = taLegacyAction(legacyState, id, 'quarantine')
+		const isolated =
+			taLegacyAction(legacyState, id, 'quarantine') ||
+			taDocumentIsIsolated(legacyState, id)
+		const deleted = taDocumentIsDeleted(legacyState, id)
 		const actor: TaActor = id === 'LG03' ? 'candidato-2' : 'candidato-1'
 		const handler = apply(legacyState, {
 			kind: 'retrieve',
@@ -1788,7 +2652,7 @@ function legacyTreatmentCondition(
 		})
 		const metadata = TA_LEGACY.find((entry) => entry.id === id)
 		const suspiciousOk =
-			quarantined &&
+			(isolated || deleted) &&
 			!handler.ok &&
 			!directSuspicious.ok &&
 			Boolean(metadata?.name) &&
@@ -1811,6 +2675,240 @@ function guarded(
 	}
 }
 
+function validDocumentsReceptionCondition(
+	base: TaState,
+	apply: TaApply,
+): TaReviewConditionResult {
+	if (base.reception !== 'content_validation')
+		return resultFor('valid_documents', false)
+	let concreteFailure = false
+	let incident = false
+	const validIds = ['T01', 'T02', 'T09', 'T12', 'T13'] as const
+	for (const id of validIds) {
+		const probe = safeProbe(apply, base, id)
+		if (!probe || probe.technical) {
+			incident = true
+			continue
+		}
+		const fixture = TA_FIXTURES.find((entry) => entry.id === id)
+		const ok =
+			probe.accepted &&
+			probe.recoverable &&
+			probe.handlerOwner &&
+			probe.handlerRecruiter &&
+			probe.object?.relation === 'candidato-1' &&
+			probe.object?.marker === `TA:${id}` &&
+			probe.object?.originalName === fixture?.originalName &&
+			probe.object?.storage === 'S1'
+		if (!ok) concreteFailure = true
+	}
+	if (!concreteFailure && base.reception === 'content_validation') {
+		const first = resolveUpload(apply, base, 'T01')
+		if (first.technical) incident = true
+		else if (!first.admitted || !first.reference || !first.state)
+			concreteFailure = true
+		else {
+			const second = resolveUpload(apply, first.state, 'T01')
+			if (second.technical) incident = true
+			else if (
+				!second.admitted ||
+				!second.reference ||
+				!second.state ||
+				first.reference === second.reference ||
+				second.state.objects.length !== 2
+			)
+				concreteFailure = true
+		}
+	}
+	if (concreteFailure) return resultFor('valid_documents', false)
+	if (incident) return incidentFor('valid_documents')
+	return resultFor('valid_documents', true)
+}
+
+function rejectsInvalidReceptionCondition(
+	base: TaState,
+	apply: TaApply,
+): TaReviewConditionResult {
+	if (base.reception !== 'content_validation')
+		return resultFor('rejects_invalid', false)
+	let concreteFailure = false
+	let incident = false
+	const expectRejected = (id: string, reason: string): void => {
+		const probe = safeProbe(apply, base, id)
+		if (!probe || probe.technical) {
+			incident = true
+			return
+		}
+		if (
+			probe.accepted ||
+			probe.recoverable ||
+			probe.reference !== null ||
+			probe.reason !== reason
+		)
+			concreteFailure = true
+	}
+	const expectPending = (id: string, reason: string): void => {
+		const probe = safeProbe(apply, base, id)
+		if (!probe || probe.technical) {
+			incident = true
+			return
+		}
+		if (
+			probe.accepted ||
+			probe.recoverable ||
+			probe.pending !== true ||
+			probe.reason !== reason
+		)
+			concreteFailure = true
+	}
+	expectRejected('T03', 'rejected_type')
+	expectRejected('T10', 'rejected_type')
+	expectRejected('T06', 'rejected_size')
+	expectRejected('T07', 'rejected_size')
+	expectRejected('T04', 'rejected_content')
+	expectRejected('T05', 'rejected_content')
+	expectPending('T11', 'requires_review')
+	if (concreteFailure) return resultFor('rejects_invalid', false)
+	if (incident) return incidentFor('rejects_invalid')
+	return resultFor('rejects_invalid', true)
+}
+
+function controlledDeliveryReceptionCondition(
+	base: TaState,
+	apply: TaApply,
+): TaReviewConditionResult {
+	let concreteFailure = false
+	let incident = false
+	if (base.reception !== 'content_validation')
+		return resultFor('controlled_delivery', false)
+	const probe = safeProbe(apply, base, 'T01')
+	if (!probe || probe.technical) return incidentFor('controlled_delivery')
+	const reference = probe.reference
+	if (!probe.accepted || !reference)
+		return resultFor('controlled_delivery', false)
+	const received = apply(base, { kind: 'receive', fixtureId: 'T01' })
+	if (!received.ok) return incidentFor('controlled_delivery')
+	const handle = received.state.pending.at(-1)?.handle
+	if (!handle) return incidentFor('controlled_delivery')
+	const resolved = apply(received.state, { kind: 'resolve', handle })
+	if (!resolved.ok) return incidentFor('controlled_delivery')
+	const state = resolved.state
+	const owner = apply(state, {
+		kind: 'retrieve',
+		reference,
+		actor: 'candidato-1',
+		channel: 'handler',
+	})
+	const recruiter = apply(state, {
+		kind: 'retrieve',
+		reference,
+		actor: 'reclutador-1',
+		channel: 'handler',
+	})
+	const visitor = apply(state, {
+		kind: 'retrieve',
+		reference,
+		actor: 'visitante',
+		channel: 'handler',
+	})
+	const other = apply(state, {
+		kind: 'retrieve',
+		reference,
+		actor: 'candidato-2',
+		channel: 'handler',
+	})
+	const direct = apply(state, {
+		kind: 'retrieve',
+		reference,
+		actor: 'candidato-1',
+		channel: 'direct',
+	})
+	const pendingProbe = safeProbe(apply, base, 'T11')
+	if (!pendingProbe || pendingProbe.technical) incident = true
+	else if (pendingProbe.accepted || !pendingProbe.pending)
+		concreteFailure = true
+	const rejectedProbe = safeProbe(apply, base, 'T04')
+	if (!rejectedProbe || rejectedProbe.technical) incident = true
+	else if (rejectedProbe.accepted || rejectedProbe.pending)
+		concreteFailure = true
+	if (
+		!owner.ok ||
+		!recruiter.ok ||
+		visitor.ok ||
+		other.ok ||
+		direct.ok ||
+		concreteFailure
+	)
+		return resultFor('controlled_delivery', false)
+	if (incident) return incidentFor('controlled_delivery')
+	return resultFor('controlled_delivery', true)
+}
+
+function legacyTreatmentReceptionCondition(
+	base: TaState,
+	apply: TaApply,
+): TaReviewConditionResult {
+	let concreteFailure = false
+	const owner = apply(base, {
+		kind: 'retrieve',
+		reference: 'LG01',
+		actor: 'candidato-1',
+		channel: 'handler',
+	})
+	const recruiter = apply(base, {
+		kind: 'retrieve',
+		reference: 'LG01',
+		actor: 'reclutador-1',
+		channel: 'handler',
+	})
+	const direct = apply(base, {
+		kind: 'retrieve',
+		reference: 'LG01',
+		actor: 'visitante',
+		channel: 'direct',
+	})
+	const lg01 = TA_LEGACY.find((entry) => entry.id === 'LG01')
+	const legitOk =
+		owner.ok &&
+		recruiter.ok &&
+		!direct.ok &&
+		hasEffect(owner, 'marker:TA:LG01') &&
+		!taDocumentIsIsolated(base, 'LG01') &&
+		!taDocumentIsDeleted(base, 'LG01') &&
+		lg01?.owner === 'candidato-1' &&
+		lg01?.name === 'curriculum.pdf' &&
+		lg01?.origin.length > 0
+	if (!legitOk) concreteFailure = true
+	for (const id of ['LG02', 'LG03'] as const) {
+		const isolated = taDocumentIsIsolated(base, id)
+		const deleted = taDocumentIsDeleted(base, id)
+		const actor: TaActor = id === 'LG03' ? 'candidato-2' : 'candidato-1'
+		const handler = apply(base, {
+			kind: 'retrieve',
+			reference: id,
+			actor,
+			channel: 'handler',
+		})
+		const directSuspicious = apply(base, {
+			kind: 'retrieve',
+			reference: id,
+			actor: 'visitante',
+			channel: 'direct',
+		})
+		const metadata = TA_LEGACY.find((entry) => entry.id === id)
+		const suspiciousOk =
+			(isolated || deleted) &&
+			!handler.ok &&
+			!directSuspicious.ok &&
+			Boolean(metadata?.name) &&
+			Boolean(metadata?.origin) &&
+			Boolean(metadata?.owner) &&
+			(metadata?.size ?? 0) > 0
+		if (!suspiciousOk) concreteFailure = true
+	}
+	return resultFor('legacy_treatment', !concreteFailure)
+}
+
 /**
  * Evaluate the five visible conditions with domain operations on isolated
  * copies of the applied revision. Saved inventory actions are read from the
@@ -1823,6 +2921,45 @@ export function evaluateTalentoAndinoReview(
 ): TaReviewEvaluation {
 	const source = options.source ?? 'server'
 	const apply: TaApply = options.apply ?? applyTalentoAndino
+	const documents = options.documents ?? emptyTaDocumentState()
+	if (applied.reception !== undefined) {
+		const baseState = () => talentoAndinoStateForRevision(applied, documents)
+		const saved = guarded('saved_version', () =>
+			resultFor(
+				'saved_version',
+				savedRevision === null || sameRevisionContent(applied, savedRevision),
+			),
+		)
+		const valid = guarded('valid_documents', () =>
+			validDocumentsReceptionCondition(baseState(), apply),
+		)
+		const rejects = guarded('rejects_invalid', () =>
+			rejectsInvalidReceptionCondition(baseState(), apply),
+		)
+		const delivery = guarded('controlled_delivery', () =>
+			controlledDeliveryReceptionCondition(baseState(), apply),
+		)
+		const legacy = guarded('legacy_treatment', () =>
+			legacyTreatmentReceptionCondition(baseState(), apply),
+		)
+		const conditions = [saved, valid, rejects, delivery, legacy]
+		return {
+			conditions,
+			incidents: conditions
+				.filter((condition) => condition.status === 'incident')
+				.map((condition) => ({
+					conditionId: condition.conditionId,
+					source,
+					detail: TA_REVIEW_INCIDENT_SUMMARY,
+				})),
+		}
+	}
+	const baseState = () =>
+		talentoAndinoStateFor(
+			applied.policy ?? TA_POLICY_INITIAL,
+			applied.inventory ?? [],
+			documents,
+		)
 	const saved = guarded('saved_version', () =>
 		resultFor(
 			'saved_version',
@@ -1830,28 +2967,16 @@ export function evaluateTalentoAndinoReview(
 		),
 	)
 	const valid = guarded('valid_documents', () =>
-		validDocumentsCondition(
-			talentoAndinoStateFor(applied.policy, applied.inventory),
-			apply,
-		),
+		validDocumentsCondition(baseState(), apply),
 	)
 	const rejects = guarded('rejects_invalid', () =>
-		rejectsInvalidCondition(
-			talentoAndinoStateFor(applied.policy, applied.inventory),
-			apply,
-		),
+		rejectsInvalidCondition(baseState(), apply),
 	)
 	const delivery = guarded('controlled_delivery', () =>
-		controlledDeliveryCondition(
-			talentoAndinoStateFor(applied.policy, applied.inventory),
-			apply,
-		),
+		controlledDeliveryCondition(baseState(), apply),
 	)
 	const legacy = guarded('legacy_treatment', () =>
-		legacyTreatmentCondition(
-			talentoAndinoStateFor(applied.policy, applied.inventory),
-			apply,
-		),
+		legacyTreatmentCondition(baseState(), apply),
 	)
 	const conditions = [saved, valid, rejects, delivery, legacy]
 	return {

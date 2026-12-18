@@ -1,18 +1,33 @@
 export type TaWindowId =
 	| 'talentoandinoCorreo'
 	| 'talentoandinoPortal'
+	| 'talentoandinoAdministracion'
+	| 'talentoandinoDespliegue'
 	| 'talentoandinoVsCode'
 
-export type TaPortalView =
-	| 'applications'
-	| 'files'
-	| 'records'
+export type TaPortalView = 'applications'
+
+export type TaAdministracionView = 'files' | 'records'
+
+export type TaLegacyAdministracionView =
+	| TaAdministracionView
 	| 'checks'
 	| 'service'
 
-export interface TaWindowRequest {
-	readonly window: TaWindowId
-	readonly view?: TaPortalView
+export type TaWindowRequest =
+	| { readonly window: 'talentoandinoCorreo' }
+	| { readonly window: 'talentoandinoPortal'; readonly view?: TaPortalView }
+	| {
+			readonly window: 'talentoandinoAdministracion'
+			readonly view?: TaAdministracionView
+	  }
+	| { readonly window: 'talentoandinoDespliegue' }
+	| { readonly window: 'talentoandinoVsCode' }
+
+/** Old callers that still request a removed internal view. */
+export type TaLegacyWindowRequest = {
+	readonly window: 'talentoandinoPortal' | 'talentoandinoAdministracion'
+	readonly view: TaLegacyAdministracionView | TaPortalView
 }
 
 let pendingWindow: TaWindowRequest | null = null
@@ -20,8 +35,34 @@ let pendingLaunch = false
 const windowListeners = new Set<() => void>()
 const launchListeners = new Set<() => void>()
 
-export function requestTaWindow(request: TaWindowRequest) {
-	pendingWindow = request
+function normalizeRequest(
+	request: TaWindowRequest | TaLegacyWindowRequest,
+): TaWindowRequest {
+	if (
+		(request.window === 'talentoandinoPortal' ||
+			request.window === 'talentoandinoAdministracion') &&
+		request.view !== undefined
+	) {
+		if (request.view === 'service') {
+			return { window: 'talentoandinoDespliegue' }
+		}
+		if (request.view === 'checks') {
+			return { window: 'talentoandinoAdministracion', view: 'records' }
+		}
+		if (request.view === 'files' || request.view === 'records') {
+			return { window: 'talentoandinoAdministracion', view: request.view }
+		}
+		if (request.view === 'applications') {
+			return { window: 'talentoandinoPortal', view: 'applications' }
+		}
+	}
+	return request as TaWindowRequest
+}
+
+export function requestTaWindow(
+	request: TaWindowRequest | TaLegacyWindowRequest,
+) {
+	pendingWindow = normalizeRequest(request)
 	for (const listener of windowListeners) listener()
 }
 

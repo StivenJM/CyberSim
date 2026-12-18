@@ -2,19 +2,28 @@ import {
 	type CaseDeliverableKind,
 	type CaseNoteSelection,
 	caseSelectionText,
-	TA_REVIEW_CONDITIONS,
-	taRevisionLabel,
 } from '@cybersim/exercises'
 import type { ActivityNoteType } from '@cybersim/scenario-contract'
 import { useRef, useState } from 'react'
 
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
+import { CaseSubmissionError } from '../../andinapay/state/CaseSubmissionClient'
 import { DeliverableNotesPanel } from '../../case-partida/components/DeliverableNotesPanel'
+import { PresentedDeliverablePreview } from '../../case-partida/components/PresentedDeliverablePreview'
 import { ReviewConditionsSection } from '../../case-partida/components/ReviewConditionsSection'
 import styles from '../../case-partida/styles/CasePartida.module.css'
 import { useTalentoAndinoCase } from '../hooks/useTalentoAndinoCase'
 import { currentTalentoAndinoReview } from '../state/caseProgress'
 import { TA_PHASES } from '../state/phases'
+import {
+	buildTaVisibleReview,
+	TA_CHECK_FAILED_MESSAGE,
+	TA_SERVICE_STOPPED_MESSAGE,
+	TA_STALE_INVENTORY_MESSAGE,
+	TA_STALE_SERVICE_MESSAGE,
+	TA_TECHNICAL_SCOPE_NOTE,
+	TA_VISIBLE_REVIEW_CONDITIONS,
+} from '../state/reviewView'
 
 const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
 	{
@@ -25,16 +34,22 @@ const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
 	}
 
 const INTRO =
-	'TalentoAndino recibe hojas de vida y fotografías por su portal. Reclutamiento encontró una página inesperada y archivos que no reconoce. Te encargaron investigar qué ocurrió y proteger los documentos sin interrumpir las postulaciones.'
+	'TalentoAndino recibe hojas de vida y fotografías. Reclutamiento encontró archivos que requieren revisión y dejó los nuevos envíos en espera. Investiga qué ocurrió, trata los archivos sospechosos y restablece la recepción de documentos válidos.'
 
 const RESOURCES =
-	'En el PC de TalentoAndino encontrarás el aviso en Correo, los archivos y registros en el portal y el código del sevicio web de Talento Andino en Visual Studio Code.'
+	'En el PC de TalentoAndino puedes leer el aviso en Correo, ver lo que usa un postulante en Portal TalentoAndino, consultar archivos y registros en Administración TalentoAndino, revisar la recepción de documentos en Visual Studio Code y controlar el servicio en Despliegue.'
 
 const DECISION_FOOTER =
-	'Puedes cambiar las reglas en Visual Studio Code y revisar los archivos anteriores en el portal.'
+	'Puedes revisar la recepción en Visual Studio Code, gestionar los archivos en Administración TalentoAndino y controlar el servicio en Despliegue.'
 
 const DELIVERY_NOTICE =
-	'Se guardarán tu diagnóstico, tu decisión, la versión en uso, tus comprobaciones y el informe. Después de entregar, el trabajo será de solo lectura.'
+	'Se guardarán tu diagnóstico, tu decisión, los cambios que usa el servicio, tus comprobaciones y el informe. Después de entregar, podrás consultar tu trabajo.'
+
+const PENDING_DELIVERY_NOTICE =
+	'Hay cambios guardados pendientes de aplicar. La entrega conservará los cambios que usa el servicio.'
+
+const DELIVERY_CONFIRMATION_FAILED =
+	'No se pudo confirmar la recepción. Puedes reintentar la confirmación.'
 
 function diagnosisTextOf(
 	work: ReturnType<typeof useTalentoAndinoCase>['work'],
@@ -66,6 +81,7 @@ export default function TalentoAndinoPartida() {
 	const notes = registry?.notes ?? []
 	const writable = registry ? registry.canWrite : true
 	const presented = state.reportSubmitted
+	const serviceStopped = state.serviceStatus === 'stopped'
 	const legacyFrozenTechnical =
 		state.artifactSubmitted && !state.reportSubmitted && work.closure === null
 	const openForEditing = !presented && !state.artifactSubmitted && writable
@@ -81,43 +97,43 @@ export default function TalentoAndinoPartida() {
 			) ??
 		closure?.reviews.at(-1) ??
 		null
-	const activeReview = presented
+	const displayedReview = presented
 		? (preservedReview ?? currentReview)
 		: currentReview
-	const staleReview = !presented && state.reviews.length > 0 && !currentReview
+	const visibleReview = buildTaVisibleReview(
+		snapshot,
+		presented ? displayedReview : null,
+	)
 	const reportReceipt = snapshot.persistence
 		? snapshot.persistence.receipts.some(
 				(receipt) => receipt.checkpoint === 'report',
 			)
 		: true
-	const finalReceipt = Boolean(snapshot.persistence?.finalReceipt)
+	const finalReceipt = Boolean(
+		snapshot.persistence?.finalReceipt ?? work.closureReceipt,
+	)
 	const complete = presented && reportReceipt && finalReceipt
-	const portalVersion = taRevisionLabel(state.appliedRevision)
 
 	const activitySummary = (index: number): string => {
 		if (index === 0)
 			return state.noticeRead ? 'Aviso consultado' : 'Aviso sin consultar'
-		if (index === 1)
+		if (index === 1) {
+			if (presented) return 'Diagnóstico presentado'
 			return diagnosisText
 				? 'Diagnóstico guardado'
 				: 'Sin diagnóstico registrado'
+		}
 		if (index === 2)
 			return work.decision.trim()
 				? 'Decisión registrada'
 				: 'Decisión sin registrar'
 		if (index === 3) {
-			if (!activeReview)
-				return staleReview ? 'Comprobación desactualizada' : 'Sin comprobar'
-			if (
-				activeReview.conditions.some(
-					(condition) => condition.status === 'incident',
-				)
-			)
-				return 'Comprobación incompleta'
-			const met = activeReview.conditions.filter(
+			if (state.reviews.length === 0 && !presented) return 'Sin comprobar'
+			if (visibleReview.stale) return 'Comprobación desactualizada'
+			const met = visibleReview.conditions.filter(
 				(condition) => condition.status === 'met',
 			).length
-			return `${met} de ${TA_REVIEW_CONDITIONS.length} condiciones cumplen`
+			return `${met} de ${visibleReview.conditions.length} condiciones cumplen`
 		}
 		if (complete) return 'Entrega recibida'
 		if (presented) return 'Confirmación pendiente'
@@ -156,6 +172,7 @@ export default function TalentoAndinoPartida() {
 			busy ||
 			presented ||
 			legacyFrozenTechnical ||
+			serviceStopped ||
 			!writable
 		)
 			return
@@ -165,16 +182,26 @@ export default function TalentoAndinoPartida() {
 		setMessage('')
 		try {
 			await store.run({ kind: 'run_intervention_review' })
-		} catch (cause) {
-			setError(
-				cause instanceof Error
-					? cause.message
-					: 'No se pudo completar la comprobación.',
-			)
+		} catch {
+			setError(TA_CHECK_FAILED_MESSAGE)
 		} finally {
 			checkingRef.current = false
 			setChecking(false)
 		}
+	}
+
+	const confirmDeliveryReceipt = async (): Promise<boolean> => {
+		let receipt: Awaited<
+			ReturnType<NonNullable<typeof registry>['confirmDelivery']>
+		> | null = null
+		try {
+			receipt = (await registry?.confirmDelivery()) ?? null
+		} catch {
+			receipt = null
+		}
+		if (!receipt) return false
+		store.confirmFinalReceipt(receipt)
+		return true
 	}
 
 	const deliver = async () => {
@@ -190,21 +217,21 @@ export default function TalentoAndinoPartida() {
 		setMessage('')
 		try {
 			await store.run({ kind: 'submit_report', text: reportText })
-			let receipt: Awaited<
-				ReturnType<NonNullable<typeof registry>['confirmDelivery']>
-			> | null = null
-			try {
-				receipt = (await registry?.confirmDelivery()) ?? null
-			} catch {
-				receipt = null
-			}
-			if (receipt) store.confirmFinalReceipt(receipt)
-		} catch {
-			setError('No se pudo enviar la entrega. Tu trabajo se conserva.')
-		} finally {
+		} catch (cause) {
+			setError(
+				cause instanceof CaseSubmissionError &&
+					cause.code.startsWith('DELIVERABLE_')
+					? 'No se pudo verificar una nota adjunta. Selecciónala de nuevo o quítala antes de volver a entregar.'
+					: 'No se pudo enviar la entrega. Tu trabajo se conserva.',
+			)
 			busyRef.current = false
 			setBusy(false)
+			return
 		}
+		const confirmed = await confirmDeliveryReceipt()
+		if (!confirmed) setError(DELIVERY_CONFIRMATION_FAILED)
+		busyRef.current = false
+		setBusy(false)
 	}
 
 	const retryConfirmation = async () => {
@@ -213,15 +240,8 @@ export default function TalentoAndinoPartida() {
 		setBusy(true)
 		setError('')
 		try {
-			let receipt: Awaited<
-				ReturnType<NonNullable<typeof registry>['confirmDelivery']>
-			> | null = null
-			try {
-				receipt = (await registry?.confirmDelivery()) ?? null
-			} catch {
-				receipt = null
-			}
-			if (receipt) store.confirmFinalReceipt(receipt)
+			const confirmed = await confirmDeliveryReceipt()
+			if (!confirmed) setError(DELIVERY_CONFIRMATION_FAILED)
 		} finally {
 			busyRef.current = false
 			setBusy(false)
@@ -325,41 +345,58 @@ export default function TalentoAndinoPartida() {
 
 					{selected === 1 ? (
 						<div className={styles.form}>
-							<DeliverableNotesPanel
-								kind="diagnosis"
-								variant="simplified"
-								allowedTypes={ALLOWED_TYPES.diagnosis}
-								notes={notes}
-								selection={
-									work.deliverableDrafts.diagnosis ??
-									work.deliverables.diagnosis
-								}
-								initialText={diagnosisText}
-								onChange={(selection) =>
-									updateDeliverable('diagnosis', selection)
-								}
-								disabled={busy || !openForEditing}
-							/>
+							{presented ? (
+								<PresentedDeliverablePreview
+									label="Diagnóstico presentado"
+									selection={work.deliverables.diagnosis}
+									fallbackText={diagnosisText}
+								/>
+							) : (
+								<DeliverableNotesPanel
+									kind="diagnosis"
+									allowedTypes={ALLOWED_TYPES.diagnosis}
+									notes={notes}
+									selection={
+										work.deliverableDrafts.diagnosis ??
+										work.deliverables.diagnosis
+									}
+									initialText={diagnosisText}
+									onChange={(selection) =>
+										updateDeliverable('diagnosis', selection)
+									}
+									disabled={busy || !openForEditing}
+								/>
+							)}
 						</div>
 					) : null}
 
 					{selected === 2 ? (
 						<div className={styles.form}>
-							<DeliverableNotesPanel
-								kind="decision"
-								variant="simplified"
-								allowedTypes={ALLOWED_TYPES.decision}
-								notes={notes}
-								selection={
-									work.deliverableDrafts.decision ?? work.deliverables.decision
-								}
-								initialText={work.decision}
-								onChange={(selection) =>
-									updateDeliverable('decision', selection)
-								}
-								disabled={busy || !openForEditing}
-							/>
-							<p className={styles.meta}>{DECISION_FOOTER}</p>
+							{presented ? (
+								<PresentedDeliverablePreview
+									label="Decisión conservada"
+									selection={work.deliverables.decision}
+									fallbackText={work.decision}
+								/>
+							) : (
+								<>
+									<DeliverableNotesPanel
+										kind="decision"
+										allowedTypes={ALLOWED_TYPES.decision}
+										notes={notes}
+										selection={
+											work.deliverableDrafts.decision ??
+											work.deliverables.decision
+										}
+										initialText={work.decision}
+										onChange={(selection) =>
+											updateDeliverable('decision', selection)
+										}
+										disabled={busy || !openForEditing}
+									/>
+									<p className={styles.meta}>{DECISION_FOOTER}</p>
+								</>
+							)}
 						</div>
 					) : null}
 
@@ -372,21 +409,54 @@ export default function TalentoAndinoPartida() {
 									checking ||
 									presented ||
 									legacyFrozenTechnical ||
+									serviceStopped ||
 									!writable
 								}
 								onClick={() => void checkReview()}
 							>
 								{checking ? 'Comprobando…' : 'Comprobar intervención'}
 							</button>
-							{staleReview ? (
+							{serviceStopped && !presented ? (
 								<p role="status" className={styles.notice}>
-									La versión cambió. Vuelve a comprobar la intervención.
+									{TA_SERVICE_STOPPED_MESSAGE}
+								</p>
+							) : null}
+							{visibleReview.stale === 'service' ? (
+								<p role="status" className={styles.notice}>
+									{TA_STALE_SERVICE_MESSAGE}
+								</p>
+							) : null}
+							{visibleReview.stale === 'inventory' ? (
+								<p role="status" className={styles.notice}>
+									{TA_STALE_INVENTORY_MESSAGE}
 								</p>
 							) : null}
 							<ReviewConditionsSection
-								definitions={TA_REVIEW_CONDITIONS}
-								review={activeReview}
+								definitions={TA_VISIBLE_REVIEW_CONDITIONS}
+								review={{
+									conditions: visibleReview.conditions,
+									incidents: [],
+								}}
+								successNote={TA_TECHNICAL_SCOPE_NOTE}
 							/>
+							{visibleReview.automaticObservation ? (
+								<p
+									role={
+										visibleReview.automaticObservation ===
+										TA_CHECK_FAILED_MESSAGE
+											? 'alert'
+											: 'status'
+									}
+									className={
+										visibleReview.automaticObservation ===
+										TA_CHECK_FAILED_MESSAGE
+											? styles.error
+											: styles.notice
+									}
+								>
+									{visibleReview.automaticObservation}
+								</p>
+							) : null}
 						</div>
 					) : null}
 
@@ -394,15 +464,16 @@ export default function TalentoAndinoPartida() {
 						<div className={styles.form}>
 							{presented ? (
 								<>
-									<div className={styles.deliverablePreview}>
-										<p className={styles.label}>Informe final</p>
-										<p className={styles.previewText}>
-											{closure?.report ?? work.reportDraft}
-										</p>
-									</div>
+									<PresentedDeliverablePreview
+										label="Trabajo presentado"
+										selection={work.deliverables.report}
+										fallbackText={closure?.report ?? work.reportDraft}
+										notesAriaLabel="Notas adjuntas al informe final"
+									/>
 									{complete ? (
 										<p role="status" className={styles.reviewSuccess}>
-											<strong>Entrega recibida.</strong>
+											<strong>Entrega recibida.</strong> La valoración queda
+											pendiente del docente.
 										</p>
 									) : (
 										<div className={styles.actions}>
@@ -423,13 +494,12 @@ export default function TalentoAndinoPartida() {
 								<>
 									{legacyFrozenTechnical ? (
 										<p className={styles.notice}>
-											La versión que entregaste se conserva. Puedes completar el
-											informe final.
+											La entrega técnica que realizaste se conserva. Puedes
+											completar el informe final.
 										</p>
 									) : null}
 									<DeliverableNotesPanel
 										kind="report"
-										variant="simplified"
 										allowedTypes={ALLOWED_TYPES.report}
 										notes={notes}
 										selection={reportSelection}
@@ -438,16 +508,11 @@ export default function TalentoAndinoPartida() {
 											updateDeliverable('report', selection)
 										}
 										disabled={busy || !writable}
+										showLead={false}
 									/>
 									<p className={styles.notice}>{DELIVERY_NOTICE}</p>
-									<p className={styles.meta}>
-										Versión en uso: {portalVersion}.
-									</p>
 									{state.savedRevision ? (
-										<p className={styles.notice}>
-											Tu último cambio está guardado. La entrega conservará la
-											versión que usa el servicio.
-										</p>
+										<p className={styles.notice}>{PENDING_DELIVERY_NOTICE}</p>
 									) : null}
 									<button
 										type="button"

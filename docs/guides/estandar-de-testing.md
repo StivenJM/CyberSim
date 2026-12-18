@@ -1606,7 +1606,7 @@ Los siguientes ejemplos muestran errores que **DEBEN** evitarse y su alternativa
 
 - Montar el portal de forma localizada.
 - Comprobar navegación entre pestañas.
-- Comprobar reglas de inventario mediante dominio.
+- Comprobar la decisión de recepción y las garantías de documentos mediante dominio.
 - Comprobar persistencia y evidencia en integración.
 
 ### 30.4 AndeanLogix

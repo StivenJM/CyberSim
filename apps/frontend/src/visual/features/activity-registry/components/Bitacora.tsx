@@ -1,6 +1,7 @@
 import type { ActivityEventType } from '@cybersim/scenario-contract'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { useEscenario } from '../../../common/contexts'
 import { useActivityRegistry } from '../ActivityRegistryProvider'
 import styles from '../styles/ActivityRegistry.module.css'
 
@@ -50,6 +51,22 @@ const EVENT_LABELS: Record<ActivityEventType, string> = {
 	'explanation.recorded': 'Explicación posterior registrada',
 }
 
+const TALENTO_ANDINO_EVENT_LABELS: Partial<Record<ActivityEventType, string>> =
+	{
+		'change.applied': 'Cambios aplicados',
+		'revision.saved': 'Cambios guardados',
+		'revision.applied': 'Cambios aplicados',
+	}
+
+function eventLabelFor(
+	type: ActivityEventType,
+	talentoAndino: boolean,
+): string {
+	return talentoAndino
+		? (TALENTO_ANDINO_EVENT_LABELS[type] ?? EVENT_LABELS[type])
+		: EVENT_LABELS[type]
+}
+
 function formatTime(value: string): string {
 	const date = new Date(value)
 	const now = Date.now()
@@ -92,6 +109,9 @@ function contentOf(event: {
 
 export function Bitacora() {
 	const registry = useActivityRegistry()
+	const { escenario } = useEscenario()
+	const isTalentoAndino =
+		escenario?.exercise?.caseId === 'cwe-434-talentoandino'
 	const closeRef = useRef<HTMLButtonElement>(null)
 	const [tab, setTab] = useState<'notes' | 'activity'>('notes')
 	const [query, setQuery] = useState('')
@@ -324,7 +344,9 @@ export function Bitacora() {
 											})}
 										</span>
 										<div className={styles.eventBody}>
-											<strong>{EVENT_LABELS[event.type]}</strong>
+											<strong>
+												{eventLabelFor(event.type, isTalentoAndino)}
+											</strong>
 											{contentOf(event) ? (
 												<span className={styles.meta}>
 													{' '}
@@ -441,8 +463,10 @@ export function Bitacora() {
 											Confirmada el{' '}
 											{new Date(
 												registry.delivery.deliveredAtServer,
-											).toLocaleString()}{' '}
-											· versión {registry.delivery.snapshotVersion}
+											).toLocaleString()}
+											{isTalentoAndino
+												? ''
+												: ` · versión ${registry.delivery.snapshotVersion}`}
 										</p>
 										<pre className={styles.chip}>
 											{registry.delivery.contentHash}

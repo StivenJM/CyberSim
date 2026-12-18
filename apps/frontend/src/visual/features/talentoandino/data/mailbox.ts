@@ -9,15 +9,13 @@ export const TA_MAIL: readonly CaseMail[] = [
 		id: TA_INCIDENT_MAIL_ID,
 		sender: 'Lucía Torres · Reclutamiento',
 		address: 'reclutamiento@talentoandino.com',
-		subject: 'Páginas y archivos que no reconocemos en el portal',
+		subject: 'Documentos de postulación que requieren revisión',
 		date: '2026-10-20T13:20:00Z',
 		preview:
-			'Reclutamiento encontró una página inesperada y archivos que no reconoce.',
+			'Encontramos documentos de postulación cuyo contenido no coincide con el formato anunciado.',
 		unread: true,
 		paragraphs: [
-			'Encontramos una página que no pertenece al portal y archivos que no reconocemos entre los documentos de postulación. El formulario indica que recibe PDF o JPG.',
-			'También observamos lentitud. Todavía no sabemos si está relacionada con los archivos.',
-			'El portal conserva el inventario y los registros. El código del servicio web de Talento Andino está en Visual Studio Code. Necesitamos que las personas puedan seguir enviando y revisando los documentos de reclutamiento, así que ayudanos lo antes posible a determinar porqué surgió el problema.',
+			'Encontramos documentos de postulación cuyo contenido no coincide con el formato anunciado. Por ahora, los nuevos envíos quedan pendientes de revisión. Necesitamos entender cómo llegaron esos archivos y volver a procesar las postulaciones válidas con seguridad.',
 		],
 		attachments: [
 			{
@@ -44,10 +42,11 @@ export const TA_MAIL: readonly CaseMail[] = [
 export const TA_ATTACHMENT_LINES = [
 	'Observaciones de Reclutamiento',
 	'',
-	'- Al seguir un enlace de un archivo apareció una página con el texto ‘Contenido ajeno al portal’.',
-	'- En el inventario aparecen pagina.php y una fotografía que no se muestra como esperábamos.',
-	'- Las hojas de vida legítimas deben seguir disponibles para su revisión.',
-	'- La lentitud nocturna fue reportada por usuarios; todavía no tenemos una causa identificada.',
+	'- La recepción comprobó el tamaño y el tipo declarado de los envíos.',
+	'- La revisión posterior encontró archivos almacenados cuyo contenido observado correspondía a scripts.',
+	'- La observación se refiere a lo almacenado; no tenemos evidencia de ejecución ni de un efecto posterior.',
+	'- Los archivos sospechosos siguen en almacenamiento privado y los nuevos envíos quedan pendientes de revisión.',
+	'- Las hojas de vida legítimas deben seguir disponibles para sus usuarios autorizados.',
 ]
 
 export function taAttachmentLines(reference: string): readonly string[] {

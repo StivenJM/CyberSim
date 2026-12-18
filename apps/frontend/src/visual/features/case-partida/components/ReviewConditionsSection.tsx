@@ -4,7 +4,7 @@ export type PartidaReviewStatus = 'unchecked' | 'met' | 'not_met' | 'incident'
 
 export interface PartidaReviewConditionResult {
 	readonly conditionId: string
-	readonly status: 'met' | 'not_met' | 'incident'
+	readonly status: 'unchecked' | 'met' | 'not_met' | 'incident'
 	readonly summary: string
 }
 

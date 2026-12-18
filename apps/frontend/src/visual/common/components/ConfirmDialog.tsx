@@ -1,3 +1,5 @@
+import { useEffect, useId } from 'react'
+
 import styles from '../styles/ConfirmDialog.module.css'
 import Button from './Button'
 
@@ -20,13 +22,34 @@ export default function ConfirmDialog({
 	onConfirm,
 	onCancel,
 }: ConfirmDialogProps) {
+	const titleId = useId()
+
+	useEffect(() => {
+		if (!open) return
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === 'Escape') {
+				event.preventDefault()
+				onCancel()
+			}
+		}
+		document.addEventListener('keydown', onKeyDown)
+		return () => document.removeEventListener('keydown', onKeyDown)
+	}, [onCancel, open])
+
 	if (!open) return null
 
 	return (
 		<>
 			<div className={styles.overlay} onClick={onCancel} aria-hidden="true" />
-			<div className={styles.dialog} role="alertdialog" aria-modal="true">
-				<h3 className={styles.title}>{title}</h3>
+			<div
+				className={styles.dialog}
+				role="alertdialog"
+				aria-modal="true"
+				aria-labelledby={titleId}
+			>
+				<h3 id={titleId} className={styles.title}>
+					{title}
+				</h3>
 				<p className={styles.message}>{message}</p>
 				<div className={styles.actions}>
 					<Button variant="secondary" onClick={onCancel}>

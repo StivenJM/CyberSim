@@ -35,7 +35,7 @@ export default function TarjetaEntidadSeleccionada({
 				<p className={styles.descripcion}>
 					Servidor que recibe y entrega los documentos del portal. Su
 					configuración se consulta desde Visual Studio Code y sus registros
-					desde el Portal TalentoAndino.
+					desde Administración TalentoAndino.
 				</p>
 			) : null}
 		</div>

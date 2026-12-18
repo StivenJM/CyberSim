@@ -93,7 +93,7 @@ describe('investigated exercise catalog', () => {
 		const talento = scenarioCatalog.getById(103)
 		expect(talento?.titulo).toBe('TalentoAndino: archivos inesperados')
 		expect(talento?.descripcion).toBe(
-			'Reclutamiento encontró archivos que no reconoce. Investiga qué ocurrió y comprueba que las postulaciones válidas sigan funcionando.',
+			'Reclutamiento encontró archivos que requieren revisión y dejó los nuevos envíos en espera. Investiga qué ocurrió, trata los archivos sospechosos y restablece la recepción de documentos válidos.',
 		)
 		const card = `${talento?.titulo} ${talento?.descripcion}`.toLowerCase()
 		expect(card).not.toContain('implantar admisión')
@@ -119,6 +119,12 @@ describe('investigated exercise catalog', () => {
 			'Soporte Talento',
 		])
 		expect(devices?.every((device) => device.decorativo !== true)).toBe(true)
+		expect(
+			devices?.find((device) => device.nombre === 'PC de TalentoAndino')
+				?.software,
+		).toBe(
+			'Correo, Mis archivos, Portal TalentoAndino, Administración TalentoAndino, Visual Studio Code y Despliegue',
+		)
 		expect(
 			devices?.find((device) => device.nombre === 'Router Talento')
 				?.conectadoAInternet,

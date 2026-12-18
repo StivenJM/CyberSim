@@ -2,6 +2,7 @@ import type { ActivityResourceRef } from '@cybersim/scenario-contract'
 
 import type { Escenario } from '../../../shared/types/EscenarioTypes'
 import { makeRef } from '../activity-registry/core/resources'
+import { taResolveEditorTarget } from './data/project'
 
 const PREFIX = 'talentoandino'
 
@@ -41,14 +42,18 @@ export function taFileRef(
 	revision: string,
 	label?: string,
 ): ActivityResourceRef {
+	const target = taResolveEditorTarget(path)
 	return makeRef({
 		scenario,
 		resourceId: `${PREFIX}:file:${path}`,
 		resourceKind: 'file',
-		label: label ?? path,
+		label: label ?? target.path,
 		parentResourceId: `${PREFIX}:project:TALENTOANDINO`,
 		artifactVersion: revision,
-		locator: { filePath: path },
+		locator: {
+			filePath: target.path,
+			...(target.section ? { section: target.section } : {}),
+		},
 	})
 }
 
@@ -58,14 +63,16 @@ export function taBlockRef(
 	block: string,
 	revision: string,
 ): ActivityResourceRef {
+	const target = taResolveEditorTarget(path, block)
+	const section = target.section ?? block
 	return makeRef({
 		scenario,
 		resourceId: `${PREFIX}:file:${path}:block:${block}`,
 		resourceKind: 'file',
-		label: `${path} · ${block}`,
+		label: `${target.path} · ${section}`,
 		parentResourceId: `${PREFIX}:file:${path}`,
 		artifactVersion: revision,
-		locator: { filePath: path, section: block },
+		locator: { filePath: target.path, section },
 	})
 }
 
@@ -75,6 +82,16 @@ export function taPortalRef(scenario: Escenario): ActivityResourceRef {
 		resourceId: `${PREFIX}:tool:portal`,
 		resourceKind: 'tool',
 		label: 'Portal TalentoAndino',
+		parentResourceId: `${PREFIX}:desktop:pc`,
+	})
+}
+
+export function taAdministracionRef(scenario: Escenario): ActivityResourceRef {
+	return makeRef({
+		scenario,
+		resourceId: `${PREFIX}:tool:administracion`,
+		resourceKind: 'tool',
+		label: 'Administración TalentoAndino',
 		parentResourceId: `${PREFIX}:desktop:pc`,
 	})
 }

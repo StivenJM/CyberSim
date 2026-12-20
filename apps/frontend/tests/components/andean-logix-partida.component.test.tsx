@@ -8,8 +8,10 @@ import {
 	type AlExecution,
 	type AlFinalClosure,
 	type AlRevision,
+	alReviewConfigurationSignature,
 	createAndeanLogixCaseState,
 	emptyAndeanLogixWork,
+	evaluateAndeanLogixReview,
 	runAndeanLogixExecution,
 } from '@cybersim/exercises'
 import { act, cleanup, render, screen, within } from '@testing-library/react'
@@ -24,6 +26,7 @@ type Snapshot = {
 	storageError: string | null
 	persistence?: {
 		readonly status: string
+		readonly message?: string | null
 		readonly receipts: readonly { readonly checkpoint: string }[]
 		readonly finalReceipt: {
 			readonly id: string
@@ -40,6 +43,7 @@ const runtime = vi.hoisted(() => ({
 	confirmDelivery: vi.fn(),
 	store: {
 		run: vi.fn(async (): Promise<unknown> => ({})),
+		synchronize: vi.fn(async (): Promise<void> => undefined),
 		updateWork: vi.fn((patch: Record<string, unknown>) => {
 			if (!runtime.snapshot) return
 			runtime.snapshot = {
@@ -168,6 +172,28 @@ afterEach(() => {
 })
 
 describe('AndeanLogixPartida', () => {
+	it('offers a retry when a review cannot be synchronized', async () => {
+		runtime.snapshot = makeSnapshot({
+			persistence: {
+				status: 'error',
+				message: 'El servidor rechazó la revisión.',
+				receipts: [],
+				finalReceipt: null,
+			},
+		})
+		const user = userEvent.setup()
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		expect(
+			screen.getByText(
+				'Tu trabajo se conserva en este equipo, pero no se pudo guardar en el servidor.',
+			),
+		).toBeTruthy()
+		await user.click(
+			screen.getByRole('button', { name: 'Reintentar guardado' }),
+		)
+		expect(runtime.store.synchronize).toHaveBeenCalledWith(true)
+	})
 	it('uses the shared editable panels and the redesigned literal case texts', async () => {
 		runtime.snapshot = makeSnapshot()
 		const user = userEvent.setup()
@@ -179,7 +205,7 @@ describe('AndeanLogixPartida', () => {
 		).toBeTruthy()
 		expect(
 			screen.getByText(
-				'En Correo está el aviso de Soporte. En Despliegue puedes consultar los registros del servicio y poner tus cambios en uso. En Visual Studio Code está el proyecto. Tu cuenta de Operaciones te permite gestionar envíos en Administración. El Portal muestra lo que puede consultar un cliente.',
+				'En Correo está el aviso de Soporte. En Despliegue puedes consultar los registros del servicio. En Visual Studio Code está el proyecto. Tu cuenta de Operaciones te permite gestionar envíos en Administración. El Portal muestra lo que puede consultar un cliente.',
 			),
 		).toBeTruthy()
 		expect(screen.queryByText(/Puedes abrir Comprobaciones/)).toBeNull()
@@ -188,11 +214,8 @@ describe('AndeanLogixPartida', () => {
 			name: 'Actividades del expediente',
 		})
 		expect(
-			within(nav).getByRole('button', { name: /Evidencias de funcionamiento/ }),
+			within(nav).getByRole('button', { name: /Comprobación/ }),
 		).toBeTruthy()
-		expect(
-			within(nav).queryByRole('button', { name: /Comprobación/ }),
-		).toBeNull()
 		expect(screen.queryByText('Comprobar intervención')).toBeNull()
 		expect(screen.queryByText(/Comprobando/)).toBeNull()
 		expect(screen.queryByText(/condiciones cumplen/)).toBeNull()
@@ -234,14 +257,13 @@ describe('AndeanLogixPartida', () => {
 		})
 		const user = userEvent.setup()
 		renderPartida()
-		await user.click(
-			screen.getByRole('button', { name: /Evidencias de funcionamiento/ }),
-		)
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
 		expect(
 			screen.getByText(
-				'Revisa lo que ocurrió al usar Administración y el Portal. Explica qué observaste y qué queda por comprobar.',
+				'Revisa cómo responde el servicio con los cambios que están en uso.',
 			),
 		).toBeTruthy()
+		await user.click(screen.getByText('Actividad realizada'))
 		const service = screen.getByRole('region', {
 			name: 'Revisión efectiva del servicio',
 		})
@@ -283,9 +305,8 @@ describe('AndeanLogixPartida', () => {
 			},
 		})
 		renderPartida()
-		await user.click(
-			screen.getByRole('button', { name: /Evidencias de funcionamiento/ }),
-		)
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		await user.click(screen.getByText('Actividad realizada'))
 		expect(
 			screen.getAllByText(
 				'Todavía no hay operaciones ni consultas registradas para esta revisión.',
@@ -307,9 +328,8 @@ describe('AndeanLogixPartida', () => {
 			},
 		})
 		renderPartida()
-		await user.click(
-			screen.getByRole('button', { name: /Evidencias de funcionamiento/ }),
-		)
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		await user.click(screen.getByText('Actividad realizada'))
 		expect(
 			screen.getByText('Hay cambios guardados pendientes de aplicar.'),
 		).toBeTruthy()
@@ -324,14 +344,13 @@ describe('AndeanLogixPartida', () => {
 			},
 		})
 		renderPartida()
-		await user.click(
-			screen.getByRole('button', { name: /Evidencias de funcionamiento/ }),
-		)
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		await user.click(screen.getByText('Actividad realizada'))
 		expect(
-			screen.getByText(
+			screen.getAllByText(
 				'El servicio está detenido. Puedes iniciarlo desde Despliegue.',
-			),
-		).toBeTruthy()
+			).length,
+		).toBeGreaterThan(0)
 
 		cleanup()
 		const previous = execution(AL_INITIAL_REVISION, 'tracking', 'EX-OLD')
@@ -344,14 +363,192 @@ describe('AndeanLogixPartida', () => {
 			},
 		})
 		renderPartida()
-		await user.click(
-			screen.getByRole('button', { name: /Evidencias de funcionamiento/ }),
-		)
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		await user.click(screen.getByText('Actividad realizada'))
 		expect(
 			screen.getByText(
 				'Este resultado corresponde a una versión anterior del servicio.',
 			),
 		).toBeTruthy()
+	})
+
+	it('executes the check and shows only the three results for the applied revision', async () => {
+		const applied = revision(1)
+		const evaluation = evaluateAndeanLogixReview({
+			config: applied.config,
+			appliedRevisionId: applied.id,
+			savedRevisionId: null,
+		})
+		const review = {
+			reviewId: 'review-1',
+			at: '2026-03-02T10:00:00Z',
+			verifierVersion: AL_REVIEW_VERSION,
+			dataVersion: AL_FIXTURES_VERSION,
+			appliedRevisionId: applied.id,
+			appliedRevisionNumber: applied.number,
+			savedRevisionId: null,
+			configurationSignature: alReviewConfigurationSignature(applied, null),
+			conditions: evaluation.conditions,
+			incidents: evaluation.incidents,
+			revision: 1,
+		}
+		runtime.snapshot = makeSnapshot({
+			state: {
+				...createAndeanLogixCaseState(),
+				appliedRevision: applied,
+				revisions: [applied],
+			},
+		})
+		const user = userEvent.setup()
+		const view = renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		await user.click(
+			screen.getByRole('button', { name: 'Comprobar intervención' }),
+		)
+		expect(runtime.store.run).toHaveBeenCalledWith({
+			kind: 'run_intervention_review',
+		})
+		runtime.snapshot = {
+			...runtime.snapshot!,
+			state: { ...runtime.snapshot!.state, reviews: [review] },
+		}
+		view.rerender(
+			<MemoryRouter>
+				<AndeanLogixPartida />
+			</MemoryRouter>,
+		)
+		const results = screen.getByRole('region', {
+			name: 'Resultados de la revisión',
+		})
+		expect(within(results).getAllByText('Cumple')).toHaveLength(3)
+		expect(
+			within(results).getByText(
+				'Las operaciones administrativas están protegidas',
+			),
+		).toBeTruthy()
+		expect(
+			within(results).queryByText('El panel queda dentro de Operaciones'),
+		).toBeNull()
+		expect(
+			screen.getByText(/Comprobación automática sobre la revisión R1/),
+		).toBeTruthy()
+	})
+
+	it('marks a prior review stale after a saved change and disables checking when stopped', async () => {
+		const applied = revision(1)
+		const evaluation = evaluateAndeanLogixReview({
+			config: applied.config,
+			appliedRevisionId: applied.id,
+			savedRevisionId: null,
+		})
+		const review = {
+			reviewId: 'review-1',
+			at: '2026-03-02T10:00:00Z',
+			verifierVersion: AL_REVIEW_VERSION,
+			dataVersion: AL_FIXTURES_VERSION,
+			appliedRevisionId: applied.id,
+			appliedRevisionNumber: applied.number,
+			savedRevisionId: null,
+			configurationSignature: alReviewConfigurationSignature(applied, null),
+			conditions: evaluation.conditions,
+			incidents: evaluation.incidents,
+			revision: 1,
+		}
+		runtime.snapshot = makeSnapshot({
+			state: {
+				...createAndeanLogixCaseState(),
+				appliedRevision: applied,
+				revisions: [applied],
+				savedRevision: { ...revision(2), appliedAt: null },
+				reviews: [review],
+			},
+		})
+		const user = userEvent.setup()
+		const view = renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		expect(
+			screen.getByText(
+				'Hay cambios desde la última comprobación. Vuelve a comprobar la intervención.',
+			),
+		).toBeTruthy()
+		expect(
+			within(
+				screen.getByRole('region', { name: 'Resultados de la revisión' }),
+			).getAllByText('Sin comprobar'),
+		).toHaveLength(3)
+		runtime.snapshot = {
+			...runtime.snapshot!,
+			state: { ...runtime.snapshot!.state, serviceStatus: 'stopped' },
+		}
+		view.rerender(
+			<MemoryRouter>
+				<AndeanLogixPartida />
+			</MemoryRouter>,
+		)
+		expect(
+			screen.getByRole('button', { name: 'Comprobar intervención' }),
+		).toHaveProperty('disabled', true)
+	})
+
+	it('reports a checking failure without marking a condition as failed', async () => {
+		runtime.snapshot = makeSnapshot()
+		const user = userEvent.setup()
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		runtime.store.run.mockRejectedValueOnce(new Error('verifier unavailable'))
+		await user.click(
+			screen.getByRole('button', { name: 'Comprobar intervención' }),
+		)
+		expect(screen.getByRole('alert').textContent).toBe(
+			'No se pudo realizar la comprobación. Inténtalo de nuevo.',
+		)
+		const results = screen.getByRole('region', {
+			name: 'Resultados de la revisión',
+		})
+		expect(within(results).getAllByText('Sin comprobar')).toHaveLength(3)
+		expect(within(results).queryByText('No cumple')).toBeNull()
+	})
+
+	it('shows the unprotected initial service as not meeting the access condition', async () => {
+		const applied = AL_INITIAL_REVISION
+		const evaluation = evaluateAndeanLogixReview({
+			config: applied.config,
+			appliedRevisionId: applied.id,
+			savedRevisionId: null,
+		})
+		const review = {
+			reviewId: 'review-initial',
+			at: '2026-03-02T10:00:00Z',
+			verifierVersion: AL_REVIEW_VERSION,
+			dataVersion: AL_FIXTURES_VERSION,
+			appliedRevisionId: applied.id,
+			appliedRevisionNumber: applied.number,
+			savedRevisionId: null,
+			configurationSignature: alReviewConfigurationSignature(applied, null),
+			conditions: evaluation.conditions,
+			incidents: evaluation.incidents,
+			revision: 1,
+		}
+		runtime.snapshot = makeSnapshot({
+			state: { ...createAndeanLogixCaseState(), reviews: [review] },
+		})
+		const user = userEvent.setup()
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		const results = screen.getByRole('region', {
+			name: 'Resultados de la revisión',
+		})
+		expect(within(results).getByText('No cumple')).toBeTruthy()
+		expect(
+			within(results).getByText(
+				'El servicio está en ejecución y usa la configuración inicial.',
+			),
+		).toBeTruthy()
+		expect(
+			within(results).queryByText(
+				/Objetivo técnico de la intervención cumplido/,
+			),
+		).toBeNull()
 	})
 
 	it('delivers partial work with zero old-inspector results and keeps receipt retry and presented preview', async () => {

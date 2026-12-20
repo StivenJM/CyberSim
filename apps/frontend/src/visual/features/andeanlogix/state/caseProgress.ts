@@ -395,8 +395,11 @@ export function createAndeanLogixStore(
 							(entry) => entry.operationId === sent.operationId,
 						)
 					) {
+						const newer =
+							sent.checkpoint === 'draft' &&
+							fingerprint(payload(snapshot)) !== fingerprint(sent.snapshot)
 						releasePending()
-						adopt(remote)
+						adopt(remote, newer)
 						return
 					}
 					const alreadySealed =
@@ -430,12 +433,7 @@ export function createAndeanLogixStore(
 					(cause.status === 409 && cause.code.startsWith('DELIVERABLE_')))
 			if (nonRetryable) {
 				releasePending()
-				const remote = await client.load().catch(() => null)
-				if (remote) {
-					adopt(remote)
-					return
-				}
-				fail(cause)
+				sync({ status: 'error', message: cause.message })
 				throw cause
 			}
 			fail(cause)
@@ -473,6 +471,20 @@ export function createAndeanLogixStore(
 	) => {
 		client = nextClient
 		activityIdForClient = activityAttemptId
+		let savedErrorDraft: AndeanLogixSnapshot | null = null
+		if (options.requireServerConfirmation) {
+			try {
+				const raw = storage.getItem(key)
+				const saved = raw ? (JSON.parse(raw) as AndeanLogixSnapshot) : null
+				if (
+					saved?.persistence?.status === 'error' &&
+					saved.persistence.activityAttemptId === activityAttemptId
+				)
+					savedErrorDraft = saved
+			} catch {
+				// Ignore malformed local data and use the server copy.
+			}
+		}
 		sync({
 			status: 'initializing',
 			message: 'Consultando el expediente del servidor.',
@@ -480,6 +492,17 @@ export function createAndeanLogixStore(
 		try {
 			const remote = await client.load()
 			if (options.requireServerConfirmation) {
+				const remoteState = (
+					remote?.snapshot as unknown as AlCaseSnapshot | undefined
+				)?.state
+				const rejectedDraft =
+					savedErrorDraft?.persistence?.attemptId === client.attemptId &&
+					savedErrorDraft.persistence.serverRevision ===
+						(remote?.revision ?? 0) &&
+					!remoteState?.artifactSubmitted &&
+					!remoteState?.reportSubmitted
+						? savedErrorDraft
+						: null
 				pending = null
 				try {
 					storage.setItem(pendingKey(), 'null')
@@ -491,6 +514,23 @@ export function createAndeanLogixStore(
 					attemptId: client.attemptId,
 					finalReceipt: client.finalReceipt,
 				})
+				if (rejectedDraft) {
+					save(
+						{
+							...normalizeSnapshot(rejectedDraft),
+							persistence: {
+								...initialPersistence(),
+								...rejectedDraft.persistence,
+								activityAttemptId,
+								attemptId: client.attemptId,
+								finalReceipt: client.finalReceipt,
+								status: 'error',
+							},
+						},
+						true,
+					)
+					return
+				}
 				if (remote) {
 					adopt(remote)
 					return
@@ -591,6 +631,13 @@ export function createAndeanLogixStore(
 			await submit('draft', snapshot)
 		} catch (cause) {
 			fail(cause)
+			if (savedErrorDraft) {
+				try {
+					storage.setItem(key, JSON.stringify(savedErrorDraft))
+				} catch {
+					/* The existing storage error remains visible. */
+				}
+			}
 		}
 	}
 
@@ -858,7 +905,13 @@ export function createAndeanLogixStore(
 			case 'run_intervention_review': {
 				if (state.artifactSubmitted)
 					throw new Error('La entrega técnica está congelada.')
+				if (state.serviceStatus !== 'running')
+					throw new Error('El servicio está detenido.')
 				const reviews = state.reviews
+				if (reviews.length >= 100)
+					throw new Error(
+						'Se alcanzó el límite de comprobaciones de este intento.',
+					)
 				const appliedRevision = state.appliedRevision
 				const savedRevisionId = state.savedRevision?.id ?? null
 				const at =
@@ -984,7 +1037,7 @@ export function createAndeanLogixStore(
 		},
 		connect: (value: CaseSubmissionClient, activityAttemptId: string) =>
 			serialize(() => connect(value, activityAttemptId)),
-		synchronize: () =>
+		synchronize: (retryRejected = false) =>
 			serialize(async () => {
 				if (!client)
 					throw new Error(
@@ -995,13 +1048,16 @@ export function createAndeanLogixStore(
 					snapshot.persistence?.status === 'initializing'
 				)
 					await connect(client, activityIdForClient)
+				if (retryRejected && snapshot.persistence?.status === 'error')
+					sync({ status: 'pending', message: 'Pendiente de sincronizar.' })
 				if (pending) {
 					await sendPending()
 					return
 				}
 				if (
 					!snapshot.state.reportSubmitted &&
-					snapshot.persistence?.status !== 'synchronized'
+					snapshot.persistence?.status !== 'synchronized' &&
+					snapshot.persistence?.status !== 'error'
 				)
 					await submit('draft', snapshot)
 			}),

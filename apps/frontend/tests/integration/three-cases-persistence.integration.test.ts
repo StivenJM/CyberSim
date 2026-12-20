@@ -72,6 +72,106 @@ const cases = [
 const serverTime = '2026-12-17T12:00:00.000Z'
 
 describe('new flow persistence for TalentoAndino, AndeanLogix and NubeAndina', () => {
+	it('persists an AndeanLogix review after synchronization and reconnect', async () => {
+		const caseId = 'cwe-306-andeanlogix'
+		const h = await genericCaseHarness({
+			caseId,
+			versions: AL_CASE_VERSIONS,
+			attemptId: 'ledger-review',
+			actor: 'actor-review',
+		})
+		const storage = memory()
+		let rejectNext = false
+		const request: typeof fetch = async (input, init) => {
+			const path = new URL(String(input), 'http://test').pathname.replace(
+				/^\/api/,
+				'',
+			)
+			if (path === '/registro/activity-review')
+				return Response.json({
+					attempt: {
+						ledgerAttemptId: 'ledger-review',
+						caseId,
+						status: 'active',
+					},
+				})
+			if (path === '/attempts/ledger-review')
+				return Response.json({ record: await h.read() })
+			if (path === '/attempts/ledger-review/case-evidence') {
+				if (rejectNext) {
+					rejectNext = false
+					return Response.json(
+						{ error: { message: 'Revisión rechazada.' } },
+						{ status: 422 },
+					)
+				}
+				try {
+					const result = await submitCaseEvidence(
+						h.service,
+						'ledger-review',
+						'actor-review',
+						JSON.parse(String(init?.body)),
+						serverTime,
+					)
+					return Response.json(result)
+				} catch (cause) {
+					const error = cause as { status?: number; message?: string }
+					return Response.json({ error }, { status: error.status ?? 500 })
+				}
+			}
+			throw new Error(`Unexpected request ${path}`)
+		}
+		const makeClient = (local: ReturnType<typeof memory>) =>
+			new CaseSubmissionClient({
+				activityAttemptId: 'activity-review',
+				modality: 'evaluation',
+				storage: local,
+				token: () => 'token',
+				request,
+				caseId,
+				versions: AL_CASE_VERSIONS,
+			})
+		const store = createAndeanLogixStore('review-case', storage, {
+			requireServerConfirmation: true,
+		})
+		await store.connect(makeClient(storage), 'activity-review')
+		await store.run({
+			kind: 'select_draft',
+			config: {
+				guard: 'server_roles',
+				maintenanceBypass: false,
+				adminIngress: 'ops_only',
+				adminService: true,
+				publicTracking: true,
+			},
+			label: 'Protección',
+		})
+		await store.run({ kind: 'save_revision' })
+		await store.run({ kind: 'restart_service' })
+		await store.synchronize()
+		await store.run({ kind: 'run_intervention_review' })
+		expect(store.getSnapshot().state.reviews).toHaveLength(1)
+		await store.synchronize()
+		expect(store.getSnapshot().state.reviews).toHaveLength(1)
+		expect(store.getSnapshot().persistence?.status).toBe('synchronized')
+		await store.run({ kind: 'run_intervention_review' })
+		rejectNext = true
+		await expect(store.synchronize()).rejects.toThrow('Revisión rechazada.')
+		expect(store.getSnapshot().state.reviews).toHaveLength(2)
+		const recovered = createAndeanLogixStore('review-case', storage, {
+			requireServerConfirmation: true,
+		})
+		await recovered.connect(makeClient(storage), 'activity-review')
+		expect(recovered.getSnapshot().state.reviews).toHaveLength(2)
+		await recovered.synchronize(true)
+		expect(recovered.getSnapshot().persistence?.status).toBe('synchronized')
+		const other = memory()
+		const restored = createAndeanLogixStore('restored-review', other, {
+			requireServerConfirmation: true,
+		})
+		await restored.connect(makeClient(other), 'activity-review')
+		expect(restored.getSnapshot().state.reviews).toHaveLength(2)
+	})
 	it.each(cases)(
 		'$name recovers from a lost response, reloads the saved closure and keeps the pending final confirmation',
 		async ({ caseId, versions, create }) => {

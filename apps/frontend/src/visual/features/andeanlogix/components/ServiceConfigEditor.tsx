@@ -19,6 +19,7 @@ const FIELD_LABELS: Readonly<Record<keyof AlConfig, string>> = {
 
 function optionLabel(field: keyof AlConfig, value: string | boolean): string {
 	if (field === 'guard') {
+		if (value === 'request_roles') return 'Revisión anterior'
 		const index = AL_GUARD_ALTERNATIVES.findIndex(
 			(entry) => entry.value === value,
 		)
@@ -27,7 +28,13 @@ function optionLabel(field: keyof AlConfig, value: string | boolean): string {
 	return String(value)
 }
 
-export function ServiceConfigEditor() {
+export function ServiceConfigEditor({
+	showDiff,
+	onToggleDiff,
+}: {
+	showDiff: boolean
+	onToggleDiff: () => void
+}) {
 	const snapshot = useAndeanLogixCase()
 	const { state, store } = snapshot
 	const registry = useOptionalActivityRegistry()
@@ -37,20 +44,8 @@ export function ServiceConfigEditor() {
 	const frozen = state.artifactSubmitted || state.reportSubmitted
 	const writable = registry ? registry.canWrite !== false : true
 	const disabled = frozen || (registry?.readOnly ?? false) || !writable
-	const selectedAlternative =
-		AL_GUARD_ALTERNATIVES.find(
-			(entry) => entry.value === display.config.guard,
-		) ??
-		(display.config.guard === 'session_only'
-			? {
-					title: 'Sesión en las funciones administrativas',
-					mechanism:
-						'Todas requieren sesión válida. Cualquier rol válido pasa.',
-				}
-			: AL_GUARD_ALTERNATIVES[0])
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
-	const [showDiff, setShowDiff] = useState(false)
 	const busyRef = useRef(false)
 	const appliedTarget = useAnnotationTarget(
 		escenario
@@ -128,7 +123,7 @@ export function ServiceConfigEditor() {
 	const changedFields = (
 		Object.keys(FIELD_LABELS) as (keyof AlConfig)[]
 	).filter((field) => applied.config[field] !== display.config[field])
-	const hasChanges = !alConfigEqual(applied.config, display.config)
+	const hasChanges = applied.config.guard !== display.config.guard
 
 	return (
 		<section
@@ -136,10 +131,6 @@ export function ServiceConfigEditor() {
 			aria-label="Permisos para gestionar envíos"
 		>
 			<h3>Permisos para gestionar envíos</h3>
-			<p className={styles.configHint}>
-				Revisa qué comprobaciones hace el servicio antes de aceptar una
-				operación interna.
-			</p>
 			<div {...appliedTarget}>
 				{statusText ? (
 					<p className={styles.configHint} aria-live="polite">
@@ -158,7 +149,6 @@ export function ServiceConfigEditor() {
 							key={option.value}
 							className={styles.alt}
 							data-active={display.config.guard === option.value}
-							title={option.mechanism}
 						>
 							<input
 								type="radio"
@@ -172,10 +162,12 @@ export function ServiceConfigEditor() {
 					))}
 				</div>
 			</fieldset>
-			<p className={styles.configHint}>
-				Opción seleccionada: {selectedAlternative.title}.{' '}
-				{selectedAlternative.mechanism}
-			</p>
+			{display.config.guard === 'request_roles' ? (
+				<p className={styles.configHint}>
+					Esta revisión anterior usa una configuración que ya no aparece entre
+					las opciones.
+				</p>
+			) : null}
 			<div className={styles.configActions}>
 				<button
 					type="button"
@@ -192,7 +184,7 @@ export function ServiceConfigEditor() {
 					Descartar borrador
 				</button>
 				{hasChanges ? (
-					<button type="button" onClick={() => setShowDiff((value) => !value)}>
+					<button type="button" onClick={onToggleDiff}>
 						{showDiff ? 'Volver al código' : 'Ver cambios'}
 					</button>
 				) : null}

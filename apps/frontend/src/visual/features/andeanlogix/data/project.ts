@@ -3,7 +3,15 @@ import type { AlConfig, AlGuard } from '@cybersim/exercises'
 export const AL_PROJECT_NAME = 'ANDEANLOGIX'
 
 export const AL_README_PATH = 'README.md'
-export const AL_ROUTES_PATH = 'src/routes.ts'
+export const AL_ROUTES_PATH = 'src/routes/admin.ts'
+export const AL_AUTH_PATH = 'src/middleware/auth.ts'
+export const AL_TRACKING_PATH = 'src/routes/tracking.ts'
+export const AL_CONTROLLER_PATH = 'src/controllers/admin-controller.ts'
+export const AL_SESSION_STORE_PATH = 'src/session-store.ts'
+export const AL_SERVICES_PATH = 'src/services.ts'
+export const AL_TRACKING_CONTROLLER_PATH =
+	'src/controllers/tracking-controller.ts'
+export const AL_STORAGE_PATH = 'src/storage.ts'
 export const AL_SESSION_REGISTRY_LOG_PATH = 'logs/sesion-registry.log'
 export const AL_POLICY_PATH = 'src/access-policy.ts'
 export const AL_LOGIN_PATH = 'web/login.ts'
@@ -15,14 +23,18 @@ export const AL_PROJECT_FILES = [
 	AL_README_PATH,
 	AL_ROUTES_PATH,
 	AL_POLICY_PATH,
-	AL_LOGIN_PATH,
+	AL_AUTH_PATH,
+	AL_TRACKING_PATH,
+	AL_CONTROLLER_PATH,
+	AL_SESSION_STORE_PATH,
+	AL_SERVICES_PATH,
+	AL_TRACKING_CONTROLLER_PATH,
+	AL_STORAGE_PATH,
 	AL_NETWORK_PATH,
-	AL_MAINTENANCE_PATH,
 	AL_INCIDENT_LOG_PATH,
-	AL_SESSION_REGISTRY_LOG_PATH,
 ] as const
 
-export const AL_README = `Este proyecto es el servicio web de AndeanLogix. Utiliza el puerto 8080 y el panel interno el 9090. La política de funciones está en la referencia Permisos de Operaciones y en src/access-policy.ts. Puedes revisar el código y los registros; el control de autorización se encuentra en src/routes.ts y se pone en uso desde Despliegue.`
+export const AL_README = `Este proyecto es el servicio web de AndeanLogix. El portal permite consultar envíos y el panel interno permite gestionarlos. La carpeta src/routes contiene las rutas del servicio; config contiene la configuración de red y logs los registros del incidente.`
 
 export const AL_SESSION_REGISTRY_LOG_CODE = `2026-03-02T09:00:00Z session=S-OLD subject=d1 role=dispatcher expiresAt=2026-03-02T08:00:00Z
 2026-03-02T09:00:00Z session=S-CUSTOMER subject=c1 role=customer expiresAt=2026-03-02T17:00:00Z
@@ -153,11 +165,10 @@ export const AL_GUARD_ALTERNATIVES: readonly {
 	readonly mechanism: string
 }[] = [
 	{
-		value: 'request_roles',
+		value: 'session_only',
 		optionLabel: 'Opción 1',
-		title: 'Sesión y rol declarado en la petición',
-		mechanism:
-			'Todas requieren sesión. X-Role, si existe, determina el rol; si no, se usa el registrado.',
+		title: 'Sesión en las rutas administrativas',
+		mechanism: 'Las rutas requieren una sesión.',
 	},
 	{
 		value: 'ui_only',
@@ -182,168 +193,164 @@ export const AL_GUARD_ALTERNATIVES: readonly {
 ]
 
 export function alRoutesCode(config: AlConfig): string {
-	const publicIngress = config.adminIngress === 'public_and_ops'
-	const opsOnly = config.adminIngress === 'ops_only'
-	return `// src/routes.ts
+	const session = config.guard !== 'ui_only'
+	const role =
+		config.guard === 'server_roles' || config.guard === 'request_roles'
+	const cancelRole = role || config.guard === 'cancel_only'
+	const roleCheck =
+		config.guard === 'request_roles'
+			? 'exigirPermisoDeclarado'
+			: 'exigirPermiso'
+	const imports = ['exigirSesion', ...(cancelRole ? [roleCheck] : [])]
+	const middleware = (
+		action: string,
+		needsSession: boolean,
+		needsRole: boolean,
+	) =>
+		[
+			...(needsSession ? ['  exigirSesion,'] : []),
+			...(needsRole ? [`  ${roleCheck}('${action}'),`] : []),
+		].join('\n')
+	return `// src/routes/admin.ts
+import { Router } from 'express'
+import { ${imports.join(', ')} } from '../middleware/auth.js'
+import { cancelarEnvio, cambiarRuta, restablecerAcceso } from '../controllers/admin-controller.js'
 
-import { readFileSync } from 'node:fs'
-import { allowedRole } from './access-policy.js'
-import {
-  cancelShipment,
-  findDriver,
-  findShipment,
-  reassignRoute,
-  resetCredential,
-} from './service.js'
+const router = Router()
 
-type AdminAction = 'cancel' | 'reassign' | 'reset'
-type Guard = 'ui_only' | 'cancel_only' | 'session_only' | 'request_roles' | 'server_roles'
+router.post('/envios/:id/cancelar',
+${middleware('cancel', session, cancelRole)}
+  cancelarEnvio,
+)
 
-const GUARD: Guard = '${config.guard}'
-const CONFIG = {
-  maintenanceBypass: ${config.maintenanceBypass},
-  adminIngress: '${config.adminIngress}',
-  adminService: ${config.adminService},
-  publicTracking: ${config.publicTracking},
-}
-const SESSION_LOG = new URL('../logs/sesion-registry.log', import.meta.url)
+router.post('/envios/:id/ruta',
+${middleware('reassign', session && config.guard !== 'cancel_only', role)}
+  cambiarRuta,
+)
 
-function resolveSession(sessionId) {
-  if (!sessionId) return { ok: false }
-  const lines = readFileSync(SESSION_LOG, 'utf8').trim().split('\\n')
-  const line = lines.find((entry) => entry.includes(' session=' + sessionId + ' '))
-  if (!line) return { ok: false }
-  const record = Object.fromEntries(
-    line.split(' ').slice(1).map((part) => {
-      const [key, ...rest] = part.split('=')
-      return [key, rest.join('=')]
-    }),
-  )
-  if (Date.parse(record.expiresAt) <= Date.parse('2026-03-02T09:00:00Z')) return { ok: false }
-  return { ok: true, record }
-}
+router.post('/repartidores/:id/restablecer-acceso',
+${middleware('reset', true, role)}
+  restablecerAcceso,
+)
 
-function authorize(action: AdminAction, request) {
-  if (CONFIG.maintenanceBypass && request.maintenance) {
-    return { allowed: true as const }
-  }
-  const session = resolveSession(request.sessionId)
-
-  if (GUARD === 'ui_only') {
-    if (action !== 'reset') return { allowed: true as const }
-    return session.ok
-      ? { allowed: true as const }
-      : { allowed: false as const, status: 401 as const }
-  }
-
-  if (GUARD === 'cancel_only' && action !== 'cancel') {
-    if (action !== 'reset') return { allowed: true as const }
-    return session.ok
-      ? { allowed: true as const }
-      : { allowed: false as const, status: 401 as const }
-  }
-
-  if (!session.ok) return { allowed: false as const, status: 401 as const }
-  if (GUARD === 'session_only') return { allowed: true as const }
-
-  const role =
-    GUARD === 'request_roles'
-      ? (request.headers['x-role'] ?? session.record.role)
-      : session.record.role
-  return allowedRole(action, role)
-    ? { allowed: true as const }
-    : { allowed: false as const, status: 403 as const }
-}
-
-export async function handleTracking(request) {
-  if (!CONFIG.publicTracking) return { status: 503, reason: 'unavailable' }
-  if (request.method !== 'GET') return { status: 405, reason: 'method_not_allowed' }
-  const shipment = findShipment('SH-301')
-  return { status: 200, tracking: shipment.status }
-}
-
-export async function handleAdmin(action: AdminAction, request) {
-  if (!CONFIG.adminService) return { status: 503, reason: 'unavailable' }
-  if (CONFIG.adminIngress === 'closed') {
-    return { status: 503, reason: 'connection_blocked' }
-  }
-  ${
-		opsOnly
-			? `if (request.network === 'public') {
-    return { status: 503, reason: 'connection_blocked' }
-  }`
-			: publicIngress
-				? `// El puerto 9090 se alcanza desde la red pública y desde Operaciones.
-  // La red no decide la identidad ni el permiso de la petición.`
-				: `// Sin ingreso administrativo habilitado.`
-	}
-  if (request.method !== 'POST') {
-    return { status: 405, reason: 'method_not_allowed' }
-  }
-
-  const authorization = authorize(action, request)
-  if (!authorization.allowed) {
-    return { status: authorization.status, reason: 'authorization_denied' }
-  }
-
-  if (action === 'cancel') {
-    const body = parseReason(request.body)
-    if (!body.ok) return { status: 422, reason: 'invalid_payload' }
-    const shipment = findShipment(request.params.id)
-    if (!shipment) return { status: 404, reason: 'not_found' }
-    if (shipment.status === 'cancelled') return { status: 409, reason: 'conflict' }
-    cancelShipment(shipment, body.reason)
-    return { status: 200, reason: 'cancelled' }
-  }
-
-  if (action === 'reassign') {
-    const body = parseRoute(request.body)
-    if (!body.ok) return { status: 422, reason: 'invalid_payload' }
-    const shipment = findShipment(request.params.id)
-    if (!shipment) return { status: 404, reason: 'not_found' }
-    if (shipment.route === body.route) return { status: 409, reason: 'conflict' }
-    reassignRoute(shipment, body.route)
-    return { status: 200, reason: 'reassigned' }
-  }
-
-  const body = parseReason(request.body)
-  if (!body.ok) return { status: 422, reason: 'invalid_payload' }
-  const driver = findDriver(request.params.id)
-  if (!driver) return { status: 404, reason: 'not_found' }
-  resetCredential(driver)
-  return { status: 200, reason: 'reset_queued' }
-}`
+export default router`
 }
 
 export function alGuardSnippet(guard: AlGuard): string {
-	if (guard === 'ui_only') {
-		return `if (GUARD === 'ui_only') {
-  if (action !== 'reset') return { allowed: true }
-  return session.ok ? { allowed: true } : { allowed: false, status: 401 }
-}`
-	}
-	if (guard === 'cancel_only') {
-		return `if (GUARD === 'cancel_only' && action !== 'cancel') {
-  if (action !== 'reset') return { allowed: true }
-  return session.ok ? { allowed: true } : { allowed: false, status: 401 }
-}`
-	}
-	if (guard === 'session_only') {
-		return `if (!session.ok) return { allowed: false, status: 401 }
-if (GUARD === 'session_only') return { allowed: true }`
-	}
-	if (guard === 'request_roles') {
-		return `if (!session.ok) return { allowed: false, status: 401 }
-const role = request.headers['x-role'] ?? session.role
-return allowedRole(action, role) ? { allowed: true } : { allowed: false, status: 403 }`
-	}
-	return `if (!session.ok) return { allowed: false, status: 401 }
-const role = session.record.role
-return allowedRole(action, role) ? { allowed: true } : { allowed: false, status: 403 }`
+	return alRoutesCode({
+		guard,
+		maintenanceBypass: false,
+		adminIngress: 'ops_only',
+		adminService: true,
+		publicTracking: true,
+	})
 }
+
+const AL_AUTH_CODE = `// src/middleware/auth.ts
+import { buscarSesion } from '../session-store.js'
+import { allowedRole } from '../access-policy.js'
+
+export function exigirSesion(req, res, next) {
+  const sesion = buscarSesion(req.cookies.sessionId)
+  if (!sesion || sesion.expirada) return res.sendStatus(401)
+  req.usuario = sesion.usuario
+  next()
+}
+
+export function exigirPermiso(accion) {
+  return (req, res, next) => allowedRole(accion, req.usuario.rol)
+    ? next() : res.sendStatus(403)
+}
+
+export function exigirPermisoDeclarado(accion) {
+  return (req, res, next) => allowedRole(accion, req.headers['x-role'] ?? req.usuario.rol)
+    ? next() : res.sendStatus(403)
+}`
+
+const AL_TRACKING_CODE = `// src/routes/tracking.ts
+import { Router } from 'express'
+import { consultarEnvio } from '../controllers/tracking-controller.js'
+const router = Router()
+router.get('/envios/:id/seguimiento', consultarEnvio)
+export default router`
+
+const AL_CONTROLLER_CODE = `// src/controllers/admin-controller.ts
+import { envios, repartidores } from '../services.js'
+
+export function cancelarEnvio(req, res) {
+  const motivo = req.body?.reason
+  if (typeof motivo !== 'string' || !motivo.trim()) return res.sendStatus(422)
+  const envio = envios.buscar(req.params.id)
+  if (!envio) return res.sendStatus(404)
+  if (envio.estado === 'cancelled') return res.sendStatus(409)
+  envios.cancelar(envio.id, motivo)
+  return res.json({ resultado: 'cancelled' })
+}
+export function cambiarRuta(req, res) {
+  const ruta = req.body?.route
+  if (!['R1', 'R2', 'R3'].includes(ruta)) return res.sendStatus(422)
+  const envio = envios.buscar(req.params.id)
+  if (!envio) return res.sendStatus(404)
+  if (envio.ruta === ruta) return res.sendStatus(409)
+  envios.cambiarRuta(envio.id, ruta)
+  return res.json({ resultado: 'reassigned' })
+}
+export function restablecerAcceso(req, res) {
+  const motivo = req.body?.reason
+  if (typeof motivo !== 'string' || !motivo.trim()) return res.sendStatus(422)
+  const repartidor = repartidores.buscar(req.params.id)
+  if (!repartidor) return res.sendStatus(404)
+  repartidores.restablecerAcceso(repartidor.id)
+  return res.json({ resultado: 'reset_queued' })
+}`
+
+const AL_SESSION_STORE_CODE = `// src/session-store.ts
+import { sesiones } from './storage.js'
+
+export function buscarSesion(id) {
+  const sesion = sesiones.buscar(id)
+  if (!sesion) return null
+  return { usuario: sesion.usuario, expirada: sesion.expiraEn <= Date.now() }
+}`
+
+const AL_SERVICES_CODE = `// src/services.ts
+import { baseDeDatos } from './storage.js'
+
+export const envios = {
+  cancelar: (id, motivo) => baseDeDatos.envios.cancelar(id, motivo),
+  cambiarRuta: (id, ruta) => baseDeDatos.envios.cambiarRuta(id, ruta),
+  buscar: (id) => baseDeDatos.envios.buscar(id),
+}
+export const repartidores = {
+  buscar: (id) => baseDeDatos.repartidores.buscar(id),
+  restablecerAcceso: (id) => baseDeDatos.repartidores.restablecerAcceso(id),
+}`
+
+const AL_TRACKING_CONTROLLER_CODE = `// src/controllers/tracking-controller.ts
+import { envios } from '../services.js'
+export function consultarEnvio(req, res) {
+  const envio = envios.buscar(req.params.id)
+  if (!envio) return res.sendStatus(404)
+  return res.json({ estado: envio.estado })
+}`
+
+const AL_STORAGE_CODE = `// src/storage.ts
+// El acceso a datos se realiza mediante los repositorios del servicio.
+import { conexion } from '@andeanlogix/database'
+
+export const sesiones = conexion.sesiones
+export const baseDeDatos = conexion
+`
 
 export function alFileCode(path: string, config: AlConfig): string {
 	if (path === AL_ROUTES_PATH) return alRoutesCode(config)
+	if (path === AL_AUTH_PATH) return AL_AUTH_CODE
+	if (path === AL_TRACKING_PATH) return AL_TRACKING_CODE
+	if (path === AL_CONTROLLER_PATH) return AL_CONTROLLER_CODE
+	if (path === AL_SESSION_STORE_PATH) return AL_SESSION_STORE_CODE
+	if (path === AL_SERVICES_PATH) return AL_SERVICES_CODE
+	if (path === AL_TRACKING_CONTROLLER_PATH) return AL_TRACKING_CONTROLLER_CODE
+	if (path === AL_STORAGE_PATH) return AL_STORAGE_CODE
 	if (path === AL_SESSION_REGISTRY_LOG_PATH) return AL_SESSION_REGISTRY_LOG_CODE
 	if (path === AL_POLICY_PATH) return AL_POLICY_CODE
 	if (path === AL_LOGIN_PATH) return AL_LOGIN_CODE
@@ -357,6 +364,10 @@ export function alFileCode(path: string, config: AlConfig): string {
 			.replace(
 				'admin.service=true',
 				`admin.service=${String(config.adminService)}`,
+			)
+			.replace(
+				'tracking.enabled=true',
+				`tracking.enabled=${String(config.publicTracking)}`,
 			)
 			.replace(
 				'admin.ingress.ops=ALLOW',

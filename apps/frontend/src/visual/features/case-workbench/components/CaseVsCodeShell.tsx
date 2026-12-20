@@ -76,6 +76,7 @@ export function buildVsCodeTree(
 function VsCodeTree({
 	nodes,
 	depth,
+	indentSize,
 	selected,
 	collapsed,
 	onSelect,
@@ -83,6 +84,7 @@ function VsCodeTree({
 }: {
 	readonly nodes: readonly VsTreeNode[]
 	readonly depth: number
+	readonly indentSize: number
 	readonly selected: string
 	readonly collapsed: ReadonlySet<string>
 	readonly onSelect: (path: string) => void
@@ -103,7 +105,7 @@ function VsCodeTree({
 									? `${styles.vscodeRow} ${styles.vscodeRowActive}`
 									: styles.vscodeRow
 							}
-							style={{ paddingLeft: `${4 + depth * 8}px` }}
+							style={{ paddingLeft: `${4 + depth * indentSize}px` }}
 							onClick={() =>
 								isFolder ? onToggle(node.path) : onSelect(node.path)
 							}
@@ -128,6 +130,7 @@ function VsCodeTree({
 							<VsCodeTree
 								nodes={node.children}
 								depth={depth + 1}
+								indentSize={indentSize}
 								selected={selected}
 								collapsed={collapsed}
 								onSelect={onSelect}
@@ -153,6 +156,7 @@ export interface CaseVsCodeShellProps {
 	readonly sidebarExtra?: ReactNode
 	readonly editorAnnotationTarget?: Record<string, string>
 	readonly fileLabel?: string
+	readonly indentSize?: number
 }
 
 function languageOf(path: string): string {
@@ -176,6 +180,7 @@ export function CaseVsCodeShell({
 	sidebarExtra,
 	editorAnnotationTarget,
 	fileLabel,
+	indentSize = 8,
 }: CaseVsCodeShellProps) {
 	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
 	const tree = useMemo(() => buildVsCodeTree(files), [files])
@@ -436,6 +441,7 @@ export function CaseVsCodeShell({
 								<VsCodeTree
 									nodes={tree}
 									depth={0}
+									indentSize={indentSize}
 									selected={selected}
 									collapsed={collapsed}
 									onSelect={onSelect}

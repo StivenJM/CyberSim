@@ -141,6 +141,26 @@ describe('AndeanLogixPortalWindow', () => {
 		expect(screen.queryByText(/reason|session|token|json/i)).toBeNull()
 	})
 
+	it('tracks current and historical shipment numbers shown in administration', async () => {
+		runtime.snapshot = snapshot()
+		const user = userEvent.setup()
+		const view = render(<AndeanLogixPortalWindow />)
+		const input = screen.getByLabelText('Número de envío')
+		for (const [number, label] of [
+			['SH-302', 'Pendiente'],
+			['SH-299', 'Cancelado'],
+			['SH-300', 'Cancelado'],
+		] as const) {
+			await user.clear(input)
+			await user.type(input, number)
+			await user.click(
+				screen.getByRole('button', { name: 'Consultar seguimiento' }),
+			)
+			view.rerender(<AndeanLogixPortalWindow />)
+			expect(screen.getByText(label)).toBeTruthy()
+		}
+	})
+
 	it('reports a missing shipment and a technical failure with the business messages', async () => {
 		runtime.snapshot = snapshot()
 		const user = userEvent.setup()

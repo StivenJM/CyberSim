@@ -4,55 +4,32 @@ export const AL_PROJECT_NAME = 'ANDEANLOGIX'
 
 export const AL_README_PATH = 'README.md'
 export const AL_ROUTES_PATH = 'src/routes.ts'
-export const AL_SESSIONS_PATH = 'src/session-registry.ts'
+export const AL_SESSION_REGISTRY_LOG_PATH = 'logs/sesion-registry.log'
 export const AL_POLICY_PATH = 'src/access-policy.ts'
 export const AL_LOGIN_PATH = 'web/login.ts'
 export const AL_NETWORK_PATH = 'config/network.conf'
 export const AL_MAINTENANCE_PATH = 'config/maintenance.conf'
-export const AL_INCIDENT_LOG_PATH = 'logs/incident-access.log'
-export const AL_INCIDENT_SHIPMENTS_PATH = 'evidence/incident-shipments.json'
+export const AL_INCIDENT_LOG_PATH = 'logs/access.log'
 
 export const AL_PROJECT_FILES = [
 	AL_README_PATH,
 	AL_ROUTES_PATH,
-	AL_SESSIONS_PATH,
 	AL_POLICY_PATH,
 	AL_LOGIN_PATH,
 	AL_NETWORK_PATH,
 	AL_MAINTENANCE_PATH,
 	AL_INCIDENT_LOG_PATH,
-	AL_INCIDENT_SHIPMENTS_PATH,
+	AL_SESSION_REGISTRY_LOG_PATH,
 ] as const
 
-export const AL_README = `Este proyecto representa el servicio de AndeanLogix para el caso de revisión. El seguimiento utiliza el puerto 8080 y el panel interno el 9090. La política de funciones está en la referencia Permisos de Operaciones y en src/access-policy.ts. Puedes revisar el código y los registros; el control de autorización se edita en src/routes.ts y se pone en uso desde Despliegue.`
+export const AL_README = `Este proyecto es el servicio web de AndeanLogix. Utiliza el puerto 8080 y el panel interno el 9090. La política de funciones está en la referencia Permisos de Operaciones y en src/access-policy.ts. Puedes revisar el código y los registros; el control de autorización se encuentra en src/routes.ts y se pone en uso desde Despliegue.`
 
-export const AL_SESSIONS_CODE = `// src/session-registry.ts
-// Equivalente canónico del fixture sessions.json.
-// Los identificadores son datos públicos del laboratorio, no credenciales reales.
-
-export const SECURITY_NOW = '2026-03-02T09:00:00Z'
-
-export const REGISTRY = {
-  'S-OLD':       { subject: 'd1', role: 'dispatcher', expiresAt: '2026-03-02T08:00:00Z' },
-  'S-CUSTOMER':  { subject: 'c1', role: 'customer',   expiresAt: '2026-03-02T17:00:00Z' },
-  'S-DISPATCH':  { subject: 'd1', role: 'dispatcher', expiresAt: '2026-03-02T17:00:00Z' },
-  'S-SUPPORT':   { subject: 's1', role: 'support',    expiresAt: '2026-03-02T17:00:00Z' },
-} as const
-
-export type SessionRecord = (typeof REGISTRY)[keyof typeof REGISTRY]
-
-export function resolveSession(
-  sessionId: string | null,
-): { ok: true; record: SessionRecord } | { ok: false } {
-  if (!sessionId) return { ok: false }
-  const record = REGISTRY[sessionId as keyof typeof REGISTRY]
-  if (!record) return { ok: false }
-  if (Date.parse(record.expiresAt) <= Date.parse(SECURITY_NOW)) return { ok: false }
-  return { ok: true, record }
-}`
+export const AL_SESSION_REGISTRY_LOG_CODE = `2026-03-02T09:00:00Z session=S-OLD subject=d1 role=dispatcher expiresAt=2026-03-02T08:00:00Z
+2026-03-02T09:00:00Z session=S-CUSTOMER subject=c1 role=customer expiresAt=2026-03-02T17:00:00Z
+2026-03-02T09:00:00Z session=S-DISPATCH subject=d1 role=dispatcher expiresAt=2026-03-02T17:00:00Z
+2026-03-02T09:00:00Z session=S-SUPPORT subject=s1 role=support expiresAt=2026-03-02T17:00:00Z`
 
 export const AL_POLICY_CODE = `// src/access-policy.ts
-// Equivalente canónico del fixture admin-policy.json.
 
 export const REQUIRED_ROLE = {
   cancel: 'dispatcher',
@@ -65,17 +42,16 @@ export function allowedRole(action: keyof typeof REQUIRED_ROLE, role: string): b
 }`
 
 export const AL_LOGIN_CODE = `// web/login.ts
-// La pantalla de acceso crea una sesión ficticia del laboratorio.
-// El rol mostrado procede del registro; no se escriben contraseñas libres.
+// Pantalla de login en el portal web.
 
-export const LAB_ACCOUNTS = {
+export const ACCOUNTS = {
   customer: 'S-CUSTOMER',
   dispatcher: 'S-DISPATCH',
   support: 'S-SUPPORT',
 } as const
 
-export function login(account: keyof typeof LAB_ACCOUNTS) {
-  const sessionId = LAB_ACCOUNTS[account]
+export function login(account: keyof typeof ACCOUNTS) {
+  const sessionId = ACCOUNTS[account]
   return { sessionId, role: account }
 }
 
@@ -83,7 +59,6 @@ export function login(account: keyof typeof LAB_ACCOUNTS) {
 // El servidor recibe cada petición por separado y decide la autorización.`
 
 export const AL_NETWORK_CODE = `# config/network.conf
-# Equivalente canónico del fixture network.conf.
 
 tracking.listen=0.0.0.0:8080
 tracking.enabled=true
@@ -94,7 +69,6 @@ admin.ingress.public=ALLOW
 admin.ingress.ops=ALLOW`
 
 export const AL_MAINTENANCE_CODE = `# config/maintenance.conf
-# Equivalente canónico del fixture maintenance.conf.
 
 maintenance.active=false
 maintenance.allowUnauthenticated=true`
@@ -105,8 +79,8 @@ export const AL_INCIDENT_LOG_CODE = `2026-03-02T08:10:00Z request=h1 network=pub
 
 export const AL_INCIDENT_SHIPMENTS_CODE = `{
   "shipments": [
-    { "id": "SH-299", "status": "cancelled", "route": "R1", "driver": "DR-7" },
-    { "id": "SH-300", "status": "cancelled", "route": "R2", "driver": "DR-8" }
+    { "id": "SH-299", "status": "cancelled", "route": "R1", "driver": "Mateo Herrera" },
+    { "id": "SH-300", "status": "cancelled", "route": "R2", "driver": "Camila Salazar" }
   ]
 }`
 
@@ -117,16 +91,15 @@ export const AL_FIXTURE_MAP = [
 		AL_LOGIN_PATH,
 		'sesión de laboratorio y botones de la interfaz',
 	],
-	['sessions.json', AL_SESSIONS_PATH, 'registro confiable y vigencia'],
+	[
+		'sessions.json',
+		AL_SESSION_REGISTRY_LOG_PATH,
+		'registro confiable y vigencia',
+	],
 	['admin-policy.json', AL_POLICY_PATH, 'matriz de roles por función'],
 	['network.conf', AL_NETWORK_PATH, 'puertos y alcance de red'],
 	['maintenance.conf', AL_MAINTENANCE_PATH, 'excepción de mantenimiento'],
-	['incident-access.log', AL_INCIDENT_LOG_PATH, 'antecedentes del incidente'],
-	[
-		'incident-shipments.json',
-		AL_INCIDENT_SHIPMENTS_PATH,
-		'envíos históricos afectados',
-	],
+	['access.log', AL_INCIDENT_LOG_PATH, 'antecedentes del incidente'],
 ] as const
 
 export const AL_POLICY_ROWS = [
@@ -146,11 +119,11 @@ export const AL_POLICY_ROWS = [
 	},
 	{
 		action: 'Restablecer acceso',
-		request: 'POST /admin/drivers/DR-7/credentials/reset',
+		request: 'POST /admin/drivers/Mateo%20Herrera/credentials/reset',
 		body: '{"reason":"Prueba autorizada"}',
 		role: 'Soporte / support',
 		effect:
-			'Únicamente DR-7.credentialRevision pasa de 7 a 8; no se devuelve una contraseña.',
+			'Únicamente credentialRevision de Mateo Herrera pasa de 7 a 8; no se devuelve una contraseña.',
 	},
 	{
 		action: 'Consultar seguimiento',
@@ -169,8 +142,8 @@ export const AL_OPERATION_PERMISSION_ROWS = [
 ] as const
 
 export const AL_HISTORICAL_SHIPMENTS = [
-	{ id: 'SH-299', status: 'cancelled', route: 'R1', driver: 'DR-7' },
-	{ id: 'SH-300', status: 'cancelled', route: 'R2', driver: 'DR-8' },
+	{ id: 'SH-299', status: 'cancelled', route: 'R1', driver: 'Mateo Herrera' },
+	{ id: 'SH-300', status: 'cancelled', route: 'R2', driver: 'Camila Salazar' },
 ] as const
 
 export const AL_GUARD_ALTERNATIVES: readonly {
@@ -206,20 +179,14 @@ export const AL_GUARD_ALTERNATIVES: readonly {
 		mechanism:
 			'Verifica sesión y rol únicamente al cancelar. Las otras rutas mantienen su comportamiento inicial.',
 	},
-	{
-		value: 'session_only',
-		optionLabel: 'Opción 5',
-		title: 'Sesión en las funciones administrativas',
-		mechanism: 'Todas requieren sesión válida. Cualquier rol válido pasa.',
-	},
 ]
 
 export function alRoutesCode(config: AlConfig): string {
 	const publicIngress = config.adminIngress === 'public_and_ops'
 	const opsOnly = config.adminIngress === 'ops_only'
 	return `// src/routes.ts
-// Equivalente canónico del fixture routes-before.txt.
 
+import { readFileSync } from 'node:fs'
 import { allowedRole } from './access-policy.js'
 import {
   cancelShipment,
@@ -228,7 +195,6 @@ import {
   reassignRoute,
   resetCredential,
 } from './service.js'
-import { resolveSession } from './session-registry.js'
 
 type AdminAction = 'cancel' | 'reassign' | 'reset'
 type Guard = 'ui_only' | 'cancel_only' | 'session_only' | 'request_roles' | 'server_roles'
@@ -239,6 +205,22 @@ const CONFIG = {
   adminIngress: '${config.adminIngress}',
   adminService: ${config.adminService},
   publicTracking: ${config.publicTracking},
+}
+const SESSION_LOG = new URL('../logs/sesion-registry.log', import.meta.url)
+
+function resolveSession(sessionId) {
+  if (!sessionId) return { ok: false }
+  const lines = readFileSync(SESSION_LOG, 'utf8').trim().split('\\n')
+  const line = lines.find((entry) => entry.includes(' session=' + sessionId + ' '))
+  if (!line) return { ok: false }
+  const record = Object.fromEntries(
+    line.split(' ').slice(1).map((part) => {
+      const [key, ...rest] = part.split('=')
+      return [key, rest.join('=')]
+    }),
+  )
+  if (Date.parse(record.expiresAt) <= Date.parse('2026-03-02T09:00:00Z')) return { ok: false }
+  return { ok: true, record }
 }
 
 function authorize(action: AdminAction, request) {
@@ -362,7 +344,7 @@ return allowedRole(action, role) ? { allowed: true } : { allowed: false, status:
 
 export function alFileCode(path: string, config: AlConfig): string {
 	if (path === AL_ROUTES_PATH) return alRoutesCode(config)
-	if (path === AL_SESSIONS_PATH) return AL_SESSIONS_CODE
+	if (path === AL_SESSION_REGISTRY_LOG_PATH) return AL_SESSION_REGISTRY_LOG_CODE
 	if (path === AL_POLICY_PATH) return AL_POLICY_CODE
 	if (path === AL_LOGIN_PATH) return AL_LOGIN_CODE
 	if (path === AL_NETWORK_PATH) {
@@ -388,7 +370,6 @@ export function alFileCode(path: string, config: AlConfig): string {
 		)
 	}
 	if (path === AL_INCIDENT_LOG_PATH) return AL_INCIDENT_LOG_CODE
-	if (path === AL_INCIDENT_SHIPMENTS_PATH) return AL_INCIDENT_SHIPMENTS_CODE
 	return AL_README
 }
 
@@ -398,7 +379,7 @@ export function alFileLines(path: string, config: AlConfig): readonly string[] {
 
 export const AL_ATTACHMENT_LINES: Readonly<Record<string, readonly string[]>> =
 	{
-		'incident-access.log': AL_INCIDENT_LOG_CODE.split('\n'),
+		'access.log': AL_INCIDENT_LOG_CODE.split('\n'),
 		'incident-shipments.json': AL_INCIDENT_SHIPMENTS_CODE.split('\n'),
 	}
 

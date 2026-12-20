@@ -28,13 +28,15 @@ export type AlReviewStaleness = 'service' | null
 export const AL_GUIDANCE_EVIDENCE =
 	'Puedes consultar un envío en el Portal y probar una operación autorizada en Administración.'
 export const AL_NO_EVIDENCE_MESSAGE =
-	'Todavía no hay una comprobación con los cambios en uso.'
+	'Todavía no hay operaciones ni consultas registradas para esta revisión.'
 export const AL_SERVICE_STOPPED_MESSAGE =
 	'El servicio está detenido. Puedes iniciarlo desde Despliegue.'
 export const AL_CHECK_FAILED_MESSAGE =
 	'No se pudo realizar la comprobación. Inténtalo de nuevo.'
 export const AL_STALE_MESSAGE =
-	'El servicio cambió después de la comprobación. Puedes comprobarlo de nuevo.'
+	'Este resultado corresponde a una versión anterior del servicio.'
+export const AL_PREVIOUS_REVISION_MESSAGE =
+	'Este resultado corresponde a una versión anterior del servicio.'
 export const AL_TECHNICAL_SCOPE_NOTE =
 	'La comprobación describe el comportamiento observado en los casos evaluados; no demuestra que el servicio carezca de otras debilidades.'
 
@@ -52,7 +54,10 @@ export function alHasIncidentConsult(state: {
 	readonly materialsSeen: readonly string[]
 }): boolean {
 	return state.materialsSeen.some(
-		(id) => id === 'al:admin:envios' || id === 'al:admin:registros',
+		(id) =>
+			id === 'al:admin:envios' ||
+			id === 'al:admin:registros' ||
+			id === 'al:despliegue:registros',
 	)
 }
 
@@ -256,4 +261,128 @@ export function alCurrentTechnicalReview(
 	if (review.conditions.some((condition) => condition.status === 'incident'))
 		return null
 	return isAlReviewCurrent(review, state) ? review : null
+}
+
+export interface AlEvidenceEntry {
+	readonly id: string
+	readonly title: string
+	readonly detail: string
+	readonly revisionId: string
+}
+
+export interface AlEvidenceView {
+	readonly revisionId: string
+	readonly serviceSummary: string
+	readonly savedPending: boolean
+	readonly draftPending: boolean
+	readonly applied: boolean
+	readonly stopped: boolean
+	readonly admin: readonly AlEvidenceEntry[]
+	readonly portal: readonly AlEvidenceEntry[]
+	readonly previous: readonly AlEvidenceEntry[]
+	readonly emptyCurrent: boolean
+	readonly activitySummary: string
+}
+
+function evidenceEntry(execution: AlExecution): AlEvidenceEntry {
+	if (execution.action === 'tracking') {
+		return {
+			id: execution.id,
+			title: `Consulta de seguimiento de ${execution.target}`,
+			detail: `Tu consulta de seguimiento: ${execution.target} respondió correctamente.`,
+			revisionId: execution.revisionId,
+		}
+	}
+	if (execution.action === 'cancel') {
+		return {
+			id: execution.id,
+			title: `Cancelación de envío de ${execution.target}`,
+			detail:
+				execution.outcome.status === 200
+					? 'El envío fue cancelado.'
+					: 'La cancelación no se completó.',
+			revisionId: execution.revisionId,
+		}
+	}
+	if (execution.action === 'reassign') {
+		return {
+			id: execution.id,
+			title: `Cambio de ruta de ${execution.target}`,
+			detail:
+				execution.outcome.status === 200
+					? 'Repartidor actualizado.'
+					: 'La operación autorizada no se completó.',
+			revisionId: execution.revisionId,
+		}
+	}
+	return {
+		id: execution.id,
+		title: `Restablecimiento de acceso de ${execution.target}`,
+		detail:
+			execution.outcome.status === 200
+				? 'Acceso restablecido.'
+				: 'El acceso no se restableció.',
+		revisionId: execution.revisionId,
+	}
+}
+
+export function buildAlEvidenceView(
+	snapshot: AndeanLogixSnapshot,
+): AlEvidenceView {
+	const { state } = snapshot
+	const draftPending = state.draftRevision !== null
+	const savedPending = state.savedRevision !== null
+	const applied = alHasAppliedChange(state)
+	const stopped = state.serviceStatus === 'stopped'
+	const currentRevision = state.appliedRevision.id
+	const relevant = state.executions.filter(
+		(execution) =>
+			execution.origin === 'student' || execution.origin === 'panel',
+	)
+	const current = relevant.filter(
+		(execution) => execution.revisionId === currentRevision,
+	)
+	const previous = relevant.filter(
+		(execution) => execution.revisionId !== currentRevision,
+	)
+	const admin = current
+		.filter((execution) => execution.action !== 'tracking')
+		.map(evidenceEntry)
+	const portal = current
+		.filter((execution) => execution.action === 'tracking')
+		.map(evidenceEntry)
+	const previousEntries = previous.map(evidenceEntry)
+	const serviceSummary = stopped
+		? AL_SERVICE_STOPPED_MESSAGE
+		: draftPending
+			? 'Hay cambios sin guardar.'
+			: savedPending
+				? 'Hay cambios guardados pendientes de aplicar.'
+				: applied
+					? 'El servicio ya usa los cambios guardados.'
+					: 'El servicio usa la revisión inicial.'
+	const activitySummary = stopped
+		? 'Servicio detenido'
+		: draftPending
+			? 'Cambios sin guardar'
+			: savedPending
+				? 'Cambios guardados sin aplicar'
+				: admin.length > 0 || portal.length > 0
+					? 'Evidencias registradas'
+					: previousEntries.length > 0
+						? 'Evidencia de una versión anterior'
+						: 'Sin evidencias registradas'
+	return {
+		revisionId: currentRevision,
+		serviceSummary,
+		savedPending,
+		draftPending,
+		applied,
+		stopped,
+		admin,
+		portal,
+		previous: previousEntries,
+		emptyCurrent: admin.length === 0 && portal.length === 0,
+		activitySummary,
+	}
 }

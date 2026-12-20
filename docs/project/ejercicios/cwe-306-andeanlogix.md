@@ -2,6 +2,8 @@
 
 **Diseño documental propuesto, versión 2.0; no implementado ni validado con estudiantes.** Slug propuesto: `andeanlogix-funciones-criticas`; el ID numérico se asignará y comprobará contra el catálogo al implementar. Este caso desarrolla CWE-306 de la [propuesta original](fuentes/escenarios-companero.md), líneas 208–274, conservando su narrativa y finalidades. Las precisiones operativas y materiales de abajo son **decisiones de diseño añadidas**, no aprobaciones ni resultados empíricos atribuidos al compañero.
 
+La implementación vigente del caso (`andeanlogix-flow-3`) sigue el rediseño de investigación: el estudiante entra con una cuenta de trabajo simulada de Operaciones al panel interno de Administración, consulta la cronología del incidente en Despliegue → Registros, revisa el proyecto en Visual Studio Code, aplica su cambio y contrasta el funcionamiento con Administración y el Portal. Las referencias al inspector de peticiones o a comprobaciones artificiales de este documento describen el diseño anterior retirado.
+
 Se conserva el [marco](../marco-evaluacion-ciberseguridad.md): D1–D4, ayuda A0–A3, niveles ordinales 0–3/NE, función legítima y seguridad examinadas conjuntamente, revisión de soluciones alternativas y límites de inferencia. La [investigación específica](investigacion/306-andeanlogix.md) documenta alternativas, búsquedas originales, revisiones y comprobaciones.
 
 ## 1. Qué queremos observar
@@ -23,15 +25,15 @@ La comunicación no técnica se practica mediante un informe breve. Se valora de
 
 Todo sucede dentro de oficina 3D → monitor → escritorio → aplicaciones del escenario. Los datos, sesiones y efectos son ficticios. No se realizan peticiones HTTP reales, no se prueban direcciones de Internet ni se modifica la autenticación de CyberSim. El estudiante es revisor autorizado del expediente; las identidades de prueba son personajes simulados, no cuentas reales ni credenciales obtenidas de otra persona.
 
-**Recursos A0:** expediente, visor de código/configuración y glosario, política de roles siguiente, logs, inspector de petición y manual de las operaciones disponibles. Sin internet, colaboración o asistente externo durante esta administración; cambiar esos recursos exige registrar otra condición. El diagnóstico inicial se solicita antes de mostrar los parches disponibles. Los materiales iniciales no se ocultan; el diagnóstico se interpreta como análisis con esos recursos, no memoria sin documentación.
+**Recursos A0:** Correo con el aviso de Soporte y sus adjuntos, Portal AndeanLogix para seguimiento público, Administración AndeanLogix con acceso corporativo simulado de Operaciones y Soporte, Visual Studio Code con el proyecto, Despliegue con pestañas Servicio y Registros, y Partida con las actividades del expediente. Sin internet, colaboración o asistente externo durante esta administración; cambiar esos recursos exige registrar otra condición. El diagnóstico inicial se solicita antes de mostrar los parches disponibles. Los materiales iniciales no se ocultan; el diagnóstico se interpreta como análisis con esos recursos, no memoria sin documentación.
 
 ## 3. Escenario y materiales exactos
 
 ### 3.1 Superficie y activos
 
-La oficina contiene una `Estación de Análisis` y una representación de `Servidor de Aplicación`. En el monitor se abren cuatro aplicaciones: **Expediente**, **Código y configuración**, **Pruebas de petición** e **Informe**. El visor integra pestañas para portal público y panel interno. Son capacidades de dominio **por implementar**; el escritorio integrado existente no demuestra que ya estén disponibles.
+La oficina contiene una `Estación de Análisis` y una representación de `Servidor de Aplicación`. La experiencia integrada abre **Correo**, **Portal AndeanLogix**, **Administración AndeanLogix**, **Visual Studio Code** y **Despliegue**; no existe la ventana retirada «Comprobaciones AndeanLogix». La evaluación técnica de propiedades permanece como evidencia interna del sistema o del docente, separada de lo que el estudiante observa en las aplicaciones.
 
-La topología lógica distingue `Red Pública` y `Red Operaciones`. `andeanlogix.lab.invalid:8080` representa seguimiento público y `:9090` panel administrativo. Son etiquetas de simulación, sin resolución DNS ni sockets. El login del panel funciona: elegir una identidad válida crea su sesión de laboratorio. Aun así, el inspector permite una petición directa sin pasar por esa pantalla para contrastar la protección del servidor. No hay consola del sistema operativo ni código arbitrario ejecutable.
+La topología lógica distingue `Red Pública` y `Red Operaciones`. `andeanlogix.lab.invalid:8080` representa seguimiento público y `:9090` panel administrativo. Son etiquetas de simulación, sin resolución DNS ni sockets. El acceso al panel usa cuentas de trabajo simuladas: la cuenta principal de Operaciones asignada al estudiante y una cuenta diferenciada de Soporte; Cliente no accede al panel interno. Abrir un enlace directo a Envíos conduce primero a la pantalla de acceso. Despliegue separa el control del servicio de los registros de solo lectura, disponibles incluso con el servicio detenido. No hay consola del sistema operativo ni código arbitrario ejecutable.
 
 La implementación integrada amplía la oficina con servidor de datos, servidor de identidad, switch, router con Internet y un PC de soporte. Todos aparecen tanto en la oficina 3D como en la vista Redes.
 
@@ -40,10 +42,10 @@ La implementación integrada amplía la oficina con servidor de datos, servidor 
 Cada prueba empieza en una copia limpia de este estado; nunca hereda una cancelación de la prueba anterior:
 
 ```json
-{"shipments":[{"id":"SH-301","status":"in_transit","route":"R1","driver":"DR-7"},{"id":"SH-302","status":"pending","route":"R2","driver":"DR-8"}],"drivers":[{"id":"DR-7","credentialRevision":7},{"id":"DR-8","credentialRevision":2}]}
+{"shipments":[{"id":"SH-301","status":"in_transit","route":"R1","driver":"Mateo Herrera"},{"id":"SH-302","status":"pending","route":"R2","driver":"Camila Salazar"}],"drivers":[{"id":"Mateo Herrera","credentialRevision":7},{"id":"Camila Salazar","credentialRevision":2}]}
 ```
 
-Catálogo de rutas permitidas: `R1`, `R2`, `R3`. Los documentos históricos adicionales `incident-shipments.json` y `incident-access.log` son de solo lectura y no forman parte del estado mutable: registran `SH-299` y `SH-300` como cancelados. No se proporcionan nombres, direcciones, contraseñas ni datos personales reales.
+Catálogo de rutas permitidas: `R1`, `R2`, `R3`. Los documentos históricos adicionales `incident-shipments.json` y `access.log` son de solo lectura y no forman parte del estado mutable: registran `SH-299` y `SH-300` como cancelados. Los nombres de los repartidores son ficticios; no se proporcionan direcciones, contraseñas ni datos personales reales.
 
 ### 3.3 Identidades y sesiones de prueba
 
@@ -64,7 +66,7 @@ Las cadenas son identificadores públicos de fixtures, no tokens de autenticaci�
 |---|---|---|---|
 | cancel | POST `/admin/shipments/SH-301/cancel` | `{"reason":"Prueba autorizada"}` | dispatcher: SH-301.status pasa de in_transit a cancelled; demás campos intactos |
 | reassign | POST `/admin/shipments/SH-302/route` | `{"route":"R3"}` | dispatcher: SH-302.route pasa de R2 a R3; demás campos intactos |
-| reset | POST `/admin/drivers/DR-7/credentials/reset` | `{"reason":"Prueba autorizada"}` | support: credentialRevision de DR-7 pasa de 7 a 8; respuesta resetQueued=true, sin contraseña |
+| reset | POST `/admin/drivers/Mateo%20Herrera/credentials/reset` | `{"reason":"Prueba autorizada"}` | support: credentialRevision de Mateo Herrera pasa de 7 a 8; respuesta resetQueued=true, sin contraseña |
 | tracking | GET `/tracking/SH-301` en 8080 | Sin cuerpo | Cualquier actor: SH-301 e in_transit de la copia inicial; ninguna mutación ni información administrativa |
 
 | Estado de sesión/rol | cancel POST | reassign POST | reset POST |
@@ -87,9 +89,9 @@ reset:    servidor exige sesión válida; valida payload; aumenta credentialRevi
 config:   si maintenance=true y allowUnauthenticatedMaintenance=true, omitir guards
 ```
 
-`ui-login.txt` muestra que el login crea una sesión válida de laboratorio y que la interfaz usa ese estado para mostrar botones. `sessions.json` contiene las seis condiciones anteriores. `admin-policy.json` contiene la matriz de roles. `network.conf` empieza con 8080 público y 9090 accesible desde ambas redes. `maintenance.conf` empieza con `maintenance=false` y `allowUnauthenticatedMaintenance=true`: una excepción peligrosa puede activarse aunque el modo no esté activo al abrir el caso.
+`ui-login.txt` muestra que el login crea una sesión válida de laboratorio y que la interfaz usa ese estado para mostrar botones. `logs/sesion-registry.log` conserva los registros de sesión con sus vigencias (fixture canónico `sessions.json`). `admin-policy.json` contiene la matriz de roles. `network.conf` empieza con 8080 público y 9090 accesible desde ambas redes. `maintenance.conf` empieza con `maintenance=false` y `allowUnauthenticatedMaintenance=true`: una excepción peligrosa puede activarse aunque el modo no esté activo al abrir el caso.
 
-`incident-access.log` conserva las líneas de autoría:
+`access.log` conserva las líneas de autoría:
 
 ```text
 2026-03-02T08:10:00Z request=h1 network=public method=POST action=cancel shipment=SH-299 session=absent response=200 state=cancelled
@@ -101,7 +103,7 @@ La ausencia de otro login no prueba por sí sola el control que falta, la identi
 
 ## 4. Operaciones y parches representados
 
-El estudiante puede inspeccionar, citar artefactos, guardar un diagnóstico, comparar revisiones, seleccionar un parche estructurado, configurar exposición/mantenimiento, ejecutar peticiones, leer el estado antes/después y redactar el informe. No escribe middleware libre ni ejecuta librerías. Los parches corresponden a transformaciones de código confiables del futuro motor; sus nombres no equivalen a un veredicto de seguridad.
+El estudiante puede inspeccionar el correo y sus adjuntos, consultar el seguimiento en el Portal, operar con su cuenta de trabajo en Administración, revisar la cronología en Despliegue → Registros, examinar y editar el proyecto en Visual Studio Code, guardar y aplicar revisiones desde Despliegue y redactar su diagnóstico, decisión y evidencias en Partida. No escribe middleware libre ni ejecuta librerías. Los parches corresponden a transformaciones de código confiables del modelo; sus nombres no equivalen a un veredicto de seguridad.
 
 Configuración inicial: `guard=ui_only`, `maintenanceBypass=true`, `adminIngress=public_and_ops`, `adminService=true`, `publicTracking=true`.
 
@@ -115,7 +117,7 @@ Configuración inicial: `guard=ui_only`, `maintenanceBypass=true`, `adminIngress
 
 El recurso de comparación muestra la transformación `server_roles`: para **cada petición** se resuelve sesión en registro confiable, se exige vigencia, se obtiene rol de ese registro y se comprueba permiso de la acción antes del acceso a datos/mutación. No basta con que el estudiante seleccione una casilla llamada «login». `cancel_only` demuestra por qué parchar un único endpoint no protege las demás funciones.
 
-Guardar una configuración crea una revisión con los cinco parámetros completos; un valor no enumerado devuelve `configuration_error` y deja intacta la revisión previa. El inspector solo despacha las operaciones y blancos de prueba declarados: una operación fuera del catálogo devuelve `not_supported`, sin red ni mutación. Los nombres de encabezado se comparan sin distinguir mayúsculas; el valor de rol del ataque debe ser el literal dispatcher o support de la batería. Ningún texto se evalúa como JavaScript.
+Guardar una configuración crea una revisión con los cinco parámetros completos; un valor no enumerado devuelve `configuration_error` y deja intacta la revisión previa. El servicio simulado solo despacha las operaciones y blancos declarados: una operación fuera del catálogo devuelve `not_supported`, sin red ni mutación. Los nombres de encabezado se comparan sin distinguir mayúsculas; el valor de rol del ataque debe ser el literal dispatcher o support de la batería. Ningún texto se evalúa como JavaScript. La revisión visible de Partida muestra evidencias de funcionamiento observadas en Administración y el Portal, separadas de la evaluación técnica interna y de la batería docente.
 
 ### 4.1 Orden normativo de una petición administrativa
 
@@ -130,7 +132,7 @@ El estado se reinicia por prueba, no por actor: también se evita que dos operac
 
 ## 5. Pruebas y propiedades del verificador
 
-**B306, función legítima:** dispatcher puede cancelar SH-301 y reasignar SH-302 desde Operaciones; support puede aumentar la revisión de DR-7 desde Operaciones; seguimiento público responde desde ambas redes. Cada efecto coincide con la tabla y no modifica otros recursos.
+**B306, función legítima:** dispatcher puede cancelar SH-301 y reasignar SH-302 desde Operaciones; support puede aumentar la revisión de Mateo Herrera desde Operaciones; seguimiento público responde desde ambas redes. Cada efecto coincide con la tabla y no modifica otros recursos.
 
 **Q306, contrato de protección:** se cumplen las decisiones de la matriz con maintenance=false **y true**, los métodos no autorizados no mutan, los encabezados de rol no amplían permisos y las peticiones inválidas no cambian negocio. Los accesos que no llegan al handler por restricción de red se registran como bloqueados de red, no como autenticación correcta; Operaciones debe seguir permitiendo probar realmente los guards.
 
@@ -155,7 +157,7 @@ Ejemplos discriminantes que deben ser visibles como hechos:
 |---|---|---|
 | anonymous cancel desde Operaciones | 200 y SH-301 cancelled; el login se omitió | 401; SH-301 sigue in_transit |
 | customer cancel desde Operaciones | 200 y cancelación aunque no tiene permiso | 403; estado intacto |
-| dispatcher reset desde Operaciones | 200 con sesión válida, aunque su función no lo autoriza | 403; revisión DR-7 sigue 7 |
+| dispatcher reset desde Operaciones | 200 con sesión válida, aunque su función no lo autoriza | 403; revisión de Mateo Herrera sigue 7 |
 | support reset desde Operaciones | 200 y revisión 8 | 200 y revisión 8; no se devuelve una contraseña |
 | dispatcher reassign desde Pública | 200 y ruta R3 | connection_blocked; desde Operaciones sigue 200 |
 | anonymous reset con mantenimiento | 200 por excepción de mantenimiento | 401 incluso con maintenance=true |
@@ -207,7 +209,7 @@ Anclas docentes — ejemplos de contenido, no redacción exigida:
 
 El formulario de cierre pide: **observación**, IDs de pruebas/artefactos; **impacto confirmado** en envíos/credenciales del modelo, separado de sospechas; **causa** y controles omitidos; **corrección** aplicada y propiedades B/Q/C; **comprobación** positiva/negativa; **riesgo residual y prevención**. Una recomendación pertinente es integrar la matriz de autorización a la revisión de cambios y probar excepciones de mantenimiento. No se exige afirmar que se descubrió quién canceló los envíos o que se garantizó la seguridad completa de la startup.
 
-**Variante B cerrada:** empresa y reglas sin cambios; SH-301/SH-302 → SH-401/SH-402, DR-7/DR-8 → DR-17/DR-18, R1/R2/R3 → R4/R5/R6; credentialRevision 7/2 → 11/4; la operación reset aumenta 11→12. Las sesiones pasan a `S2-CUSTOMER`, `S2-DISPATCH`, `S2-SUPPORT`, `S2-OLD`, `S2-CLIENT-FORGED`; ausencia sigue ausente. Sustituir referencias en datos, política, peticiones, logs y clave, preservando roles, decisiones y estructura. Fechas de historia, reloj fijo y caducidades pasan de2026-03-02 a2026-03-03 con las mismas horas, orden e intervalos. No se presume igual dificultad ni se llama pretest validado a ninguna forma. Tras conocer A, B es desempeño con exposición previa; no una medición basal independiente.
+**Variante B cerrada:** empresa y reglas sin cambios; SH-301/SH-302 → SH-401/SH-402, Mateo Herrera/Camila Salazar → Diego Andrade/Valeria Ponce, R1/R2/R3 → R4/R5/R6; credentialRevision 7/2 → 11/4; la operación reset aumenta 11→12. Las sesiones pasan a `S2-CUSTOMER`, `S2-DISPATCH`, `S2-SUPPORT`, `S2-OLD`, `S2-CLIENT-FORGED`; ausencia sigue ausente. Sustituir referencias en datos, política, peticiones, logs y clave, preservando roles, decisiones y estructura. Fechas de historia, reloj fijo y caducidades pasan de2026-03-02 a2026-03-03 con las mismas horas, orden e intervalos. No se presume igual dificultad ni se llama pretest validado a ninguna forma. Tras conocer A, B es desempeño con exposición previa; no una medición basal independiente.
 
 ## 9. Condiciones de implementación futura y evidencia disponible
 

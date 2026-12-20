@@ -40,7 +40,14 @@ export function ServiceConfigEditor() {
 	const selectedAlternative =
 		AL_GUARD_ALTERNATIVES.find(
 			(entry) => entry.value === display.config.guard,
-		) ?? AL_GUARD_ALTERNATIVES[0]
+		) ??
+		(display.config.guard === 'session_only'
+			? {
+					title: 'Sesión en las funciones administrativas',
+					mechanism:
+						'Todas requieren sesión válida. Cualquier rol válido pasa.',
+				}
+			: AL_GUARD_ALTERNATIVES[0])
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 	const [showDiff, setShowDiff] = useState(false)

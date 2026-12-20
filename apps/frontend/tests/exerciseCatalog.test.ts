@@ -143,7 +143,7 @@ describe('investigated exercise catalog', () => {
 			'Encargo',
 			'Investigación',
 			'Intervención',
-			'Comprobación',
+			'Evidencias de funcionamiento',
 			'Entrega',
 		])
 		const andeanZone = andeanLogix?.zonas[0]

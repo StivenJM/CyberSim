@@ -242,7 +242,12 @@ describe('TalentoAndinoPartida', () => {
 		).toBeTruthy()
 		expect(
 			screen.getByText(
-				'TalentoAndino recibe hojas de vida y fotografías. Reclutamiento encontró archivos que requieren revisión y dejó los nuevos envíos en espera. Investiga qué ocurrió, trata los archivos sospechosos y restablece la recepción de documentos válidos.',
+				'TalentoAndino es una bolsa de empleo en línea. Las personas que buscan trabajo envían su hoja de vida y su fotografía desde el portal, y el equipo de Reclutamiento revisa las postulaciones.',
+			),
+		).toBeTruthy()
+		expect(
+			screen.getByText(
+				'Reclutamiento encontró archivos que requieren revisión y dejó los nuevos envíos en espera. Investiga qué ocurrió, trata los archivos sospechosos y restablece la recepción de documentos válidos.',
 			),
 		).toBeTruthy()
 		expect(

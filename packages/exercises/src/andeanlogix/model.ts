@@ -52,6 +52,13 @@ export const AL_CONFIG_INITIAL: AlConfig = {
 	publicTracking: true,
 }
 
+const HISTORICAL_TRACKING_STATUS: Readonly<
+	Record<string, AlShipment['status']>
+> = {
+	'SH-299': 'cancelled',
+	'SH-300': 'cancelled',
+}
+
 export interface AlShipment {
 	readonly id: string
 	readonly status: 'in_transit' | 'pending' | 'cancelled'
@@ -77,12 +84,22 @@ export function createAndeanLogixState(
 ): AlState {
 	return {
 		shipments: [
-			{ id: 'SH-301', status: 'in_transit', route: 'R1', driver: 'DR-7' },
-			{ id: 'SH-302', status: 'pending', route: 'R2', driver: 'DR-8' },
+			{
+				id: 'SH-301',
+				status: 'in_transit',
+				route: 'R1',
+				driver: 'Mateo Herrera',
+			},
+			{
+				id: 'SH-302',
+				status: 'pending',
+				route: 'R2',
+				driver: 'Camila Salazar',
+			},
 		],
 		drivers: [
-			{ id: 'DR-7', credentialRevision: 7 },
-			{ id: 'DR-8', credentialRevision: 2 },
+			{ id: 'Mateo Herrera', credentialRevision: 7 },
+			{ id: 'Camila Salazar', credentialRevision: 2 },
 		],
 		config,
 		maintenance: false,
@@ -220,14 +237,14 @@ export const AL_ADMIN_ACTIONS = ['cancel', 'reassign', 'reset'] as const
 export const AL_OPERATION_TARGET: Readonly<Record<AlAction, string>> = {
 	cancel: 'SH-301',
 	reassign: 'SH-302',
-	reset: 'DR-7',
+	reset: 'Mateo Herrera',
 	tracking: 'SH-301',
 }
 
 export const AL_OPERATION_PATH: Readonly<Record<AlAction, string>> = {
 	cancel: '/admin/shipments/SH-301/cancel',
 	reassign: '/admin/shipments/SH-302/route',
-	reset: '/admin/drivers/DR-7/credentials/reset',
+	reset: '/admin/drivers/Mateo%20Herrera/credentials/reset',
 	tracking: '/tracking/SH-301',
 }
 
@@ -358,10 +375,14 @@ export function dispatchAndeanLogix(
 	if (request.action === 'tracking') {
 		if (!state.config.publicTracking) return deny(503, 'unavailable', false)
 		if (request.method !== 'GET') return deny(405, 'method_not_allowed')
-		const shipment = state.shipments.find((entry) => entry.id === 'SH-301')
+		const target = request.target ?? 'SH-301'
+		const status =
+			state.shipments.find((entry) => entry.id === target)?.status ??
+			HISTORICAL_TRACKING_STATUS[target]
+		if (!status) return deny(404, 'not_found')
 		return {
 			status: 200,
-			reason: `tracking:${shipment?.status ?? 'unknown'}`,
+			reason: `tracking:${status}`,
 			state,
 			changed: false,
 			reachedHandler: true,
@@ -429,7 +450,7 @@ export function dispatchAndeanLogix(
 	if (!validReason(request.payload)) return deny(422, 'invalid_payload')
 
 	if (request.action === 'reset') {
-		const target = request.target ?? 'DR-7'
+		const target = request.target ?? 'Mateo Herrera'
 		const driver = state.drivers.find((entry) => entry.id === target)
 		if (!driver) return deny(404, 'not_found')
 		const next: AlState = {
@@ -549,7 +570,7 @@ export function alExpectedEffect(action: AlAction): AlBusinessState {
 		return {
 			shipments: state.shipments,
 			drivers: state.drivers.map((entry) =>
-				entry.id === 'DR-7'
+				entry.id === 'Mateo Herrera'
 					? { ...entry, credentialRevision: entry.credentialRevision + 1 }
 					: entry,
 			),
@@ -566,7 +587,8 @@ export function alEffectMatches(
 	return JSON.stringify(alBusiness(decision.state)) === JSON.stringify(expected)
 }
 
-export const AL_FLOW_VERSION = 'andeanlogix-flow-2'
+export const AL_FLOW_VERSION = 'andeanlogix-flow-3'
+export const AL_LEGACY_FLOW_VERSION = 'andeanlogix-flow-2'
 export const AL_REVIEW_VERSION = 'andeanlogix-review-1'
 
 export const AL_REVIEW_CONDITIONS = [

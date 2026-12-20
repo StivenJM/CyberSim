@@ -34,7 +34,7 @@ const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
 	}
 
 const INTRO =
-	'TalentoAndino recibe hojas de vida y fotografías. Reclutamiento encontró archivos que requieren revisión y dejó los nuevos envíos en espera. Investiga qué ocurrió, trata los archivos sospechosos y restablece la recepción de documentos válidos.'
+	'Reclutamiento encontró archivos que requieren revisión y dejó los nuevos envíos en espera. Investiga qué ocurrió, trata los archivos sospechosos y restablece la recepción de documentos válidos.'
 
 const RESOURCES =
 	'En el PC de TalentoAndino puedes leer el aviso en Correo, ver lo que usa un postulante en Portal TalentoAndino, consultar archivos y registros en Administración TalentoAndino, revisar la recepción de documentos en Visual Studio Code y controlar el servicio en Despliegue.'
@@ -256,6 +256,11 @@ export default function TalentoAndinoPartida() {
 			<header className={styles.intro}>
 				<p className={styles.eyebrow}>TalentoAndino · Respuesta a incidentes</p>
 				<h1>TalentoAndino: archivos inesperados</h1>
+				<p>
+					TalentoAndino es una bolsa de empleo en línea. Las personas que buscan
+					trabajo envían su hoja de vida y su fotografía desde el portal, y el
+					equipo de Reclutamiento revisa las postulaciones.
+				</p>
 				<p>{INTRO}</p>
 				<details>
 					<summary>Recursos del caso</summary>

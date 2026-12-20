@@ -6,7 +6,6 @@ import {
 	type AlRevision,
 	createAndeanLogixCaseState,
 	emptyAndeanLogixWork,
-	runAndeanLogixExecution,
 } from '@cybersim/exercises'
 import {
 	cleanup,
@@ -124,10 +123,17 @@ function snapshot(stateOverrides: Partial<Snapshot['state']> = {}): Snapshot {
 	}
 }
 
-function renderAdmin(view: 'envios' | 'registros', onViewChange = vi.fn()) {
-	return render(
-		<AndeanLogixAdministracionWindow view={view} onViewChange={onViewChange} />,
+function renderAdmin() {
+	return render(<AndeanLogixAdministracionWindow />)
+}
+
+async function loginAsOperaciones() {
+	const user = userEvent.setup()
+	renderAdmin()
+	await user.click(
+		screen.getByRole('button', { name: 'Entrar con mi cuenta de trabajo' }),
 	)
+	return user
 }
 
 afterEach(() => {
@@ -138,36 +144,55 @@ afterEach(() => {
 })
 
 describe('AndeanLogixAdministracionWindow', () => {
-	it('shows Envíos and Registros with the work session, incident shipments and permission reference', async () => {
+	it('opens on the corporate access screen and hides all panel data before login', async () => {
 		runtime.snapshot = snapshot()
-		const user = userEvent.setup()
-		const view = renderAdmin('envios')
+		const view = renderAdmin()
 		expect(
 			screen.getByRole('heading', { name: 'Administración AndeanLogix' }),
 		).toBeTruthy()
-		const tabs = within(
-			screen.getByRole('navigation', { name: 'Vistas de administración' }),
-		)
-			.getAllByRole('button')
-			.map((button) => button.textContent)
-		expect(tabs).toEqual(['Envíos', 'Registros'])
-		expect(
-			screen.getByText('Inicia sesión para gestionar envíos.'),
-		).toBeTruthy()
-		expect(screen.getByLabelText('Cuenta de trabajo')).toBeTruthy()
-		expect(screen.queryByText('Cuenta de prueba')).toBeNull()
-		expect(screen.queryByText(/La pantalla de acceso no demuestra/)).toBeNull()
-		await user.click(screen.getByRole('button', { name: 'Iniciar sesión' }))
-		expect(screen.getByText('Sesión iniciada como Operaciones.')).toBeTruthy()
-		expect(
-			screen.getByRole('heading', { name: 'Envíos del incidente' }),
-		).toBeTruthy()
-		expect(screen.getAllByText('SH-299').length).toBeGreaterThan(0)
-		expect(screen.getAllByText('Cancelado').length).toBeGreaterThan(0)
 		expect(
 			screen.getByText(
-				'Iniciar sesión identifica a la persona. El servicio comprueba qué operaciones tiene permitidas.',
+				'Inicia sesión con tu cuenta de trabajo para gestionar envíos.',
 			),
+		).toBeTruthy()
+		expect(
+			screen.getByRole('button', { name: 'Entrar con mi cuenta de trabajo' }),
+		).toBeTruthy()
+		expect(screen.queryByLabelText('Cuenta de trabajo')).toBeNull()
+		expect(screen.queryByRole('table')).toBeNull()
+		expect(screen.queryByRole('navigation')).toBeNull()
+		expect(screen.queryByText('SH-301')).toBeNull()
+		expect(screen.queryByText('Registros')).toBeNull()
+		expect(screen.queryByText('Envíos del incidente')).toBeNull()
+
+		view.rerender(
+			<AndeanLogixAdministracionWindow view="envios" onViewChange={vi.fn()} />,
+		)
+		expect(
+			screen.getByText(
+				'Inicia sesión con tu cuenta de trabajo para gestionar envíos.',
+			),
+		).toBeTruthy()
+		expect(store.run).not.toHaveBeenCalled()
+	})
+
+	it('shows the work account, shipments and access policy after login without the retired views', async () => {
+		runtime.snapshot = snapshot()
+		const user = await loginAsOperaciones()
+		expect(screen.getByText('Sesión iniciada como Operaciones.')).toBeTruthy()
+		expect(screen.getByRole('button', { name: 'Cerrar sesión' })).toBeTruthy()
+		expect(screen.getAllByText('SH-301').length).toBeGreaterThan(0)
+		expect(screen.getAllByText('SH-302').length).toBeGreaterThan(0)
+		expect(screen.getAllByText('Mateo Herrera').length).toBeGreaterThan(0)
+		expect(screen.queryByText('SH-299')).toBeNull()
+		expect(screen.queryByText('Envíos del incidente')).toBeNull()
+		expect(screen.queryByText('Registros')).toBeNull()
+		expect(screen.queryByRole('navigation')).toBeNull()
+		expect(screen.getByRole('button', { name: 'Cambiar ruta' })).toBeTruthy()
+		expect(screen.getByRole('button', { name: 'Cancelar envío' })).toBeTruthy()
+		expect(screen.getByText('Política de acceso')).toBeTruthy()
+		expect(
+			screen.getByText('Lo que la empresa espera de cada cuenta.'),
 		).toBeTruthy()
 		expect(screen.getByText('Quién puede realizarla')).toBeTruthy()
 		await waitFor(() => {
@@ -176,45 +201,39 @@ describe('AndeanLogixAdministracionWindow', () => {
 				materialId: 'al:admin:envios',
 			})
 		})
-		view.rerender(
-			<AndeanLogixAdministracionWindow
-				view="registros"
-				onViewChange={vi.fn()}
-			/>,
-		)
-		expect(screen.getByRole('heading', { name: 'Registros' })).toBeTruthy()
-		expect(screen.getByText('Fecha y hora')).toBeTruthy()
-		expect(screen.getByText('Qué ocurrió')).toBeTruthy()
-		expect(screen.getByText('Envío')).toBeTruthy()
+		void user
 	})
 
-	it('limits a customer account to consultation and keeps the operation buttons unavailable', async () => {
+	it('logs out to the access screen and clears open confirmations, results and errors', async () => {
 		runtime.snapshot = snapshot()
-		const user = userEvent.setup()
-		renderAdmin('envios')
-		await user.selectOptions(
-			screen.getByLabelText('Cuenta de trabajo'),
-			'customer',
-		)
-		await user.click(screen.getByRole('button', { name: 'Iniciar sesión' }))
+		const user = await loginAsOperaciones()
+		await user.click(screen.getByRole('button', { name: 'Cambiar ruta' }))
+		await waitFor(() => {
+			expect(screen.getByText('Repartidor actualizado.')).toBeTruthy()
+		})
+		await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
 		expect(
 			screen.getByText(
-				'Esta cuenta puede consultar envíos, pero no puede gestionarlos.',
+				'Inicia sesión con tu cuenta de trabajo para gestionar envíos.',
 			),
 		).toBeTruthy()
-		expect(screen.queryByRole('button', { name: 'Cambiar ruta' })).toBeNull()
-		expect(screen.queryByRole('button', { name: 'Cancelar envío' })).toBeNull()
+		expect(screen.queryByText('Repartidor actualizado.')).toBeNull()
+		await user.click(
+			screen.getByRole('button', { name: 'Entrar con mi cuenta de trabajo' }),
+		)
+		expect(screen.queryByText('Repartidor actualizado.')).toBeNull()
 	})
 
-	it('offers Soporte reset next to the DR-7 shipment and keeps it unchanged when the dialog is cancelled', async () => {
+	it('keeps a support work account differentiated with reset permissions', async () => {
 		runtime.snapshot = snapshot()
 		const user = userEvent.setup()
-		renderAdmin('envios')
-		await user.selectOptions(
-			screen.getByLabelText('Cuenta de trabajo'),
-			'support',
+		renderAdmin()
+		await user.click(
+			screen.getByRole('button', { name: 'Entrar con cuenta de Soporte' }),
 		)
-		await user.click(screen.getByRole('button', { name: 'Iniciar sesión' }))
+		expect(screen.getByText('Sesión iniciada como Soporte.')).toBeTruthy()
+		expect(screen.queryByRole('button', { name: 'Cambiar ruta' })).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Cancelar envío' })).toBeNull()
 		const rows = screen.getAllByRole('row')
 		const sh301 = rows.find((row) => row.textContent?.includes('SH-301'))
 		if (!sh301) throw new Error('missing SH-301 row')
@@ -226,6 +245,9 @@ describe('AndeanLogixAdministracionWindow', () => {
 		await user.click(reset)
 		expect(
 			screen.getByRole('heading', { name: 'Restablecer acceso' }),
+		).toBeTruthy()
+		expect(
+			screen.getByText(/Si restableces el acceso del repartidor Mateo Herrera/),
 		).toBeTruthy()
 		await user.click(screen.getByRole('button', { name: 'Cancelar' }))
 		expect(store.run).not.toHaveBeenCalledWith(
@@ -240,7 +262,7 @@ describe('AndeanLogixAdministracionWindow', () => {
 					execution: expect.objectContaining({
 						action: 'reset',
 						actor: 'support',
-						target: 'DR-7',
+						target: 'Mateo Herrera',
 					}),
 				}),
 			)
@@ -249,9 +271,7 @@ describe('AndeanLogixAdministracionWindow', () => {
 
 	it('confirms a legitimate reassignment and requires explicit confirmation for cancellation', async () => {
 		runtime.snapshot = snapshot()
-		const user = userEvent.setup()
-		const view = renderAdmin('envios')
-		await user.click(screen.getByRole('button', { name: 'Iniciar sesión' }))
+		const user = await loginAsOperaciones()
 		await user.click(screen.getByRole('button', { name: 'Cambiar ruta' }))
 		expect(store.run).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -264,10 +284,9 @@ describe('AndeanLogixAdministracionWindow', () => {
 				}),
 			}),
 		)
-		view.rerender(
-			<AndeanLogixAdministracionWindow view="envios" onViewChange={vi.fn()} />,
-		)
-		expect(screen.getByText('Repartidor actualizado.')).toBeTruthy()
+		await waitFor(() => {
+			expect(screen.getByText('Repartidor actualizado.')).toBeTruthy()
+		})
 
 		store.run.mockClear()
 		await user.click(screen.getByRole('button', { name: 'Cancelar envío' }))
@@ -287,55 +306,30 @@ describe('AndeanLogixAdministracionWindow', () => {
 		})
 	})
 
-	it('orders the unified timeline, translates historical events and opens one detail at a time', async () => {
-		const execution = runAndeanLogixExecution({
-			at: '2026-03-02T10:00:00Z',
-			id: 'EX-1',
-			origin: 'panel',
-			revision: APPLIED,
-			request: {
-				action: 'reassign',
-				method: 'POST',
-				network: 'ops',
-				actor: 'dispatcher',
-				target: 'SH-302',
-				payload: { route: 'R3' },
-			},
-			maintenance: false,
-			precondition: 'clean',
-			expectation: '',
-			expectationRecordedAfterRun: false,
+	it('does not reopen the panel when an operation started before logout finishes', async () => {
+		runtime.snapshot = snapshot()
+		const user = await loginAsOperaciones()
+		let release: (() => void) | null = null
+		const original = store.run.getMockImplementation()
+		store.run.mockImplementationOnce(async (command) => {
+			await new Promise<void>((resolve) => {
+				release = resolve
+			})
+			return original ? original(command) : runtime.snapshot?.state
 		})
-		runtime.snapshot = snapshot({ executions: [execution] })
-		const user = userEvent.setup()
-		renderAdmin('registros')
-		const rows = screen.getAllByRole('listitem')
-		expect(rows[0]?.textContent).toContain('Ruta de envío actualizada')
-		expect(rows[0]?.textContent).not.toContain('EX-1')
-		const canceled = rows.find(
-			(row) =>
-				row.textContent?.includes('Envío cancelado') &&
-				row.textContent?.includes('SH-299'),
-		)
-		expect(canceled).toBeTruthy()
-		const login = rows.find((row) =>
-			row.textContent?.includes('Inicio de sesión registrado'),
-		)
-		expect(login).toBeTruthy()
-		expect(screen.queryByText(/Horas locales de Ecuador \(UTC/)).toBeNull()
-		if (!canceled) throw new Error('missing canceled row')
-		const detailButtons = within(canceled).getAllByRole('button', {
-			name: 'Ver detalles',
+		await user.click(screen.getByRole('button', { name: 'Cambiar ruta' }))
+		await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+		if (!release) throw new Error('operation was not started')
+		const finish = release as () => void
+		finish()
+		await waitFor(() => {
+			expect(screen.queryByText('Cambiar ruta')).toBeNull()
 		})
-		expect(detailButtons).toHaveLength(1)
-		await user.click(detailButtons[0])
 		expect(
-			within(canceled).getByText(
-				'No consta una sesión iniciada para esta operación.',
+			screen.getByText(
+				'Inicia sesión con tu cuenta de trabajo para gestionar envíos.',
 			),
 		).toBeTruthy()
-		expect(within(canceled).getByText('Datos técnicos')).toBeTruthy()
-		expect(within(canceled).getByText(/request=h1/)).toBeTruthy()
-		expect(within(rows[0]).queryByText('No consta una sesión')).toBeNull()
+		expect(screen.queryByText('Repartidor actualizado.')).toBeNull()
 	})
 })

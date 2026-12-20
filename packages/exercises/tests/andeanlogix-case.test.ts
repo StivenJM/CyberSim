@@ -182,7 +182,7 @@ describe('andeanlogix case evidence', () => {
 	})
 
 	it('declares the new flow version in the contract version set without the review version', () => {
-		expect(AL_FLOW_VERSION).toBe('andeanlogix-flow-2')
+		expect(AL_FLOW_VERSION).toBe('andeanlogix-flow-3')
 		expect(AL_REVIEW_VERSION).toBe('andeanlogix-review-1')
 		expect(AL_CASE_VERSIONS.flow).toBe(AL_FLOW_VERSION)
 		expect('review' in AL_CASE_VERSIONS).toBe(false)
@@ -200,6 +200,92 @@ describe('andeanlogix case evidence', () => {
 		const parsed = parseAndeanLogixSnapshot(historical)
 		expect(parsed.state.reviews).toEqual([])
 		expect(parsed.work.closure).toBeNull()
+	})
+
+	it('migrates legacy DR driver ids when reading saved executions', () => {
+		const current = runAndeanLogixExecution({
+			at: '2026-03-02T09:07:00Z',
+			id: 'E-LEGACY',
+			origin: 'student',
+			revision: REVISION,
+			request: {
+				action: 'reset',
+				method: 'POST',
+				network: 'ops',
+				actor: 'support',
+				target: 'Mateo Herrera',
+				payload: { reason: 'Prueba autorizada' },
+			},
+			maintenance: false,
+			precondition: 'clean',
+			expectation: '',
+			expectationRecordedAfterRun: false,
+		})
+		const legacyBusiness = (business: typeof current.outcome.before) => ({
+			shipments: business.shipments.map((shipment) => ({
+				...shipment,
+				driver:
+					shipment.driver === 'Mateo Herrera'
+						? 'DR-7'
+						: shipment.driver === 'Camila Salazar'
+							? 'DR-8'
+							: shipment.driver,
+			})),
+			drivers: business.drivers.map((driver) => ({
+				...driver,
+				id:
+					driver.id === 'Mateo Herrera'
+						? 'DR-7'
+						: driver.id === 'Camila Salazar'
+							? 'DR-8'
+							: driver.id,
+			})),
+		})
+		const legacyExecution: AlExecution = {
+			...current,
+			target: 'DR-7',
+			outcome: {
+				...current.outcome,
+				before: legacyBusiness(current.outcome.before),
+				after: legacyBusiness(current.outcome.after),
+				changedFields: current.outcome.changedFields.map((field) =>
+					field
+						.split('Mateo Herrera')
+						.join('DR-7')
+						.split('Camila Salazar')
+						.join('DR-8'),
+				),
+			},
+		}
+		const initial = baseSnapshot()
+		const legacySnapshot: AlCaseSnapshot = {
+			...initial,
+			state: {
+				...initial.state,
+				appliedRevision: REVISION,
+				revisions: [REVISION],
+				executions: [legacyExecution],
+			},
+		}
+		const parsed = parseAndeanLogixSnapshot(legacySnapshot)
+		expect(parsed.state.executions[0]?.target).toBe('Mateo Herrera')
+		expect(
+			parsed.state.executions[0]?.outcome.before.drivers.map(
+				(driver) => driver.id,
+			),
+		).toEqual(['Mateo Herrera', 'Camila Salazar'])
+		expect(parsed.state.executions[0]?.outcome.changedFields[0]).toContain(
+			'Mateo Herrera.credentialRevision',
+		)
+		expect(() =>
+			prepareAndeanLogixSnapshot({
+				snapshot: legacySnapshot,
+				checkpoint: 'draft',
+				serverRevision: 2,
+				storedAt: '2026-03-02T09:08:00Z',
+				flow: AL_FLOW_VERSION,
+			}),
+		).not.toThrow()
 	})
 
 	it('seals the initial diagnosis and preserves it in the legacy flow', () => {

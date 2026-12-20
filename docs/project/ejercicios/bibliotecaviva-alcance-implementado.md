@@ -34,8 +34,10 @@ primera vez se abre en Encargo; los cambios de estado y las respuestas de red
 respetan la pestaña elegida. El estudiante puede visitar cualquier actividad y
 entregar una intervención incompleta.
 
-1. **Encargo.** Introducción, encargo común, desplegable «Recursos del caso» y
-   referencia al aviso en Correo, sin botón de acción. El estado alterna
+1. **Encargo.** La introducción presenta la plataforma de préstamos de la
+   biblioteca universitaria y explica cómo los estudiantes usan su historial.
+   Luego presenta el incidente y el encargo común. El desplegable «Recursos del
+   caso» remite al aviso en Correo, sin botón de acción. El estado alterna
    «Aviso sin consultar» / «Aviso consultado».
 2. **Investigación.** Un solo editor «Diagnóstico» con notas opcionales de
    Observaciones y guardado con borradores, con la misma presentación compartida

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
 	AL_CONFIG_INITIAL,
 	AL_OPERATION_PATH,
+	AL_OPERATION_TARGET,
 	AL_REVIEW_CONDITIONS,
 	AL_REVIEW_INCIDENT_SUMMARY,
 	type AlConfig,
@@ -36,6 +37,20 @@ describe('andeanLogix exercise', () => {
 		expect(report.B).toBe(true)
 		expect(report.Q).toBe(false)
 		expect(report.C.C306).toBe(true)
+	})
+
+	it('identifies drivers with realistic full names instead of codes', () => {
+		const state = createAndeanLogixState()
+
+		expect(state.shipments.map((shipment) => shipment.driver)).toEqual([
+			'Mateo Herrera',
+			'Camila Salazar',
+		])
+		expect(state.drivers.map((driver) => driver.id)).toEqual([
+			'Mateo Herrera',
+			'Camila Salazar',
+		])
+		expect(AL_OPERATION_TARGET.reset).toBe('Mateo Herrera')
 	})
 
 	it('reaches B, Q and C with server_roles and the mandated configuration', () => {
@@ -101,6 +116,38 @@ describe('andeanLogix exercise', () => {
 		expect(decision.status).toBe(405)
 		expect(decision.changed).toBe(false)
 		expect(decision.state.shipments[0].status).toBe('in_transit')
+	})
+
+	it('tracks current and historical shipments by their declared number', () => {
+		const state = createAndeanLogixState(REFERENCE)
+		for (const [target, status] of [
+			['SH-301', 'in_transit'],
+			['SH-302', 'pending'],
+			['SH-299', 'cancelled'],
+			['SH-300', 'cancelled'],
+		] as const) {
+			const decision = dispatchAndeanLogix(state, {
+				action: 'tracking',
+				method: 'GET',
+				network: 'public',
+				actor: 'anonymous',
+				target,
+			})
+			expect(decision).toMatchObject({
+				status: 200,
+				reason: `tracking:${status}`,
+				changed: false,
+			})
+		}
+		const missing = dispatchAndeanLogix(state, {
+			action: 'tracking',
+			method: 'GET',
+			network: 'public',
+			actor: 'anonymous',
+			target: 'SH-999',
+		})
+		expect(missing.status).toBe(404)
+		expect(missing.reason).toBe('not_found')
 	})
 
 	it('keeps a rejection free of business mutation', () => {
@@ -345,7 +392,7 @@ describe('andeanLogix exercise', () => {
 		expect(AL_OPERATION_PATH.cancel).toBe('/admin/shipments/SH-301/cancel')
 		expect(AL_OPERATION_PATH.reassign).toBe('/admin/shipments/SH-302/route')
 		expect(AL_OPERATION_PATH.reset).toBe(
-			'/admin/drivers/DR-7/credentials/reset',
+			'/admin/drivers/Mateo%20Herrera/credentials/reset',
 		)
 		expect(AL_OPERATION_PATH.tracking).toBe('/tracking/SH-301')
 	})

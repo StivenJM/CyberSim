@@ -1,5 +1,6 @@
 .portal,
 .admin,
+.deployWindow,
 .inspector,
 .vscodeWindow {
 	display: flex;
@@ -9,6 +10,51 @@
 	color: #e7edf5;
 	background: #141a22;
 	font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+.accessScreen {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: 1;
+	min-height: 0;
+	padding: 1.5rem;
+}
+
+.accessCard {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.75rem;
+	max-width: 440px;
+	padding: 2rem 1.5rem;
+	border: 1px solid #2e3b4b;
+	border-radius: 10px;
+	background: #18202a;
+	text-align: center;
+}
+
+.accessCard h1 {
+	margin: 0;
+	font-size: 1.25rem;
+}
+
+.accessCard p {
+	margin: 0;
+	font-size: 0.86rem;
+	color: #b9c8d8;
+}
+
+.accessCard button {
+	min-width: 240px;
+}
+
+.accountBox {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	font-size: 0.78rem;
+	color: #9fb0c4;
 }
 
 .toolHeader {
@@ -631,14 +677,22 @@
 }
 
 .vscodeWindow {
-	display: grid;
-	grid-template-columns: 1fr minmax(240px, 0.42fr);
+	display: flex;
+	flex-direction: row;
 	height: 100%;
 	min-height: 0;
 	background: #141a22;
 }
 
+.vscodeWindow > :first-child {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+}
+
 .editorAside {
+	flex: none;
+	width: clamp(240px, 30%, 420px);
 	border-left: 1px solid #2e3b4b;
 	padding: 0.6rem;
 	overflow: auto;
@@ -690,6 +744,16 @@
 	line-height: 1.55;
 }
 
+.codeLineWrap {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.codeLineWrap > span:last-child {
+	flex: 1;
+	min-width: 0;
+}
+
 .lineNumber {
 	width: 2.5rem;
 	flex: none;
@@ -710,10 +774,11 @@
 	}
 
 	.vscodeWindow {
-		grid-template-columns: 1fr;
+		flex-direction: column;
 	}
 
 	.editorAside {
+		width: 100%;
 		border-left: none;
 		border-top: 1px solid #2e3b4b;
 	}

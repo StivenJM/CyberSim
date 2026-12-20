@@ -45,7 +45,7 @@ export function planCaseEvidence(
 	const directClosureFlows: Readonly<Record<string, readonly string[]>> = {
 		'cwe-89-bibliotecaviva': ['bibliotecaviva-flow-2'],
 		'cwe-434-talentoandino': ['talentoandino-flow-2', 'talentoandino-flow-3'],
-		'cwe-306-andeanlogix': ['andeanlogix-flow-2'],
+		'cwe-306-andeanlogix': ['andeanlogix-flow-2', 'andeanlogix-flow-3'],
 		'cwe-502-nubeandina': ['nubeandina-flow-2'],
 	}
 	const directClosureFlow = directClosureFlows[record.caseId] ?? []

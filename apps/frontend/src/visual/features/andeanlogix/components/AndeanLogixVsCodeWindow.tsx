@@ -35,6 +35,14 @@ export function AndeanLogixVsCodeWindow() {
 		[activeDisplay.config, selected],
 	)
 	const frozen = state.artifactSubmitted || state.reportSubmitted
+	const isReadme = selected === AL_README_PATH
+	const codeLineClass = isReadme
+		? `${styles.codeLine} ${styles.codeLineWrap}`
+		: styles.codeLine
+	const showEditorAside =
+		state.serviceStatus === 'stopped' ||
+		selected === AL_ROUTES_PATH ||
+		(frozen && selected !== AL_ROUTES_PATH)
 	const annotationRevision = activeDisplay.id
 	const fileTarget = useAnnotationTarget(
 		escenario
@@ -79,7 +87,7 @@ export function AndeanLogixVsCodeWindow() {
 				<div className={styles.codeBlock} {...blockTarget}>
 					{lines.map((line, index) => (
 						// biome-ignore lint/suspicious/noArrayIndexKey: las líneas son posicionales.
-						<div key={`line-${index}`} className={styles.codeLine}>
+						<div key={`line-${index}`} className={codeLineClass}>
 							<span className={styles.lineNumber}>{index + 1}</span>
 							<span>{line || '\u00a0'}</span>
 						</div>
@@ -87,17 +95,19 @@ export function AndeanLogixVsCodeWindow() {
 				</div>
 			</CaseVsCodeShell>
 
-			<div className={styles.editorAside}>
-				{state.serviceStatus === 'stopped' ? (
-					<p role="status" className={styles.notice}>
-						El servicio está detenido. Puedes iniciarlo desde Despliegue.
-					</p>
-				) : null}
-				{frozen && selected !== AL_ROUTES_PATH ? (
-					<p className={styles.notice}>Esta entrega es de solo lectura.</p>
-				) : null}
-				{selected === AL_ROUTES_PATH ? <ServiceConfigEditor /> : null}
-			</div>
+			{showEditorAside ? (
+				<div className={styles.editorAside}>
+					{state.serviceStatus === 'stopped' ? (
+						<p role="status" className={styles.notice}>
+							El servicio está detenido. Puedes iniciarlo desde Despliegue.
+						</p>
+					) : null}
+					{frozen && selected !== AL_ROUTES_PATH ? (
+						<p className={styles.notice}>Esta entrega es de solo lectura.</p>
+					) : null}
+					{selected === AL_ROUTES_PATH ? <ServiceConfigEditor /> : null}
+				</div>
+			) : null}
 		</div>
 	)
 }

@@ -19,14 +19,12 @@ import { useOptionalActivityRegistry } from '../../activity-registry/ActivityReg
 import { toolRef } from '../../activity-registry/core/resources'
 import { AndeanLogixAdministracionWindow } from '../../andeanlogix/components/AndeanLogixAdministracionWindow'
 import { AndeanLogixDespliegueWindow } from '../../andeanlogix/components/AndeanLogixDespliegueWindow'
-import { AndeanLogixInspectorWindow } from '../../andeanlogix/components/AndeanLogixInspectorWindow'
 import { AndeanLogixMailWindow } from '../../andeanlogix/components/AndeanLogixMailWindow'
 import { AndeanLogixPortalWindow } from '../../andeanlogix/components/AndeanLogixPortalWindow'
 import { AndeanLogixVsCodeWindow } from '../../andeanlogix/components/AndeanLogixVsCodeWindow'
 import { AndeanLogixIcon } from '../../andeanlogix/components/icons/AndeanLogixIcon'
-import { InspectorIcon } from '../../andeanlogix/components/icons/InspectorIcon'
 import {
-	type AlAdministracionView,
+	type AlDespliegueView,
 	consumeAlWindowRequest,
 	subscribeAlWindowRequests,
 } from '../../andeanlogix/windowRequests'
@@ -198,7 +196,6 @@ type VentanaId =
 	| 'andeanlogixPortal'
 	| 'andeanlogixAdministracion'
 	| 'andeanlogixVsCode'
-	| 'andeanlogixInspector'
 	| 'andeanlogixDespliegue'
 	| 'nubeandinaCorreo'
 	| 'nubeandinaPortal'
@@ -238,8 +235,8 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 	const [bvPortalView, setBvPortalView] = useState<BvPortalView>('loans')
 	const [taAdministracionView, setTaAdministracionView] =
 		useState<TaAdministracionView>('files')
-	const [alAdministracionView, setAlAdministracionView] =
-		useState<AlAdministracionView>('envios')
+	const [alDespliegueView, setAlDespliegueView] =
+		useState<AlDespliegueView>('servicio')
 	const [ndAdministracionView, setNdAdministracionView] =
 		useState<NdAdministracionView>('evidencias')
 	const ultimoClick = useRef<{ id: VentanaId; time: number } | null>(null)
@@ -539,12 +536,7 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				id: 'andeanlogixAdministracion',
 				titulo: 'Administración AndeanLogix',
 				icono: <ClipboardList size={14} />,
-				contenido: (
-					<AndeanLogixAdministracionWindow
-						view={alAdministracionView}
-						onViewChange={setAlAdministracionView}
-					/>
-				),
+				contenido: <AndeanLogixAdministracionWindow />,
 				posicionInicial: { x: 55, y: 35 },
 			},
 			{
@@ -562,18 +554,16 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				posicionInicial: { x: 60, y: 40 },
 			},
 			{
-				id: 'andeanlogixInspector',
-				titulo: 'Comprobaciones AndeanLogix',
-				icono: <InspectorIcon size={14} />,
-				contenido: <AndeanLogixInspectorWindow />,
-				posicionInicial: { x: 70, y: 50 },
-			},
-			{
 				id: 'andeanlogixDespliegue',
 				titulo: 'Despliegue',
 				icono: <Server size={14} />,
-				contenido: <AndeanLogixDespliegueWindow />,
-				posicionInicial: { x: 80, y: 60 },
+				contenido: (
+					<AndeanLogixDespliegueWindow
+						view={alDespliegueView}
+						onViewChange={setAlDespliegueView}
+					/>
+				),
+				posicionInicial: { x: 70, y: 50 },
 			},
 		)
 	}
@@ -733,9 +723,9 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		const openPending = () => {
 			const request = consumeAlWindowRequest()
 			if (!request) return
-			if (request.window === 'andeanlogixAdministracion') {
-				setAlAdministracionView(
-					request.view === 'registros' ? 'registros' : 'envios',
+			if (request.window === 'andeanlogixDespliegue') {
+				setAlDespliegueView(
+					request.view === 'registros' ? 'registros' : 'servicio',
 				)
 			}
 			abrirVentanaRef.current(request.window)
@@ -1375,22 +1365,6 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 											</div>
 											<span className={styles.iconoAppNombre}>
 												Visual Studio Code
-											</span>
-										</button>
-										<button
-											type="button"
-											className={`${styles.iconoApp} ${iconoSeleccionado === 'andeanlogixInspector' ? styles.iconoAppSeleccionado : ''}`}
-											data-app-id="andeanlogixInspector"
-											aria-label="Comprobaciones AndeanLogix"
-											onClick={(e) =>
-												handleClickIcono(e, 'andeanlogixInspector')
-											}
-										>
-											<div className={styles.iconoAppImagen}>
-												<InspectorIcon size={48} />
-											</div>
-											<span className={styles.iconoAppNombre}>
-												Comprobaciones AndeanLogix
 											</span>
 										</button>
 										<button

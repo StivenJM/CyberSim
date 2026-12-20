@@ -128,6 +128,66 @@ afterEach(() => {
 })
 
 describe('AndeanLogixVsCodeWindow', () => {
+	it('fills the editor width when no side panel is needed and wraps the README text', async () => {
+		runtime.snapshot = snapshot()
+		const user = userEvent.setup()
+		const { container } = render(
+			<MemoryRouter>
+				<AndeanLogixVsCodeWindow />
+			</MemoryRouter>,
+		)
+		expect(container.querySelector('[class*="editorAside"]')).toBeNull()
+		const readmeLine = screen.getByText(
+			/Este proyecto es el servicio/,
+		).parentElement
+		expect(readmeLine?.className).toContain('codeLineWrap')
+
+		await user.click(screen.getByRole('button', { name: /routes\.ts/ }))
+		expect(container.querySelector('[class*="editorAside"]')).toBeTruthy()
+	})
+
+	it('shows logs/access.log and omits the evidence folder in the explorer', async () => {
+		runtime.snapshot = snapshot()
+		const user = userEvent.setup()
+		render(
+			<MemoryRouter>
+				<AndeanLogixVsCodeWindow />
+			</MemoryRouter>,
+		)
+		expect(screen.queryByRole('button', { name: 'evidence' })).toBeNull()
+		expect(
+			screen.queryByRole('button', { name: /incident-shipments\.json/ }),
+		).toBeNull()
+		expect(
+			screen.queryByRole('button', { name: /incident-access\.log/ }),
+		).toBeNull()
+		await user.click(screen.getByRole('button', { name: /access\.log/ }))
+		expect(screen.getByText(/request=h1 network=public/)).toBeTruthy()
+	})
+
+	it('shows session records in logs/sesion-registry.log instead of src code', async () => {
+		runtime.snapshot = snapshot()
+		const user = userEvent.setup()
+		render(
+			<MemoryRouter>
+				<AndeanLogixVsCodeWindow />
+			</MemoryRouter>,
+		)
+		expect(
+			screen.queryByRole('button', { name: /session-registry\.ts/ }),
+		).toBeNull()
+		await user.click(
+			screen.getByRole('button', { name: /sesion-registry\.log/ }),
+		)
+		expect(
+			screen.getByText(/session=S-CUSTOMER subject=c1 role=customer/),
+		).toBeTruthy()
+		expect(screen.queryByText(/export const REGISTRY/)).toBeNull()
+		await user.click(screen.getByRole('button', { name: /routes\.ts/ }))
+		expect(screen.queryByText(/session-registry\.js/)).toBeNull()
+		expect(screen.getByText(/\.\.\/logs\/sesion-registry\.log/)).toBeTruthy()
+	})
+
 	it('removes the portal divergence and edits the authorization block in the code view', async () => {
 		runtime.snapshot = snapshot()
 		const user = userEvent.setup()
@@ -137,7 +197,9 @@ describe('AndeanLogixVsCodeWindow', () => {
 			</MemoryRouter>,
 		)
 		expect(
-			screen.getByText(/control de autorización se edita en src\/routes\.ts/),
+			screen.getByText(
+				/control de autorización se encuentra en src\/routes\.ts/,
+			),
 		).toBeTruthy()
 		expect(
 			screen.queryByText(/Configuración del servicio, dentro del portal/),
@@ -155,7 +217,8 @@ describe('AndeanLogixVsCodeWindow', () => {
 			),
 		).toBeTruthy()
 		expect(screen.getByText("const GUARD: Guard = 'ui_only'")).toBeTruthy()
-		expect(screen.getAllByRole('radio')).toHaveLength(5)
+		expect(screen.getAllByRole('radio')).toHaveLength(4)
+		expect(screen.queryByRole('radio', { name: 'Opción 5' })).toBeNull()
 		expect(screen.queryByRole('button', { name: 'Aplicar cambios' })).toBeNull()
 		for (const label of [
 			'Excepción durante mantenimiento',
@@ -180,6 +243,10 @@ describe('AndeanLogixVsCodeWindow', () => {
 		)
 		expect(screen.getByText('Hay cambios sin guardar.')).toBeTruthy()
 		expect(screen.getByText("const GUARD: Guard = 'server_roles'")).toBeTruthy()
+		expect(screen.getByRole('radio', { name: 'Opción 3' })).toHaveProperty(
+			'checked',
+			true,
+		)
 		expect(screen.getByRole('button', { name: 'Ver cambios' })).toBeTruthy()
 
 		await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))

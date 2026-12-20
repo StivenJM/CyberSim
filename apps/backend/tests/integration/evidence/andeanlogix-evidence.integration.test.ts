@@ -164,7 +164,7 @@ async function harness(
 
 describe('AndeanLogix case evidence', () => {
 	it('closes a new attempt directly with the initial version and its teacher battery', async () => {
-		expect(AL_FLOW_VERSION).toBe('andeanlogix-flow-2')
+		expect(AL_FLOW_VERSION).toBe('andeanlogix-flow-3')
 		const h = await harness({}, { flow: true, attemptId: 'al-new' })
 		const request = {
 			checkpoint: 'report',
@@ -328,6 +328,37 @@ describe('AndeanLogix case evidence', () => {
 		expect(record?.diagnosis).toBeUndefined()
 		const closed = record?.caseEvidence?.snapshot as unknown as AlCaseSnapshot
 		expect(closed.work.closure?.diagnosis).toBe('Diagnóstico tardío.')
+		expect(validateAttemptRecord(record as never)).toEqual({
+			ok: true,
+			errors: [],
+		})
+	})
+
+	it('keeps a legacy flow-2 attempt closable and preserves its revision evidence', async () => {
+		const h = await harness(
+			{ flow: 'andeanlogix-flow-2' },
+			{ attemptId: 'al-flow2' },
+		)
+		const run = execution()
+		const first = await h.submit({
+			checkpoint: 'report',
+			snapshot: snapshot({
+				state: {
+					...createAndeanLogixCaseState(),
+					noticeRead: true,
+					appliedRevision: REVISION,
+					revisions: [REVISION],
+					executions: [run],
+				},
+				work: { reportDraft: 'Informe de un intento flow-2.' },
+			}),
+		})
+		if (first.status === 'rejected') throw new Error(first.errors.join(' | '))
+		expect(first.status).toBe('applied')
+		const record = await h.store.load('al-flow2')
+		const closed = record?.caseEvidence?.snapshot as unknown as AlCaseSnapshot
+		expect(closed.work.closure?.versions.flow).toBe('andeanlogix-flow-2')
+		expect(closed.work.closure?.executions).toEqual([run])
 		expect(validateAttemptRecord(record as never)).toEqual({
 			ok: true,
 			errors: [],

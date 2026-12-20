@@ -84,7 +84,7 @@ describe('andeanLogix notification facts', () => {
 		expect(ids(unread)).toEqual(['al:notice'])
 		expect(unread[0]).toMatchObject({
 			title: 'Nuevo mensaje de Soporte',
-			text: 'Soporte dejó un aviso sobre envíos cancelados. Puedes leerlo en Correo, en el PC de AndeanLogix.',
+			text: 'Soporte informó de dos cancelaciones que Operaciones no reconoce. Puedes leer el aviso en Correo.',
 			tone: 'pending',
 			pending: true,
 		})
@@ -92,28 +92,32 @@ describe('andeanLogix notification facts', () => {
 			snapshot({ noticeRead: true }),
 			ATTEMPT,
 		)
-		expect(ids(read)).toEqual(['al:mail-read'])
+		expect(ids(read)).toEqual(['al:mail-read', 'al:case-tools'])
 		expect(read[0]).toMatchObject({
 			title: 'Aviso consultado',
-			text: 'Ya abriste el mensaje. En Administración AndeanLogix puedes revisar los envíos y sus registros.',
+			text: 'Ya abriste el aviso de Soporte.',
 			tone: 'confirmed',
 			pending: false,
 		})
-	})
-
-	it('emits tools after an effective incident consult and avoids late guidance after progress', () => {
-		const consulted = snapshot({
-			noticeRead: true,
-			materialsSeen: ['al:admin:envios'],
-		})
-		const tools = andeanLogixNotificationFacts(consulted, ATTEMPT).find(
-			(fact) => fact.id === 'al:case-tools',
-		)
-		expect(tools).toMatchObject({
+		expect(read[1]).toMatchObject({
 			title: 'Herramientas del caso',
-			text: 'Puedes comparar lo que viste en Envíos con los registros. El código del servicio está en Visual Studio Code.',
+			text: 'En Despliegue puedes consultar qué registró el servicio durante el incidente.',
 			tone: 'pending',
 		})
+	})
+
+	it('orients to Despliegue after opening the notice and avoids late guidance after consulting or progress', () => {
+		const consulted = snapshot({
+			noticeRead: true,
+			materialsSeen: ['al:despliegue:registros'],
+		})
+		const guidance = andeanLogixNotificationFacts(consulted, ATTEMPT)
+		expect(guidance.some((fact) => fact.id === 'al:case-tools')).toBe(false)
+		expect(
+			guidance.some((fact) =>
+				fact.text.includes('En Despliegue puedes consultar qué registró'),
+			),
+		).toBe(false)
 		const afterProgress = andeanLogixNotificationFacts(
 			snapshot({
 				noticeRead: true,
@@ -160,7 +164,7 @@ describe('andeanLogix notification facts', () => {
 			applied.find((fact) => fact.id === 'al:change-applied:R1'),
 		).toMatchObject({
 			title: 'Cambios en uso',
-			text: 'El servicio ya usa tus cambios. Puedes revisar el seguimiento de un envío y probar una operación de Operaciones.',
+			text: 'El servicio ya usa los cambios guardados.',
 			tone: 'confirmed',
 		})
 
@@ -173,32 +177,7 @@ describe('andeanLogix notification facts', () => {
 			ATTEMPT,
 		)
 		expect(
-			withReview.find((fact) => fact.id === 'al:result-available:review-1'),
-		).toMatchObject({
-			title: 'Resultado disponible',
-			text: 'Puedes revisar qué ocurrió en Comprobación y decidir qué resultados incluir en tu informe.',
-			tone: 'pending',
-		})
-		const failedReview = andeanLogixNotificationFacts(
-			snapshot({
-				...reviewedState,
-				reviews: [
-					{
-						...reviewFor(appliedState as never),
-						incidents: [
-							{
-								conditionId: 'panel_permissions',
-								source: 'client',
-								detail: 'x',
-							},
-						],
-					},
-				],
-			}),
-			ATTEMPT,
-		)
-		expect(
-			failedReview.some((fact) => fact.id.startsWith('al:result-available:')),
+			withReview.some((fact) => fact.id.startsWith('al:result-available:')),
 		).toBe(false)
 
 		const delivery = andeanLogixNotificationFacts(
@@ -232,7 +211,7 @@ describe('andeanLogix notification facts', () => {
 			delivery.find((fact) => fact.id === 'al:delivery-received:delivery-1'),
 		).toMatchObject({
 			title: 'Entrega recibida',
-			text: 'Tu trabajo quedó guardado. La valoración queda pendiente del docente.',
+			text: 'Entrega recibida. La valoración queda pendiente del docente.',
 			tone: 'confirmed',
 		})
 

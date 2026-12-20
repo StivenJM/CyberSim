@@ -1,6 +1,5 @@
 import type { AndeanLogixSnapshot } from '../andeanlogix/state/caseProgress'
 import {
-	alCurrentTechnicalReview,
 	alHasAppliedChange,
 	alHasIncidentConsult,
 } from '../andeanlogix/state/reviewView'
@@ -21,6 +20,7 @@ export const ANDEANLOGIX_RESOLVED_PREFIXES = [
 	'al:interpretation:',
 	'al:technical:',
 	'al:outcome:',
+	'al:result-available:',
 	'al:incident:',
 ] as const
 
@@ -69,30 +69,31 @@ export function andeanLogixNotificationFacts(
 				order: ORDER.notice,
 				tone: 'pending',
 				title: 'Nuevo mensaje de Soporte',
-				text: 'Soporte dejó un aviso sobre envíos cancelados. Puedes leerlo en Correo, en el PC de AndeanLogix.',
+				text: 'Soporte informó de dos cancelaciones que Operaciones no reconoce. Puedes leer el aviso en Correo.',
 				occurredAt: null,
 				revision: null,
 				pending: true,
 			},
 		]
 	}
+	const shouldOrient = !hasProgress(snapshot) && !alHasIncidentConsult(state)
 	facts.push({
 		id: 'al:mail-read',
 		order: ORDER.mailRead,
 		tone: 'confirmed',
 		title: 'Aviso consultado',
-		text: 'Ya abriste el mensaje. En Administración AndeanLogix puedes revisar los envíos y sus registros.',
+		text: 'Ya abriste el aviso de Soporte.',
 		occurredAt: null,
 		revision: null,
 		pending: false,
 	})
-	if (alHasIncidentConsult(state) && !hasProgress(snapshot)) {
+	if (shouldOrient) {
 		facts.push({
 			id: 'al:case-tools',
 			order: ORDER.caseTools,
 			tone: 'pending',
 			title: 'Herramientas del caso',
-			text: 'Puedes comparar lo que viste en Envíos con los registros. El código del servicio está en Visual Studio Code.',
+			text: 'En Despliegue puedes consultar qué registró el servicio durante el incidente.',
 			occurredAt: null,
 			revision: null,
 			pending: false,
@@ -116,21 +117,8 @@ export function andeanLogixNotificationFacts(
 			order: ORDER.appliedChange,
 			tone: 'confirmed',
 			title: 'Cambios en uso',
-			text: 'El servicio ya usa tus cambios. Puedes revisar el seguimiento de un envío y probar una operación de Operaciones.',
+			text: 'El servicio ya usa los cambios guardados.',
 			occurredAt: state.appliedRevision.appliedAt,
-			revision: null,
-			pending: false,
-		})
-	}
-	const review = alCurrentTechnicalReview(state)
-	if (review) {
-		facts.push({
-			id: `al:result-available:${review.reviewId}`,
-			order: ORDER.resultAvailable,
-			tone: 'pending',
-			title: 'Resultado disponible',
-			text: 'Puedes revisar qué ocurrió en Comprobación y decidir qué resultados incluir en tu informe.',
-			occurredAt: review.at,
 			revision: null,
 			pending: false,
 		})
@@ -146,7 +134,7 @@ export function andeanLogixNotificationFacts(
 			order: ORDER.deliveryReceived,
 			tone: 'confirmed',
 			title: 'Entrega recibida',
-			text: 'Tu trabajo quedó guardado. La valoración queda pendiente del docente.',
+			text: 'Entrega recibida. La valoración queda pendiente del docente.',
 			occurredAt: reportReceipt.storedAt ?? null,
 			revision: null,
 			pending: false,

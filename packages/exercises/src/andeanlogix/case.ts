@@ -16,6 +16,7 @@ import {
 	AL_CONFIG_INITIAL,
 	AL_FIXTURES_VERSION,
 	AL_FLOW_VERSION,
+	AL_LEGACY_FLOW_VERSION,
 	AL_OPERATION_METHOD,
 	AL_OPERATION_PATH,
 	AL_OPERATION_TARGET,
@@ -885,6 +886,66 @@ function validateWork(value: unknown): AlCaseWork {
 	return work
 }
 
+const LEGACY_DRIVER_RENAMES: readonly [string, string][] = [
+	['DR-7', 'Mateo Herrera'],
+	['DR-8', 'Camila Salazar'],
+]
+
+function migrateLegacyDrivers(value: string): string {
+	return LEGACY_DRIVER_RENAMES.reduce(
+		(text, [legacy, current]) => text.split(legacy).join(current),
+		value,
+	)
+}
+
+function migrateBusinessState(business: AlBusinessState): AlBusinessState {
+	return {
+		shipments: business.shipments.map((shipment) => ({
+			...shipment,
+			driver: migrateLegacyDrivers(shipment.driver),
+		})),
+		drivers: business.drivers.map((driver) => ({
+			...driver,
+			id: migrateLegacyDrivers(driver.id),
+		})),
+	}
+}
+
+function migrateExecution(execution: AlExecution): AlExecution {
+	return {
+		...execution,
+		target: migrateLegacyDrivers(execution.target),
+		outcome: {
+			...execution.outcome,
+			before: migrateBusinessState(execution.outcome.before),
+			after: migrateBusinessState(execution.outcome.after),
+			changedFields: execution.outcome.changedFields.map(migrateLegacyDrivers),
+		},
+	}
+}
+
+function migrateCaseState(state: AlCaseState): AlCaseState {
+	return { ...state, executions: state.executions.map(migrateExecution) }
+}
+
+function migrateCaseWork(work: AlCaseWork): AlCaseWork {
+	return {
+		...work,
+		delivery: work.delivery
+			? {
+					...work.delivery,
+					executions: work.delivery.executions.map(migrateExecution),
+				}
+			: null,
+		closure: work.closure
+			? {
+					...work.closure,
+					executions: work.closure.executions.map(migrateExecution),
+				}
+			: null,
+	}
+}
+
 export function parseAndeanLogixSnapshot(value: unknown): AlCaseSnapshot {
 	assert(isCaseObject(value), 'Falta el expediente completo.')
 	assert(
@@ -893,8 +954,8 @@ export function parseAndeanLogixSnapshot(value: unknown): AlCaseSnapshot {
 		),
 		'Expediente con campos desconocidos.',
 	)
-	const state = validateState(value.state)
-	const work = validateWork(value.work)
+	const state = migrateCaseState(validateState(value.state))
+	const work = migrateCaseWork(validateWork(value.work))
 	assert(
 		Number.isSafeInteger(value.revision) &&
 			Number(value.revision) >= 0 &&
@@ -1052,12 +1113,19 @@ export function prepareAndeanLogixSnapshot(input: {
 } {
 	const candidate = parseAndeanLogixSnapshot(input.snapshot)
 	const previous = input.previous
+		? {
+				...input.previous,
+				state: migrateCaseState(input.previous.state),
+				work: migrateCaseWork(input.previous.work),
+			}
+		: undefined
 	assert(
 		!previous?.state.reportSubmitted,
 		'El expediente final está cerrado y no puede modificarse.',
 	)
 	const newFlow =
 		input.flow === AL_FLOW_VERSION ||
+		input.flow === AL_LEGACY_FLOW_VERSION ||
 		(input.flow === undefined &&
 			input.checkpoint === 'report' &&
 			!previous?.state.artifactSubmitted &&
@@ -1173,7 +1241,10 @@ export function prepareAndeanLogixSnapshot(input: {
 				verification: report,
 				presentedAt: input.storedAt,
 				versions: {
-					flow: AL_FLOW_VERSION,
+					flow:
+						input.flow === AL_LEGACY_FLOW_VERSION
+							? AL_LEGACY_FLOW_VERSION
+							: AL_FLOW_VERSION,
 					review: AL_REVIEW_VERSION,
 					fixtures: AL_FIXTURES_VERSION,
 					verifier: AL_VERIFIER_VERSION,

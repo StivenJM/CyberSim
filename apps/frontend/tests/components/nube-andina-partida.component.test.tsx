@@ -216,6 +216,11 @@ describe('NubeAndinaPartida', () => {
 		renderPartida()
 		expect(
 			screen.getByText(
+				'NubeAndina es una plataforma de gestión de eventos. Los organizadores pueden guardar una sesión de trabajo con sus filtros y preferencias, y retomarla más tarde con la misma vista.',
+			),
+		).toBeTruthy()
+		expect(
+			screen.getByText(
 				'Operaciones observó reinicios y cambios inesperados al retomar sesiones. Investiga qué ocurrió y recupera una forma confiable de retomar el trabajo guardado.',
 			),
 		).toBeTruthy()

@@ -34,7 +34,15 @@ describe('case window requests', () => {
 			view: 'registros',
 		})
 		expect(consumeAlWindowRequest()).toEqual({
-			window: 'andeanlogixAdministracion',
+			window: 'andeanlogixDespliegue',
+			view: 'registros',
+		})
+		requestAlWindow({
+			window: 'andeanlogixDespliegue',
+			view: 'registros',
+		})
+		expect(consumeAlWindowRequest()).toEqual({
+			window: 'andeanlogixDespliegue',
 			view: 'registros',
 		})
 		requestAlWindow({ window: 'andeanlogixDespliegue' })

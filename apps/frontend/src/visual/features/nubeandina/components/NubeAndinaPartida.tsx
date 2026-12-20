@@ -313,6 +313,11 @@ export default function NubeAndinaPartida() {
 			<header className={styles.intro}>
 				<p className={styles.eyebrow}>NubeAndina · Respuesta a incidentes</p>
 				<h1>NubeAndina</h1>
+				<p>
+					NubeAndina es una plataforma de gestión de eventos. Los organizadores
+					pueden guardar una sesión de trabajo con sus filtros y preferencias, y
+					retomarla más tarde con la misma vista.
+				</p>
 				<p>{INTRO_TEXT}</p>
 				<details>
 					<summary>Recursos del caso</summary>

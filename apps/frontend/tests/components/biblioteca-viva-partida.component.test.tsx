@@ -160,7 +160,12 @@ describe('BibliotecaVivaPartida', () => {
 		expect(screen.getByRole('heading', { name: 'BibliotecaViva' })).toBeTruthy()
 		expect(
 			screen.getByText(
-				'BibliotecaViva permite a los estudiantes consultar sus préstamos. Una estudiante informó que el buscador de su historial mostró también préstamos de otras personas.',
+				'BibliotecaViva es la plataforma de préstamos de una biblioteca universitaria. Los estudiantes la usan para consultar qué libros han pedido prestados y revisar su historial.',
+			),
+		).toBeTruthy()
+		expect(
+			screen.getByText(
+				'Una estudiante informó que el buscador de su historial mostró también préstamos de otras personas.',
 			),
 		).toBeTruthy()
 		expect(screen.getByText(/Formas parte del equipo técnico/)).toBeTruthy()

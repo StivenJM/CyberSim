@@ -3,18 +3,23 @@ export type AlWindowId =
 	| 'andeanlogixPortal'
 	| 'andeanlogixAdministracion'
 	| 'andeanlogixVsCode'
-	| 'andeanlogixInspector'
 	| 'andeanlogixDespliegue'
 
 export type AlPortalView = 'tracking'
-export type AlAdministracionView = 'envios' | 'registros'
+export type AlAdministracionView = 'envios'
+export type AlDespliegueView = 'servicio' | 'registros'
 
 /** Legacy view names kept only to route old requests to the new destinations. */
 export type AlLegacyPortalView = 'tracking' | 'panel' | 'expediente' | 'config'
 
 export interface AlWindowRequest {
 	readonly window: AlWindowId
-	readonly view?: AlPortalView | AlAdministracionView | AlLegacyPortalView
+	readonly view?:
+		| AlPortalView
+		| AlAdministracionView
+		| AlDespliegueView
+		| AlLegacyPortalView
+		| 'registros'
 }
 
 let pendingWindow: AlWindowRequest | null = null
@@ -24,7 +29,9 @@ const launchListeners = new Set<() => void>()
 
 function normalizeRequest(request: AlWindowRequest): AlWindowRequest {
 	if (request.window === 'andeanlogixPortal') {
-		const view = request.view as AlLegacyPortalView | undefined
+		const view = request.view as AlLegacyPortalView | 'registros' | undefined
+		if (view === 'registros')
+			return { window: 'andeanlogixDespliegue', view: 'registros' }
 		if (view === 'panel' || view === 'expediente') {
 			return { window: 'andeanlogixAdministracion', view: 'envios' }
 		}
@@ -35,13 +42,20 @@ function normalizeRequest(request: AlWindowRequest): AlWindowRequest {
 		const view = request.view as
 			| AlLegacyPortalView
 			| AlAdministracionView
+			| AlDespliegueView
 			| undefined
+		if (view === 'registros')
+			return { window: 'andeanlogixDespliegue', view: 'registros' }
 		if (view === 'config') return { window: 'andeanlogixVsCode' }
 		if (view === 'panel' || view === 'expediente')
 			return { window: 'andeanlogixAdministracion', view: 'envios' }
-		if (view === 'registros' || view === 'envios')
-			return { window: 'andeanlogixAdministracion', view }
 		return { window: 'andeanlogixAdministracion', view: 'envios' }
+	}
+	if (request.window === 'andeanlogixDespliegue') {
+		if (request.view === 'registros')
+			return { window: 'andeanlogixDespliegue', view: 'registros' }
+		if (request.view === 'servicio')
+			return { window: 'andeanlogixDespliegue', view: 'servicio' }
 	}
 	return request
 }

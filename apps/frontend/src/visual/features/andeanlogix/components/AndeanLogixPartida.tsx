@@ -9,20 +9,13 @@ import { useRef, useState } from 'react'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { DeliverableNotesPanel } from '../../case-partida/components/DeliverableNotesPanel'
 import { PresentedDeliverablePreview } from '../../case-partida/components/PresentedDeliverablePreview'
-import { ReviewConditionsSection } from '../../case-partida/components/ReviewConditionsSection'
 import styles from '../../case-partida/styles/CasePartida.module.css'
 import { useAndeanLogixCase } from '../hooks/useAndeanLogixCase'
-import { currentAndeanLogixReview } from '../state/caseProgress'
 import { ANDEANLOGIX_PHASES } from '../state/phases'
 import {
-	AL_CHECK_FAILED_MESSAGE,
-	AL_GUIDANCE_EVIDENCE,
 	AL_NO_EVIDENCE_MESSAGE,
-	AL_SERVICE_STOPPED_MESSAGE,
-	AL_STALE_MESSAGE,
-	AL_TECHNICAL_SCOPE_NOTE,
-	AL_VISIBLE_REVIEW_CONDITIONS,
-	buildAlVisibleReview,
+	AL_PREVIOUS_REVISION_MESSAGE,
+	buildAlEvidenceView,
 } from '../state/reviewView'
 
 const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
@@ -37,13 +30,13 @@ const INTRO =
 	'Operaciones encontró dos envíos cancelados que no reconoce. Investiga qué ocurrió y comprueba que el personal autorizado y los clientes puedan seguir usando el servicio.'
 
 const RESOURCES =
-	'En Correo está el aviso. Administración reúne los envíos y registros. En Visual Studio Code puedes revisar el código y en Despliegue poner los cambios en uso.'
+	'En Correo está el aviso de Soporte. En Despliegue puedes consultar los registros del servicio y poner tus cambios en uso. En Visual Studio Code está el proyecto. Tu cuenta de Operaciones te permite gestionar envíos en Administración. El Portal muestra lo que puede consultar un cliente.'
 
 const DECISION_FOOTER =
 	'Puedes editar en Visual Studio Code y poner los cambios en uso desde Despliegue.'
 
 const DELIVERY_NOTICE =
-	'Se guardarán tu diagnóstico, tu decisión, los cambios aplicados, tus comprobaciones y el informe. Después de entregar, podrás consultar tu trabajo.'
+	'Se guardarán tu diagnóstico, tu decisión, la revisión en uso, tus evidencias y tu informe. Después de entregar podrás consultar tu trabajo.'
 
 const PENDING_DELIVERY_NOTICE =
 	'Hay cambios guardados pendientes de aplicar. La entrega conservará los cambios que usa el servicio.'
@@ -72,38 +65,19 @@ export default function AndeanLogixPartida() {
 	const { state, work, store } = snapshot
 	const [selected, setSelected] = useState(0)
 	const [busy, setBusy] = useState(false)
-	const [checking, setChecking] = useState(false)
 	const busyRef = useRef(false)
-	const checkingRef = useRef(false)
 	const [error, setError] = useState('')
 	const [message, setMessage] = useState('')
 	const registry = useOptionalActivityRegistry()
 	const notes = registry?.notes ?? []
 	const writable = registry ? registry.canWrite : true
 	const presented = state.reportSubmitted
-	const serviceStopped = state.serviceStatus === 'stopped'
 	const legacyFrozenTechnical =
 		state.artifactSubmitted && !state.reportSubmitted && work.closure === null
 	const openForEditing = !presented && !state.artifactSubmitted && writable
 	const diagnosisText = diagnosisTextOf(work, state)
-	const currentReview = currentAndeanLogixReview(snapshot)
 	const closure = work.closure
-	const preservedReview =
-		closure?.reviews
-			.slice()
-			.reverse()
-			.find(
-				(review) => review.appliedRevisionId === closure.appliedRevision.id,
-			) ??
-		closure?.reviews.at(-1) ??
-		null
-	const displayedReview = presented
-		? (preservedReview ?? currentReview)
-		: currentReview
-	const visibleReview = buildAlVisibleReview(
-		snapshot,
-		presented ? displayedReview : null,
-	)
+	const evidence = buildAlEvidenceView(snapshot)
 	const reportReceipt = snapshot.persistence
 		? snapshot.persistence.receipts.some(
 				(receipt) => receipt.checkpoint === 'report',
@@ -127,14 +101,7 @@ export default function AndeanLogixPartida() {
 			return work.decision.trim()
 				? 'Decisión registrada'
 				: 'Decisión sin registrar'
-		if (index === 3) {
-			if (state.reviews.length === 0 && !presented) return 'Sin comprobar'
-			if (visibleReview.stale) return 'Comprobación desactualizada'
-			const met = visibleReview.conditions.filter(
-				(condition) => condition.status === 'met',
-			).length
-			return `${met} de ${visibleReview.conditions.length} condiciones cumplen`
-		}
+		if (index === 3) return evidence.activitySummary
 		if (complete) return 'Entrega recibida'
 		if (presented) return 'Confirmación pendiente'
 		return 'Trabajo abierto'
@@ -165,31 +132,6 @@ export default function AndeanLogixPartida() {
 		if (kind === 'interpretation') patch.interpretation = text
 		if (kind === 'report') patch.reportDraft = text
 		store.updateWork(patch)
-	}
-
-	const checkReview = async () => {
-		if (
-			checkingRef.current ||
-			checking ||
-			busy ||
-			presented ||
-			legacyFrozenTechnical ||
-			serviceStopped ||
-			!writable
-		)
-			return
-		checkingRef.current = true
-		setChecking(true)
-		setError('')
-		setMessage('')
-		try {
-			await store.run({ kind: 'run_intervention_review' })
-		} catch {
-			setError(AL_CHECK_FAILED_MESSAGE)
-		} finally {
-			checkingRef.current = false
-			setChecking(false)
-		}
 	}
 
 	const confirmDeliveryReceipt = async (): Promise<boolean> => {
@@ -253,6 +195,11 @@ export default function AndeanLogixPartida() {
 			<header className={styles.intro}>
 				<p className={styles.eyebrow}>AndeanLogix · Respuesta a incidentes</p>
 				<h1>AndeanLogix</h1>
+				<p>
+					AndeanLogix es una empresa ecuatoriana de logística. Sus clientes
+					consultan el estado de sus envíos en el portal y el equipo de
+					Operaciones usa un panel interno para gestionar las entregas.
+				</p>
 				<p>{INTRO}</p>
 				<details>
 					<summary>Recursos del caso</summary>
@@ -342,15 +289,6 @@ export default function AndeanLogixPartida() {
 						{ANDEANLOGIX_PHASES[selected].description}
 					</p>
 
-					{selected === 0 ? (
-						<div className={styles.form}>
-							<p className={styles.notice}>
-								Puedes abrir Comprobaciones para reunir el resultado de tus
-								actuaciones y la comprobación automática.
-							</p>
-						</div>
-					) : null}
-
 					{selected === 1 ? (
 						<div className={styles.form}>
 							{presented ? (
@@ -418,66 +356,62 @@ export default function AndeanLogixPartida() {
 
 					{selected === 3 ? (
 						<div className={styles.form}>
-							<button
-								type="button"
-								disabled={
-									busy ||
-									checking ||
-									presented ||
-									legacyFrozenTechnical ||
-									serviceStopped ||
-									!writable
-								}
-								onClick={() => void checkReview()}
-							>
-								{checking ? 'Comprobando…' : 'Comprobar intervención'}
-							</button>
-							{serviceStopped && !presented ? (
+							<section aria-label="Revisión efectiva del servicio">
+								<h3>Revisión efectiva del servicio</h3>
 								<p role="status" className={styles.notice}>
-									{AL_SERVICE_STOPPED_MESSAGE}
+									{evidence.serviceSummary}
 								</p>
-							) : null}
-							{visibleReview.stale ? (
-								<p role="status" className={styles.notice}>
-									{AL_STALE_MESSAGE}
+								<p className={styles.meta}>
+									Revisión en uso: {evidence.revisionId}.
 								</p>
-							) : null}
-							{!presented &&
-							visibleReview.stale === null &&
-							!visibleReview.hasStudentEvidence &&
-							state.reviews.length === 0 ? (
+							</section>
+							<section aria-label="Hechos observados en Administración">
+								<h3>Hechos observados en Administración</h3>
+								{evidence.admin.length === 0 ? (
+									<p className={styles.meta}>
+										Sin operaciones registradas en esta revisión.
+									</p>
+								) : (
+									<ul>
+										{evidence.admin.map((entry) => (
+											<li key={entry.id}>
+												<strong>{entry.title}</strong>
+												<span> · {entry.detail}</span>
+												<span> · Revisión aplicada: {entry.revisionId}</span>
+											</li>
+										))}
+									</ul>
+								)}
+							</section>
+							<section aria-label="Consultas reales del Portal">
+								<h3>Consultas reales del Portal</h3>
+								{evidence.portal.length === 0 ? (
+									<p className={styles.meta}>
+										Sin consultas registradas en esta revisión.
+									</p>
+								) : (
+									<ul>
+										{evidence.portal.map((entry) => (
+											<li key={entry.id}>
+												<strong>{entry.title}</strong>
+												<span> · {entry.detail}</span>
+												<span> · Revisión aplicada: {entry.revisionId}</span>
+											</li>
+										))}
+									</ul>
+								)}
+							</section>
+							{evidence.emptyCurrent ? (
 								<p role="status" className={styles.notice}>
 									{AL_NO_EVIDENCE_MESSAGE}
 								</p>
 							) : null}
-							{!presented && visibleReview.needsEvidenceGuidance ? (
-								<p className={styles.meta}>{AL_GUIDANCE_EVIDENCE}</p>
-							) : null}
-							<ReviewConditionsSection
-								definitions={AL_VISIBLE_REVIEW_CONDITIONS}
-								review={{
-									conditions: visibleReview.conditions,
-									incidents: [],
-								}}
-								successNote={AL_TECHNICAL_SCOPE_NOTE}
-							/>
-							{visibleReview.automaticObservation ? (
-								<p
-									role={
-										visibleReview.automaticObservation ===
-										AL_CHECK_FAILED_MESSAGE
-											? 'alert'
-											: 'status'
-									}
-									className={
-										visibleReview.automaticObservation ===
-										AL_CHECK_FAILED_MESSAGE
-											? styles.error
-											: styles.notice
-									}
-								>
-									{visibleReview.automaticObservation}
-								</p>
+							{evidence.previous.length > 0 ? (
+								<section aria-label="Evidencia de revisión anterior">
+									<p role="status" className={styles.notice}>
+										{AL_PREVIOUS_REVISION_MESSAGE}
+									</p>
+								</section>
 							) : null}
 						</div>
 					) : null}

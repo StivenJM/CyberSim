@@ -169,7 +169,7 @@ export function alLogLineRef(
 		resourceId: `${PREFIX}:log:${line}`,
 		resourceKind: 'document',
 		label: `Registro · ${line}`,
-		parentResourceId: `${PREFIX}:file:logs/incident-access.log`,
+		parentResourceId: `${PREFIX}:file:logs/access.log`,
 		locator: { section: line },
 	})
 }

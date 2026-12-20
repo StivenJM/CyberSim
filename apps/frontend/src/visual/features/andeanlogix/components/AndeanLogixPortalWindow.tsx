@@ -1,7 +1,12 @@
-import { type AlExecution, runAndeanLogixExecution } from '@cybersim/exercises'
+import {
+	type AlExecution,
+	createAndeanLogixState,
+	runAndeanLogixExecution,
+} from '@cybersim/exercises'
 import { useState } from 'react'
 
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
+import { AL_HISTORICAL_SHIPMENTS } from '../data/project'
 import { useAndeanLogixCase } from '../hooks/useAndeanLogixCase'
 import styles from '../styles/AndeanLogix.module.css'
 
@@ -36,7 +41,13 @@ export function AndeanLogixPortalWindow() {
 		if (busy || frozen || stopped) return
 		setError('')
 		const number = shipment.trim()
-		if (number !== 'SH-301') {
+		const knownNumbers = new Set([
+			...createAndeanLogixState(state.appliedRevision.config).shipments.map(
+				(entry) => entry.id,
+			),
+			...AL_HISTORICAL_SHIPMENTS.map((entry) => entry.id),
+		])
+		if (!knownNumbers.has(number)) {
 			setTrackingId(null)
 			setError(
 				'No encontramos ese envío. Revisa el número e inténtalo de nuevo.',

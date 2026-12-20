@@ -234,8 +234,12 @@ export default function BibliotecaVivaPartida() {
 				</p>
 				<h1>BibliotecaViva</h1>
 				<p>
-					BibliotecaViva permite a los estudiantes consultar sus préstamos. Una
-					estudiante informó que el buscador de su historial mostró también
+					BibliotecaViva es la plataforma de préstamos de una biblioteca
+					universitaria. Los estudiantes la usan para consultar qué libros han
+					pedido prestados y revisar su historial.
+				</p>
+				<p>
+					Una estudiante informó que el buscador de su historial mostró también
 					préstamos de otras personas.
 				</p>
 				<p>

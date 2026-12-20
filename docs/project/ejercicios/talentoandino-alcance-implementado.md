@@ -21,10 +21,11 @@ expedientes anteriores. La especificación de diseño permanece en
   `cwe-434-talentoandino`, forma `A`, línea corta `Archivos inesperados en el
   portal`.
 - Título visible: `TalentoAndino: archivos inesperados`.
-- Introducción visible: `TalentoAndino recibe hojas de vida y fotografías.
-  Reclutamiento encontró archivos que requieren revisión y dejó los nuevos
-  envíos en espera. Investiga qué ocurrió, trata los archivos sospechosos y
-  restablece la recepción de documentos válidos.`
+- La introducción presenta a TalentoAndino como una bolsa de empleo en línea
+  y explica cómo se envían y revisan las postulaciones. A continuación aparece
+  el incidente: `Reclutamiento encontró archivos que requieren revisión y dejó
+  los nuevos envíos en espera. Investiga qué ocurrió, trata los archivos
+  sospechosos y restablece la recepción de documentos válidos.`
 - Recursos del caso: `En el PC de TalentoAndino puedes leer el aviso en Correo,
   ver lo que usa un postulante en Portal TalentoAndino, consultar archivos y
   registros en Administración TalentoAndino, revisar la recepción de documentos

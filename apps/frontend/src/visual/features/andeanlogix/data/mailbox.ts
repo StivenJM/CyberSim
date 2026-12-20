@@ -14,12 +14,13 @@ export const ANDEANLOGIX_MAIL: readonly CaseMail[] = [
 			'Soporte encontró dos envíos cancelados que Operaciones no reconoce.',
 		unread: true,
 		paragraphs: [
-			'Encontramos cancelados los envíos SH-299 y SH-300. Operaciones indica que no solicitó esas cancelaciones.',
-			'El portal y el proyecto conservan el estado de los envíos y los registros disponibles. Todavía no sabemos quién realizó las cancelaciones.',
+			'Encontramos cancelados los envíos SH-299 y SH-300. Operaciones no reconoce esas cancelaciones.',
+			'El portal y el proyecto conservan el estado de los envíos y los registros disponibles. Todavía se desconoce quién realizó las cancelaciones.',
+			'A las 08:18 UTC, Infraestructura limitó el acceso al servicio de administración a la red de Operaciones. El seguimiento de envíos para clientes sigue disponible.',
 			'Necesitamos revisar el servicio sin interrumpir las operaciones autorizadas ni el seguimiento que usan los clientes.',
 		],
 		attachments: [
-			{ name: 'incident-access.log', reference: 'incident-access.log' },
+			{ name: 'access.log', reference: 'access.log' },
 			{ name: 'incident-shipments.json', reference: 'incident-shipments.json' },
 		],
 	},

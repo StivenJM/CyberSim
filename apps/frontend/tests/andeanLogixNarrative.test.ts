@@ -30,10 +30,12 @@ describe('AndeanLogix incident narrative and timeline', () => {
 			(entry) => entry.id === 'al-mail-incident-v1',
 		)
 		expect(mail?.paragraphs).toEqual([
-			'Encontramos cancelados los envíos SH-299 y SH-300. Operaciones no reconoce esas cancelaciones.',
-			'El portal y el proyecto conservan el estado de los envíos y los registros disponibles. Todavía se desconoce quién realizó las cancelaciones.',
-			'A las 08:18 UTC, Infraestructura limitó el acceso al servicio de administración a la red de Operaciones. El seguimiento de envíos para clientes sigue disponible.',
-			'Necesitamos revisar el servicio sin interrumpir las operaciones autorizadas ni el seguimiento que usan los clientes.',
+			'Hola, equipo:',
+			'Esta mañana encontramos que los envíos SH-299 y SH-300 aparecen como cancelados. El equipo de Operaciones nos confirmó que no reconoce esas cancelaciones y, por ahora, no sabemos quién las realizó.',
+			'Como medida inicial, a las 08:18 UTC, Infraestructura limitó el acceso al servicio de administración a la red de Operaciones. El seguimiento de envíos para los clientes continúa disponible.',
+			'Necesitamos investigar qué ocurrió y revisar cómo evitar que se repita. Durante la revisión, tengamos en cuenta que el personal de Operaciones debe poder seguir gestionando los envíos y que los clientes necesitan consultar su estado.',
+			'Gracias,',
+			'Equipo de Soporte',
 		])
 		expect(mail?.attachments.map((entry) => entry.name)).toEqual([
 			'access.log',

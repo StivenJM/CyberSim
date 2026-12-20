@@ -137,12 +137,21 @@ describe('AndeanLogixVsCodeWindow', () => {
 			</MemoryRouter>,
 		)
 		expect(container.querySelector('[class*="editorAside"]')).toBeNull()
+		expect(screen.getByRole('button', { name: 'src' }).style.paddingLeft).toBe(
+			'4px',
+		)
+		expect(
+			screen.getByRole('button', { name: 'routes' }).style.paddingLeft,
+		).toBe('20px')
+		expect(
+			screen.getByRole('button', { name: 'admin.ts' }).style.paddingLeft,
+		).toBe('36px')
 		const readmeLine = screen.getByText(
 			/Este proyecto es el servicio/,
 		).parentElement
 		expect(readmeLine?.className).toContain('codeLineWrap')
 
-		await user.click(screen.getByRole('button', { name: /routes\.ts/ }))
+		await user.click(screen.getByRole('button', { name: 'admin.ts' }))
 		expect(container.querySelector('[class*="editorAside"]')).toBeTruthy()
 	})
 
@@ -165,7 +174,7 @@ describe('AndeanLogixVsCodeWindow', () => {
 		expect(screen.getByText(/request=h1 network=public/)).toBeTruthy()
 	})
 
-	it('shows session records in logs/sesion-registry.log instead of src code', async () => {
+	it('shows authentication code and the administrative routes separately', async () => {
 		runtime.snapshot = snapshot()
 		const user = userEvent.setup()
 		render(
@@ -174,18 +183,14 @@ describe('AndeanLogixVsCodeWindow', () => {
 			</MemoryRouter>,
 		)
 		expect(
-			screen.queryByRole('button', { name: /session-registry\.ts/ }),
+			screen.queryByRole('button', { name: /sesion-registry\.log/ }),
 		).toBeNull()
-		await user.click(
-			screen.getByRole('button', { name: /sesion-registry\.log/ }),
-		)
+		await user.click(screen.getByRole('button', { name: 'auth.ts' }))
+		expect(screen.getByText(/function exigirSesion/)).toBeTruthy()
+		await user.click(screen.getByRole('button', { name: 'admin.ts' }))
 		expect(
-			screen.getByText(/session=S-CUSTOMER subject=c1 role=customer/),
+			screen.getByText(/router.post\('\/envios\/:id\/cancelar'/),
 		).toBeTruthy()
-		expect(screen.queryByText(/export const REGISTRY/)).toBeNull()
-		await user.click(screen.getByRole('button', { name: /routes\.ts/ }))
-		expect(screen.queryByText(/session-registry\.js/)).toBeNull()
-		expect(screen.getByText(/\.\.\/logs\/sesion-registry\.log/)).toBeTruthy()
 	})
 
 	it('removes the portal divergence and edits the authorization block in the code view', async () => {
@@ -196,27 +201,18 @@ describe('AndeanLogixVsCodeWindow', () => {
 				<AndeanLogixVsCodeWindow />
 			</MemoryRouter>,
 		)
-		expect(
-			screen.getByText(
-				/control de autorización se encuentra en src\/routes\.ts/,
-			),
-		).toBeTruthy()
+		expect(screen.getByText(/La carpeta src\/routes contiene/)).toBeTruthy()
 		expect(
 			screen.queryByText(/Configuración del servicio, dentro del portal/),
 		).toBeNull()
 		expect(screen.queryByText(/Versión en uso/)).toBeNull()
 		expect(screen.queryByText(/Versión inicial/)).toBeNull()
 
-		await user.click(screen.getByRole('button', { name: /routes\.ts/ }))
+		await user.click(screen.getByRole('button', { name: 'admin.ts' }))
 		expect(
 			screen.getByRole('heading', { name: 'Permisos para gestionar envíos' }),
 		).toBeTruthy()
-		expect(
-			screen.getByText(
-				'Revisa qué comprobaciones hace el servicio antes de aceptar una operación interna.',
-			),
-		).toBeTruthy()
-		expect(screen.getByText("const GUARD: Guard = 'ui_only'")).toBeTruthy()
+		expect(screen.queryByText(/const GUARD/)).toBeNull()
 		expect(screen.getAllByRole('radio')).toHaveLength(4)
 		expect(screen.queryByRole('radio', { name: 'Opción 5' })).toBeNull()
 		expect(screen.queryByRole('button', { name: 'Aplicar cambios' })).toBeNull()
@@ -242,12 +238,22 @@ describe('AndeanLogixVsCodeWindow', () => {
 			</MemoryRouter>,
 		)
 		expect(screen.getByText('Hay cambios sin guardar.')).toBeTruthy()
-		expect(screen.getByText("const GUARD: Guard = 'server_roles'")).toBeTruthy()
+		expect(screen.getByText("exigirPermiso('cancel'),")).toBeTruthy()
 		expect(screen.getByRole('radio', { name: 'Opción 3' })).toHaveProperty(
 			'checked',
 			true,
 		)
 		expect(screen.getByRole('button', { name: 'Ver cambios' })).toBeTruthy()
+		await user.click(screen.getByRole('button', { name: 'Ver cambios' }))
+		const comparison = screen.getByRole('region', {
+			name: 'Cambios del código',
+		})
+		expect(comparison.textContent).toContain("exigirPermiso('cancel')")
+		expect(comparison.querySelector('[data-diff-kind="added"]')).toBeTruthy()
+		await user.click(screen.getByRole('button', { name: 'Volver al código' }))
+		expect(
+			screen.queryByRole('region', { name: 'Cambios del código' }),
+		).toBeNull()
 
 		await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 		view.rerender(
@@ -282,7 +288,7 @@ describe('AndeanLogixVsCodeWindow', () => {
 				<AndeanLogixVsCodeWindow />
 			</MemoryRouter>,
 		)
-		await user.click(screen.getByRole('button', { name: /routes\.ts/ }))
+		await user.click(screen.getByRole('button', { name: 'admin.ts' }))
 		runtime.failNext = true
 		await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
 		expect(screen.getByText('No se pudieron guardar los cambios.')).toBeTruthy()
@@ -297,12 +303,35 @@ describe('AndeanLogixVsCodeWindow', () => {
 				<AndeanLogixVsCodeWindow />
 			</MemoryRouter>,
 		)
-		await user.click(screen.getByRole('button', { name: /routes\.ts/ }))
+		await user.click(screen.getByRole('button', { name: 'admin.ts' }))
 		expect(screen.getByText('Esta entrega es de solo lectura.')).toBeTruthy()
 		for (const radio of screen.getAllByRole('radio'))
 			expect(radio).toHaveProperty('disabled', true)
 		expect(
 			screen.getByRole('button', { name: 'Guardar cambios' }),
 		).toHaveProperty('disabled', true)
+	})
+
+	it('presents a historical role-from-request revision without selecting a different option', async () => {
+		runtime.snapshot = snapshot({
+			appliedRevision: {
+				...AL_INITIAL_REVISION,
+				config: { ...AL_INITIAL_REVISION.config, guard: 'request_roles' },
+			},
+		})
+		const user = userEvent.setup()
+		render(
+			<MemoryRouter>
+				<AndeanLogixVsCodeWindow />
+			</MemoryRouter>,
+		)
+		await user.click(screen.getByRole('button', { name: 'admin.ts' }))
+		expect(
+			screen.getByText(/Esta revisión anterior usa una configuración/),
+		).toBeTruthy()
+		expect(screen.getByText("exigirPermisoDeclarado('cancel'),")).toBeTruthy()
+		for (const radio of screen.getAllByRole('radio')) {
+			expect(radio).toHaveProperty('checked', false)
+		}
 	})
 })

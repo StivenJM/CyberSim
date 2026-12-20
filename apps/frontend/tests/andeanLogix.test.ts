@@ -65,6 +65,38 @@ function trackingExecution(revision: AlRevision) {
 }
 
 describe('AndeanLogix local case store', () => {
+	it('does not run a review while the service is stopped', async () => {
+		const { instance } = store()
+		await instance.run({ kind: 'stop_service' })
+		await expect(
+			instance.run({ kind: 'run_intervention_review' }),
+		).rejects.toThrow('El servicio está detenido.')
+		expect(instance.getSnapshot().state.reviews).toHaveLength(0)
+	})
+
+	it('does not exceed the persisted review limit', async () => {
+		const { instance, storage } = store()
+		await instance.run({ kind: 'run_intervention_review' })
+		const snapshot = instance.getSnapshot()
+		const firstReview = snapshot.state.reviews[0]
+		if (!firstReview) throw new Error('missing review')
+		const reviews = Array.from({ length: 100 }, (_, index) => ({
+			...firstReview,
+			reviewId: `review-${index + 1}`,
+			revision: index + 1,
+		}))
+		storage.setItem(
+			'test:limit',
+			JSON.stringify({ ...snapshot, state: { ...snapshot.state, reviews } }),
+		)
+		const limited = createAndeanLogixStore('test:limit', storage, {
+			requireServerConfirmation: false,
+		})
+		await expect(
+			limited.run({ kind: 'run_intervention_review' }),
+		).rejects.toThrow('Se alcanzó el límite de comprobaciones de este intento.')
+		expect(limited.getSnapshot().state.reviews).toHaveLength(100)
+	})
 	it('edits, saves and applies the five-field configuration without a sealed diagnosis', async () => {
 		const { instance } = store()
 		expect(instance.getSnapshot().state.sealedDiagnosis).toBeNull()
@@ -176,6 +208,7 @@ describe('AndeanLogix local case store', () => {
 			'met',
 			'met',
 		])
+		expect(instance.getSnapshot().state.executions).toHaveLength(0)
 
 		instance.updateWork({
 			diagnosisDraft: 'Editar una nota no invalida.',

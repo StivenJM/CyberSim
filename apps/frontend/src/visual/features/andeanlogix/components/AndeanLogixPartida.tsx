@@ -2,6 +2,7 @@ import {
 	type CaseDeliverableKind,
 	type CaseNoteSelection,
 	caseSelectionText,
+	isAlReviewCurrent,
 } from '@cybersim/exercises'
 import type { ActivityNoteType } from '@cybersim/scenario-contract'
 import { useRef, useState } from 'react'
@@ -9,13 +10,13 @@ import { useRef, useState } from 'react'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { DeliverableNotesPanel } from '../../case-partida/components/DeliverableNotesPanel'
 import { PresentedDeliverablePreview } from '../../case-partida/components/PresentedDeliverablePreview'
+import { ReviewConditionsSection } from '../../case-partida/components/ReviewConditionsSection'
 import styles from '../../case-partida/styles/CasePartida.module.css'
 import { useAndeanLogixCase } from '../hooks/useAndeanLogixCase'
 import { ANDEANLOGIX_PHASES } from '../state/phases'
 import {
-	AL_NO_EVIDENCE_MESSAGE,
-	AL_PREVIOUS_REVISION_MESSAGE,
-	buildAlEvidenceView,
+	AL_INTERVENTION_CONDITIONS,
+	alInterventionReview,
 } from '../state/reviewView'
 
 const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
@@ -30,7 +31,7 @@ const INTRO =
 	'Operaciones encontró dos envíos cancelados que no reconoce. Investiga qué ocurrió y comprueba que el personal autorizado y los clientes puedan seguir usando el servicio.'
 
 const RESOURCES =
-	'En Correo está el aviso de Soporte. En Despliegue puedes consultar los registros del servicio y poner tus cambios en uso. En Visual Studio Code está el proyecto. Tu cuenta de Operaciones te permite gestionar envíos en Administración. El Portal muestra lo que puede consultar un cliente.'
+	'En Correo está el aviso de Soporte. En Despliegue puedes consultar los registros del servicio. En Visual Studio Code está el proyecto. Tu cuenta de Operaciones te permite gestionar envíos en Administración. El Portal muestra lo que puede consultar un cliente.'
 
 const DECISION_FOOTER =
 	'Puedes editar en Visual Studio Code y poner los cambios en uso desde Despliegue.'
@@ -77,7 +78,17 @@ export default function AndeanLogixPartida() {
 	const openForEditing = !presented && !state.artifactSubmitted && writable
 	const diagnosisText = diagnosisTextOf(work, state)
 	const closure = work.closure
-	const evidence = buildAlEvidenceView(snapshot)
+	const latestReview =
+		(presented ? (work.closure?.reviews ?? state.reviews) : state.reviews).at(
+			-1,
+		) ?? null
+	const reviewIsCurrent =
+		latestReview !== null && isAlReviewCurrent(latestReview, state)
+	const review =
+		state.serviceStatus === 'running' && reviewIsCurrent
+			? alInterventionReview(latestReview)
+			: null
+	const staleReview = latestReview !== null && !reviewIsCurrent
 	const reportReceipt = snapshot.persistence
 		? snapshot.persistence.receipts.some(
 				(receipt) => receipt.checkpoint === 'report',
@@ -101,7 +112,15 @@ export default function AndeanLogixPartida() {
 			return work.decision.trim()
 				? 'Decisión registrada'
 				: 'Decisión sin registrar'
-		if (index === 3) return evidence.activitySummary
+		if (index === 3) {
+			if (staleReview) return 'Comprobación desactualizada'
+			if (!review) return 'Sin comprobar'
+			if (
+				review.conditions.some((condition) => condition.status === 'incident')
+			)
+				return 'Comprobación incompleta'
+			return `${review.conditions.filter((condition) => condition.status === 'met').length} de ${review.conditions.length} condiciones cumplen`
+		}
 		if (complete) return 'Entrega recibida'
 		if (presented) return 'Confirmación pendiente'
 		return 'Trabajo abierto'
@@ -187,6 +206,49 @@ export default function AndeanLogixPartida() {
 		}
 	}
 
+	const checkIntervention = async () => {
+		if (
+			busyRef.current ||
+			!openForEditing ||
+			registry?.readOnly ||
+			state.serviceStatus !== 'running'
+		)
+			return
+		if (state.reviews.length >= 100) {
+			setError('Se alcanzó el límite de comprobaciones de este intento.')
+			return
+		}
+		busyRef.current = true
+		setBusy(true)
+		setError('')
+		setMessage('')
+		try {
+			await store.run({ kind: 'run_intervention_review' })
+		} catch {
+			setError('No se pudo realizar la comprobación. Inténtalo de nuevo.')
+		} finally {
+			busyRef.current = false
+			setBusy(false)
+		}
+	}
+
+	const retrySynchronization = async () => {
+		if (busyRef.current || busy) return
+		busyRef.current = true
+		setBusy(true)
+		setError('')
+		try {
+			await store.synchronize(true)
+		} catch {
+			setError(
+				'No se pudo guardar la comprobación. Tu trabajo se conserva en este equipo.',
+			)
+		} finally {
+			busyRef.current = false
+			setBusy(false)
+		}
+	}
+
 	const reportSelection =
 		work.deliverableDrafts.report ?? work.deliverables.report
 
@@ -239,8 +301,12 @@ export default function AndeanLogixPartida() {
 					<strong>
 						{snapshot.persistence.status === 'offline'
 							? 'Sin conexión. Tu trabajo se conserva en este equipo.'
-							: 'No se pudo sincronizar tu trabajo. Revisa la conexión y vuelve a intentarlo.'}
+							: 'No se pudo sincronizar tu trabajo. Se conserva en este equipo.'}
 					</strong>
+					{snapshot.persistence.status === 'error' &&
+					snapshot.persistence.message ? (
+						<p>{snapshot.persistence.message}</p>
+					) : null}
 				</section>
 			) : null}
 			{registry?.readOnly ? (
@@ -356,63 +422,69 @@ export default function AndeanLogixPartida() {
 
 					{selected === 3 ? (
 						<div className={styles.form}>
-							<section aria-label="Revisión efectiva del servicio">
-								<h3>Revisión efectiva del servicio</h3>
-								<p role="status" className={styles.notice}>
-									{evidence.serviceSummary}
-								</p>
-								<p className={styles.meta}>
-									Revisión en uso: {evidence.revisionId}.
-								</p>
-							</section>
-							<section aria-label="Hechos observados en Administración">
-								<h3>Hechos observados en Administración</h3>
-								{evidence.admin.length === 0 ? (
-									<p className={styles.meta}>
-										Sin operaciones registradas en esta revisión.
+							{snapshot.persistence?.status === 'error' ? (
+								<div role="status" className={styles.notice}>
+									<p>
+										Tu trabajo se conserva en este equipo, pero no se pudo
+										guardar en el servidor.
 									</p>
-								) : (
-									<ul>
-										{evidence.admin.map((entry) => (
-											<li key={entry.id}>
-												<strong>{entry.title}</strong>
-												<span> · {entry.detail}</span>
-												<span> · Revisión aplicada: {entry.revisionId}</span>
-											</li>
-										))}
-									</ul>
-								)}
-							</section>
-							<section aria-label="Consultas reales del Portal">
-								<h3>Consultas reales del Portal</h3>
-								{evidence.portal.length === 0 ? (
-									<p className={styles.meta}>
-										Sin consultas registradas en esta revisión.
-									</p>
-								) : (
-									<ul>
-										{evidence.portal.map((entry) => (
-											<li key={entry.id}>
-												<strong>{entry.title}</strong>
-												<span> · {entry.detail}</span>
-												<span> · Revisión aplicada: {entry.revisionId}</span>
-											</li>
-										))}
-									</ul>
-								)}
-							</section>
-							{evidence.emptyCurrent ? (
+									{snapshot.persistence.message ? (
+										<p>{snapshot.persistence.message}</p>
+									) : null}
+									<button
+										type="button"
+										disabled={busy || !writable || registry?.readOnly}
+										onClick={() => void retrySynchronization()}
+									>
+										Reintentar guardado
+									</button>
+								</div>
+							) : null}
+							{!presented && state.draftRevision ? (
 								<p role="status" className={styles.notice}>
-									{AL_NO_EVIDENCE_MESSAGE}
+									Hay cambios sin guardar. La comprobación usa la versión en
+									ejecución.
+								</p>
+							) : !presented && state.savedRevision ? (
+								<p role="status" className={styles.notice}>
+									Hay cambios guardados pendientes de aplicar. La comprobación
+									usa la versión en ejecución.
 								</p>
 							) : null}
-							{evidence.previous.length > 0 ? (
-								<section aria-label="Evidencia de revisión anterior">
-									<p role="status" className={styles.notice}>
-										{AL_PREVIOUS_REVISION_MESSAGE}
-									</p>
-								</section>
+							<button
+								type="button"
+								disabled={
+									busy ||
+									!openForEditing ||
+									registry?.readOnly ||
+									state.serviceStatus !== 'running'
+								}
+								onClick={() => void checkIntervention()}
+							>
+								{busy ? 'Comprobando…' : 'Comprobar intervención'}
+							</button>
+							{state.serviceStatus !== 'running' && !presented ? (
+								<p role="status" className={styles.notice}>
+									El servicio está detenido. Puedes iniciarlo desde Despliegue.
+								</p>
 							) : null}
+							{staleReview ? (
+								<p role="status" className={styles.notice}>
+									Hay cambios desde la última comprobación. Vuelve a comprobar
+									la intervención.
+								</p>
+							) : null}
+							<ReviewConditionsSection
+								definitions={AL_INTERVENTION_CONDITIONS}
+								review={review}
+								emptyHint={
+									!review && !staleReview
+										? 'Pulsa Comprobar intervención para revisar el estado actual.'
+										: undefined
+								}
+								incidentNotice="No se pudo completar la comprobación. Inténtalo de nuevo."
+								successNote="Ahora puedes realizar el informe final en la sección 'Entrega'."
+							/>
 						</div>
 					) : null}
 

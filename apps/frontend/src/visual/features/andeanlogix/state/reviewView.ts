@@ -7,6 +7,67 @@ import {
 
 import type { AndeanLogixSnapshot } from './caseProgress'
 
+export const AL_INTERVENTION_CONDITIONS = [
+	{
+		id: 'saved_configuration',
+		statement: 'El servicio usa los cambios guardados',
+	},
+	{
+		id: 'panel_permissions',
+		statement: 'Las operaciones administrativas están protegidas',
+	},
+	{
+		id: 'authorized_work',
+		statement: 'El personal autorizado puede seguir trabajando',
+	},
+] as const
+
+export function alInterventionReview(review: AlReview | null) {
+	if (!review) return null
+	const summaries = {
+		saved_configuration: {
+			met: 'El servicio está en ejecución y usa los cambios guardados.',
+			not_met: 'Hay cambios guardados que el servicio todavía no está usando.',
+		},
+		panel_permissions: {
+			met: 'El servicio rechazó las operaciones administrativas no autorizadas en los casos comprobados.',
+			not_met:
+				'No se cumplieron todas las comprobaciones de acceso administrativo.',
+		},
+		authorized_work: {
+			met: 'El personal autorizado pudo realizar las operaciones comprobadas.',
+			not_met:
+				'Al menos una operación del personal autorizado no pudo completarse.',
+		},
+	} as const
+	const conditions = AL_INTERVENTION_CONDITIONS.map(({ id }) => {
+		const result = review.conditions.find(
+			(condition) => condition.conditionId === id,
+		)
+		const status = result?.status ?? 'incident'
+		const initialConfiguration =
+			id === 'saved_configuration' &&
+			status === 'met' &&
+			review.appliedRevisionNumber === 0 &&
+			review.savedRevisionId === null
+		return {
+			conditionId: id,
+			status,
+			summary: initialConfiguration
+				? 'El servicio está en ejecución y usa la configuración inicial.'
+				: status === 'incident'
+					? AL_CHECK_FAILED_MESSAGE
+					: summaries[id][status],
+		}
+	})
+	return {
+		conditions,
+		incidents: conditions.filter(
+			(condition) => condition.status === 'incident',
+		),
+	}
+}
+
 export const AL_VISIBLE_REVIEW_CONDITIONS = [
 	{ id: 'deployment', statement: 'Cambios en uso' },
 	{ id: 'operations', statement: 'Permisos y trabajo de Operaciones' },

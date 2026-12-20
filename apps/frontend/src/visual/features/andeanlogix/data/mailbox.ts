@@ -14,10 +14,12 @@ export const ANDEANLOGIX_MAIL: readonly CaseMail[] = [
 			'Soporte encontró dos envíos cancelados que Operaciones no reconoce.',
 		unread: true,
 		paragraphs: [
-			'Encontramos cancelados los envíos SH-299 y SH-300. Operaciones no reconoce esas cancelaciones.',
-			'El portal y el proyecto conservan el estado de los envíos y los registros disponibles. Todavía se desconoce quién realizó las cancelaciones.',
-			'A las 08:18 UTC, Infraestructura limitó el acceso al servicio de administración a la red de Operaciones. El seguimiento de envíos para clientes sigue disponible.',
-			'Necesitamos revisar el servicio sin interrumpir las operaciones autorizadas ni el seguimiento que usan los clientes.',
+			'Hola, equipo:',
+			'Esta mañana encontramos que los envíos SH-299 y SH-300 aparecen como cancelados. El equipo de Operaciones nos confirmó que no reconoce esas cancelaciones y, por ahora, no sabemos quién las realizó.',
+			'Como medida inicial, a las 08:18 UTC, Infraestructura limitó el acceso al servicio de administración a la red de Operaciones. El seguimiento de envíos para los clientes continúa disponible.',
+			'Necesitamos investigar qué ocurrió y revisar cómo evitar que se repita. Durante la revisión, tengamos en cuenta que el personal de Operaciones debe poder seguir gestionando los envíos y que los clientes necesitan consultar su estado.',
+			'Gracias,',
+			'Equipo de Soporte',
 		],
 		attachments: [
 			{ name: 'access.log', reference: 'access.log' },
@@ -32,9 +34,7 @@ export const ANDEANLOGIX_MAIL: readonly CaseMail[] = [
 		date: '2026-03-02T07:30:00Z',
 		preview: 'La sala de trabajo está disponible para el equipo técnico.',
 		unread: true,
-		paragraphs: [
-			'La sala de trabajo está disponible para el equipo técnico. Los materiales del incidente se encuentran en el mensaje de Soporte.',
-		],
+		paragraphs: ['La sala de trabajo está disponible para el equipo técnico.'],
 	},
 ]
 

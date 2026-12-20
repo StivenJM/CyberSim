@@ -163,6 +163,26 @@ async function harness(
 }
 
 describe('AndeanLogix case evidence', () => {
+	it('persists an automatic review when syncing a draft', async () => {
+		const h = await harness({}, { flow: true, attemptId: 'al-review-draft' })
+		const base = snapshot({
+			state: { appliedRevision: REVISION, revisions: [REVISION] },
+		})
+		const initial = await h.submit({ checkpoint: 'draft', snapshot: base })
+		if (initial.status === 'rejected')
+			throw new Error(initial.errors.join(' | '))
+		const review = automaticReview()
+		const result = await h.submit({
+			checkpoint: 'draft',
+			snapshot: { ...base, state: { ...base.state, reviews: [review] } },
+		})
+		if (result.status === 'rejected') throw new Error(result.errors.join(' | '))
+		const record = await h.store.load(h.attemptId)
+		if (!record?.caseEvidence) throw new Error('Missing case evidence')
+		expect(
+			(record.caseEvidence.snapshot as unknown as AlCaseSnapshot).state.reviews,
+		).toEqual([review])
+	})
 	it('closes a new attempt directly with the initial version and its teacher battery', async () => {
 		expect(AL_FLOW_VERSION).toBe('andeanlogix-flow-3')
 		const h = await harness({}, { flow: true, attemptId: 'al-new' })

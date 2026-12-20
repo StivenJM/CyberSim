@@ -14,9 +14,9 @@ export const ANDEANLOGIX_PHASES = [
 		description: 'Explica qué decidiste cambiar y por qué.',
 	},
 	{
-		name: 'Evidencias de funcionamiento',
+		name: 'Comprobación',
 		description:
-			'Revisa lo que ocurrió al usar Administración y el Portal. Explica qué observaste y qué queda por comprobar.',
+			'Revisa cómo responde el servicio con los cambios que están en uso.',
 	},
 	{
 		name: 'Entrega',

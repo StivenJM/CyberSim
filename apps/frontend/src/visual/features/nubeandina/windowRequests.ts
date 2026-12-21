@@ -1,45 +1,78 @@
 export type NdWindowId =
 	| 'nubeandinaCorreo'
 	| 'nubeandinaPortal'
-	| 'nubeandinaAdministracion'
 	| 'nubeandinaVsCode'
 	| 'nubeandinaDespliegue'
 
+export type NdLegacyWindowId = NdWindowId | 'nubeandinaAdministracion'
 export type NdPortalView = 'sessions'
-export type NdAdministracionView = 'evidencias' | 'registros'
-
+export type NdDespliegueView = 'servicio' | 'registros'
 export type NdLegacyPortalView = 'sessions' | 'samples' | 'records' | 'service'
+export type NdLegacyAdministrationView = 'evidencias' | 'registros'
 
 export interface NdWindowRequest {
-	readonly window: NdWindowId
-	readonly view?: NdPortalView | NdAdministracionView | NdLegacyPortalView
+	readonly window: NdLegacyWindowId
+	readonly view?:
+		| NdPortalView
+		| NdDespliegueView
+		| NdLegacyPortalView
+		| NdLegacyAdministrationView
 }
 
-let pendingWindow: NdWindowRequest | null = null
+export interface NdResolvedWindowRequest {
+	readonly window: NdWindowId
+	readonly view?: NdPortalView | NdDespliegueView
+	readonly notice?: string
+}
+
+export const ND_LEGACY_EVIDENCE_NOTICE =
+	'Las evidencias preparadas ya no están disponibles como aplicación separada. Se muestran los registros del servicio.'
+
+let pendingWindow: NdResolvedWindowRequest | null = null
 let pendingLaunch = false
 const windowListeners = new Set<() => void>()
 const launchListeners = new Set<() => void>()
 
-function normalizeRequest(request: NdWindowRequest): NdWindowRequest {
-	const view = request.view as
-		| NdLegacyPortalView
-		| NdAdministracionView
-		| undefined
+function normalizeRequest(request: NdWindowRequest): NdResolvedWindowRequest {
+	const view = request.view
 	if (request.window === 'nubeandinaPortal') {
 		if (view === 'samples')
-			return { window: 'nubeandinaAdministracion', view: 'evidencias' }
-		if (view === 'records')
-			return { window: 'nubeandinaAdministracion', view: 'registros' }
-		if (view === 'service') return { window: 'nubeandinaDespliegue' }
+			return {
+				window: 'nubeandinaDespliegue',
+				view: 'registros',
+				notice: ND_LEGACY_EVIDENCE_NOTICE,
+			}
+		if (view === 'records' || view === 'registros')
+			return { window: 'nubeandinaDespliegue', view: 'registros' }
+		if (view === 'service' || view === 'servicio')
+			return { window: 'nubeandinaDespliegue', view: 'servicio' }
 		return { window: 'nubeandinaPortal' }
 	}
 	if (request.window === 'nubeandinaAdministracion') {
-		if (view === 'service') return { window: 'nubeandinaDespliegue' }
+		if (view === 'service' || view === 'servicio')
+			return { window: 'nubeandinaDespliegue', view: 'servicio' }
 		if (view === 'records' || view === 'registros')
-			return { window: 'nubeandinaAdministracion', view: 'registros' }
-		return { window: 'nubeandinaAdministracion', view: 'evidencias' }
+			return { window: 'nubeandinaDespliegue', view: 'registros' }
+		return {
+			window: 'nubeandinaDespliegue',
+			view: 'registros',
+			notice: ND_LEGACY_EVIDENCE_NOTICE,
+		}
 	}
-	return request
+	if (request.window === 'nubeandinaDespliegue') {
+		if (view === 'samples' || view === 'evidencias')
+			return {
+				window: 'nubeandinaDespliegue',
+				view: 'registros',
+				notice: ND_LEGACY_EVIDENCE_NOTICE,
+			}
+		if (view === 'records' || view === 'registros')
+			return { window: 'nubeandinaDespliegue', view: 'registros' }
+		if (view === 'service' || view === 'servicio')
+			return { window: 'nubeandinaDespliegue', view: 'servicio' }
+		return { window: 'nubeandinaDespliegue' }
+	}
+	return { window: request.window }
 }
 
 export function requestNdWindow(request: NdWindowRequest) {
@@ -47,7 +80,7 @@ export function requestNdWindow(request: NdWindowRequest) {
 	for (const listener of windowListeners) listener()
 }
 
-export function consumeNdWindowRequest(): NdWindowRequest | null {
+export function consumeNdWindowRequest(): NdResolvedWindowRequest | null {
 	const current = pendingWindow
 	pendingWindow = null
 	return current

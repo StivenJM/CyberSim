@@ -6,10 +6,9 @@ export const ND_AGENDA_MAIL_ID = 'na-mail-agenda-v1'
 export const ND_SUMMARY_ATTACHMENT = `Servicio: gestión de eventos.
 Operación afectada: recuperar la vista de trabajo de un evento.
 Observaciones reportadas: reinicios, permisos inesperados y cambio de configuración.
-Petición conservada: S04.
-Registro adicional: S07.
+Material conservado: recuperación de vista reportada a las 09:20 UTC y una solicitud extensa adicional a las 09:25 UTC.
 No se ha establecido la identidad de quien originó las peticiones.
-Los registros completos se consultan en NubeAndina.`
+Los registros completos se consultan en Despliegue.`
 
 export const ND_MAIL: readonly CaseMail[] = [
 	{

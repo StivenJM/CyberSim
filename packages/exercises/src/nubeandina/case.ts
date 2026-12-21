@@ -36,6 +36,15 @@ import {
 
 export type NdExecutionOrigin = 'antecedent' | 'student' | 'verifier'
 export type NdProtocol = 'blob' | 'handle'
+export type NdServiceAction = 'start' | 'stop' | 'restart'
+export type NdServiceOperationOutcome = 'success' | 'error'
+
+export interface NdServiceOperation {
+	readonly id: string
+	readonly at: string
+	readonly action: NdServiceAction
+	readonly outcome: NdServiceOperationOutcome
+}
 
 export interface NdExecution {
 	readonly id: string
@@ -176,6 +185,7 @@ export interface NubeAndinaCaseState {
 	readonly reopenCount: number
 	readonly technicalFailure: string | null
 	readonly serviceStatus: 'running' | 'stopped'
+	readonly serviceOperations: readonly NdServiceOperation[]
 	readonly materialsSeen: readonly string[]
 }
 
@@ -243,6 +253,7 @@ export function createNubeAndinaCaseState(): NubeAndinaCaseState {
 		reopenCount: 0,
 		technicalFailure: null,
 		serviceStatus: 'running',
+		serviceOperations: [],
 		materialsSeen: [],
 	}
 }
@@ -460,6 +471,21 @@ function validStoredSession(value: unknown): value is NdStoredSession {
 		typeof value.owner === 'string' &&
 		typeof value.expiresAt === 'string' &&
 		isCaseObject(value.data)
+	)
+}
+
+function validServiceOperation(value: unknown): value is NdServiceOperation {
+	return (
+		isCaseObject(value) &&
+		typeof value.id === 'string' &&
+		value.id.length > 0 &&
+		value.id.length <= 60 &&
+		typeof value.at === 'string' &&
+		Number.isFinite(Date.parse(value.at)) &&
+		(value.action === 'start' ||
+			value.action === 'stop' ||
+			value.action === 'restart') &&
+		(value.outcome === 'success' || value.outcome === 'error')
 	)
 }
 
@@ -774,6 +800,14 @@ function validateState(value: unknown): NubeAndinaCaseState {
 	assert(
 		state.serviceStatus === 'running' || state.serviceStatus === 'stopped',
 		'Estado del servicio inválido.',
+	)
+	assert(
+		Array.isArray(state.serviceOperations) &&
+			state.serviceOperations.length <= 100 &&
+			state.serviceOperations.every(validServiceOperation) &&
+			new Set(state.serviceOperations.map((entry) => entry.id)).size ===
+				state.serviceOperations.length,
+		'Operaciones del servicio inválidas.',
 	)
 	assert(
 		Array.isArray(state.materialsSeen) &&

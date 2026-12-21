@@ -677,6 +677,85 @@ describe('NubeAndina single closure and automatic review', () => {
 		).not.toBe(ndReviewConfigurationSignature(ND_INITIAL_REVISION, null))
 	})
 
+	it('accepts legacy snapshots without service operations and validates the additive log', async () => {
+		const legacyState: Partial<ReturnType<typeof createNubeAndinaCaseState>> = {
+			...createNubeAndinaCaseState(),
+		}
+		delete legacyState.serviceOperations
+		const base = {
+			state: {
+				...legacyState,
+				noticeRead: true,
+			},
+			work: {
+				...emptyNubeAndinaWork(),
+				reportDraft: 'Informe en preparación.',
+			},
+			revision: 1,
+			storageError: null,
+		}
+		const prepared = await prepareNubeAndinaSnapshot({
+			snapshot: base,
+			checkpoint: 'draft',
+			serverRevision: 2,
+			storedAt: AT,
+			flow: ND_FLOW_VERSION,
+		})
+		expect(prepared.snapshot.state.serviceOperations).toEqual([])
+		const withOperations = {
+			...base,
+			state: {
+				...createNubeAndinaCaseState(),
+				noticeRead: true,
+				serviceOperations: [
+					{
+						id: 'SVC-1',
+						at: AT,
+						action: 'restart',
+						outcome: 'success',
+					},
+				],
+			},
+		}
+		const accepted = await prepareNubeAndinaSnapshot({
+			snapshot: withOperations,
+			checkpoint: 'draft',
+			serverRevision: 2,
+			storedAt: AT,
+			flow: ND_FLOW_VERSION,
+		})
+		expect(accepted.snapshot.state.serviceOperations).toEqual([
+			{
+				id: 'SVC-1',
+				at: AT,
+				action: 'restart',
+				outcome: 'success',
+			},
+		])
+		await expect(
+			prepareNubeAndinaSnapshot({
+				snapshot: {
+					...withOperations,
+					state: {
+						...withOperations.state,
+						serviceOperations: [
+							{
+								id: 'SVC-1',
+								at: AT,
+								action: 'unknown',
+								outcome: 'success',
+							},
+						] as never,
+					},
+				},
+				checkpoint: 'draft',
+				serverRevision: 2,
+				storedAt: AT,
+				flow: ND_FLOW_VERSION,
+			}),
+		).rejects.toThrow(/Operaciones del servicio inválidas/)
+	})
+
 	it('accepts legacy saved sessions and event views without rewriting history', async () => {
 		const legacySession = {
 			id: 'SAVED-1',

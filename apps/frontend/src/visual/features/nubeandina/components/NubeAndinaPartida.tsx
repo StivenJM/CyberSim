@@ -45,10 +45,10 @@ const INTRO_TEXT =
 	'El equipo de operaciones detectó cambios inesperados al recuperar algunas vistas de trabajo. Investiga qué ocurrió y corrige el problema sin impedir que los organizadores continúen trabajando en sus eventos.'
 
 const RESOURCES_TEXT =
-	'En Correo está el aviso del incidente. En NubeAndina puedes abrir un evento y trabajar con sus actividades. Administración reúne las evidencias y los registros. Puedes editar el código en Visual Studio Code y poner los cambios en uso desde Despliegue.'
+	'En Correo está el aviso del incidente. En NubeAndina puedes consultar los eventos y continuar trabajando en ellos. En Despliegue puedes revisar el servicio y sus registros. El código está disponible en Visual Studio Code.'
 
 const DECISION_FOOTER =
-	'Guarda los cambios en Visual Studio Code y ponlos en uso desde Despliegue.'
+	'Guarda tus cambios en Visual Studio Code y ponlos en uso desde Despliegue.'
 
 const DELIVERY_TEXT =
 	'Se guardarán tu diagnóstico, tu decisión, los cambios aplicados, tus comprobaciones y el informe. Después de entregar, podrás consultar tu trabajo.'

@@ -18,6 +18,8 @@ import {
 	type NdReviewEvaluation,
 	type NdRevision,
 	type NdSavedSession,
+	type NdServiceAction,
+	type NdServiceOperation,
 	type NubeAndinaCaseSnapshot,
 	type NubeAndinaCaseWork,
 	ndReviewConfigurationSignature,
@@ -85,6 +87,11 @@ export type NdCommand =
 	| { readonly kind: 'start_service' }
 	| { readonly kind: 'stop_service' }
 	| { readonly kind: 'restart_service' }
+	| {
+			readonly kind: 'record_service_operation'
+			readonly action: NdServiceAction
+			readonly outcome: 'success' | 'error'
+	  }
 	| { readonly kind: 'reset_revision' }
 	| { readonly kind: 'reopen_technical' }
 	| { readonly kind: 'add_saved_session'; readonly session: NdSavedSession }
@@ -127,6 +134,9 @@ function normalizeSnapshot(
 			reviews: Array.isArray(saved?.state?.reviews) ? saved.state.reviews : [],
 			serviceStatus:
 				saved?.state?.serviceStatus === 'stopped' ? 'stopped' : 'running',
+			serviceOperations: Array.isArray(saved?.state?.serviceOperations)
+				? [...saved.state.serviceOperations]
+				: [],
 			materialsSeen: Array.isArray(saved?.state?.materialsSeen)
 				? [...saved.state.materialsSeen]
 				: [],
@@ -614,6 +624,34 @@ export function createNubeAndinaStore(
 		let work: NubeAndinaCaseWork = { ...snapshot.work }
 		let nextState = state
 		const frozen = state.artifactSubmitted
+		const nextServiceOperation = (
+			action: NdServiceAction,
+			outcome: NdServiceOperation['outcome'],
+		): NdServiceOperation => {
+			let number = state.serviceOperations.length + 1
+			while (
+				state.serviceOperations.some((entry) => entry.id === `SVC-${number}`)
+			) {
+				number += 1
+			}
+			return {
+				id: `SVC-${number}`,
+				at: nowIso(),
+				action,
+				outcome,
+			}
+		}
+		const withServiceOperation = (
+			base: typeof state,
+			action: NdServiceAction,
+			outcome: NdServiceOperation['outcome'],
+		): typeof state => ({
+			...base,
+			serviceOperations: [
+				...base.serviceOperations,
+				nextServiceOperation(action, outcome),
+			].slice(-100),
+		})
 		switch (value.kind) {
 			case 'mark_notice_read':
 				nextState = { ...state, noticeRead: true }
@@ -718,30 +756,48 @@ export function createNubeAndinaStore(
 			case 'stop_service': {
 				if (frozen) throw new Error('La entrega técnica está congelada.')
 				if (state.serviceStatus === 'stopped') return snapshot
-				nextState = { ...state, serviceStatus: 'stopped' }
+				nextState = withServiceOperation(
+					{ ...state, serviceStatus: 'stopped' },
+					'stop',
+					'success',
+				)
 				break
 			}
 			case 'start_service':
 			case 'restart_service': {
 				if (frozen) throw new Error('La entrega técnica está congelada.')
+				const action: NdServiceAction =
+					value.kind === 'start_service' ? 'start' : 'restart'
 				const running = state.serviceStatus !== 'stopped'
 				if (running && value.kind === 'start_service') return snapshot
 				const saved = state.savedRevision
 				if (!saved) {
-					if (running && value.kind === 'restart_service') return snapshot
-					nextState = { ...state, serviceStatus: 'running' }
+					nextState = withServiceOperation(
+						{ ...state, serviceStatus: 'running' },
+						action,
+						'success',
+					)
 					break
 				}
 				const appliedRevision: NdRevision = { ...saved, appliedAt: nowIso() }
-				nextState = {
-					...state,
-					serviceStatus: 'running',
-					savedRevision: null,
-					appliedRevision,
-					revisions: state.revisions.map((entry) =>
-						entry.id === appliedRevision.id ? appliedRevision : entry,
-					),
-				}
+				nextState = withServiceOperation(
+					{
+						...state,
+						serviceStatus: 'running',
+						savedRevision: null,
+						appliedRevision,
+						revisions: state.revisions.map((entry) =>
+							entry.id === appliedRevision.id ? appliedRevision : entry,
+						),
+					},
+					action,
+					'success',
+				)
+				break
+			}
+			case 'record_service_operation': {
+				if (frozen) throw new Error('La entrega técnica está congelada.')
+				nextState = withServiceOperation(state, value.action, value.outcome)
 				break
 			}
 			case 'reset_revision': {

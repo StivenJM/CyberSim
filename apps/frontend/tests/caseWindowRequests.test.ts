@@ -6,6 +6,7 @@ import {
 } from '../src/visual/features/andeanlogix/windowRequests'
 import {
 	consumeNdWindowRequest,
+	ND_LEGACY_EVIDENCE_NOTICE,
 	requestNdWindow,
 } from '../src/visual/features/nubeandina/windowRequests'
 
@@ -51,20 +52,22 @@ describe('case window requests', () => {
 		})
 	})
 
-	it('routes legacy NubeAndina views to Administración and Despliegue', () => {
+	it('routes legacy NubeAndina views to Despliegue without the removed application', () => {
 		requestNdWindow({ window: 'nubeandinaPortal', view: 'samples' })
 		expect(consumeNdWindowRequest()).toEqual({
-			window: 'nubeandinaAdministracion',
-			view: 'evidencias',
+			window: 'nubeandinaDespliegue',
+			view: 'registros',
+			notice: ND_LEGACY_EVIDENCE_NOTICE,
 		})
 		requestNdWindow({ window: 'nubeandinaPortal', view: 'records' })
 		expect(consumeNdWindowRequest()).toEqual({
-			window: 'nubeandinaAdministracion',
+			window: 'nubeandinaDespliegue',
 			view: 'registros',
 		})
 		requestNdWindow({ window: 'nubeandinaPortal', view: 'service' })
 		expect(consumeNdWindowRequest()).toEqual({
 			window: 'nubeandinaDespliegue',
+			view: 'servicio',
 		})
 		requestNdWindow({ window: 'nubeandinaPortal', view: 'sessions' })
 		expect(consumeNdWindowRequest()).toEqual({
@@ -75,8 +78,40 @@ describe('case window requests', () => {
 			view: 'registros',
 		})
 		expect(consumeNdWindowRequest()).toEqual({
-			window: 'nubeandinaAdministracion',
+			window: 'nubeandinaDespliegue',
 			view: 'registros',
+		})
+		requestNdWindow({
+			window: 'nubeandinaAdministracion',
+			view: 'evidencias',
+		})
+		expect(consumeNdWindowRequest()).toEqual({
+			window: 'nubeandinaDespliegue',
+			view: 'registros',
+			notice: ND_LEGACY_EVIDENCE_NOTICE,
+		})
+		requestNdWindow({ window: 'nubeandinaAdministracion' })
+		expect(consumeNdWindowRequest()).toEqual({
+			window: 'nubeandinaDespliegue',
+			view: 'registros',
+			notice: ND_LEGACY_EVIDENCE_NOTICE,
+		})
+		requestNdWindow({
+			window: 'nubeandinaDespliegue',
+			view: 'registros',
+		})
+		expect(consumeNdWindowRequest()).toEqual({
+			window: 'nubeandinaDespliegue',
+			view: 'registros',
+		})
+		requestNdWindow({
+			window: 'nubeandinaDespliegue',
+			view: 'evidencias',
+		})
+		expect(consumeNdWindowRequest()).toEqual({
+			window: 'nubeandinaDespliegue',
+			view: 'registros',
+			notice: ND_LEGACY_EVIDENCE_NOTICE,
 		})
 	})
 })

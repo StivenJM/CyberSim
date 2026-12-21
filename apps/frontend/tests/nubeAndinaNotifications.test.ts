@@ -72,32 +72,19 @@ describe('nubeAndina notification facts', () => {
 		expect(ids(read)).toEqual(['nd:mail-read'])
 		expect(read[0]).toMatchObject({
 			title: 'Aviso consultado',
-			text: 'Ya abriste el mensaje. En Administración NubeAndina puedes revisar las evidencias y los registros.',
+			text: 'Puedes revisar la actividad del servicio en Despliegue y examinar el código en Visual Studio Code.',
 			tone: 'confirmed',
 			pending: false,
 		})
 	})
 
-	it('emits tools after evidence consult and avoids late guidance after progress', () => {
+	it('does not infer comprehension from legacy evidence markers', () => {
 		const consulted = snapshot({
 			noticeRead: true,
 			materialsSeen: ['nd:evidence:S04'],
 		})
 		expect(
-			nubeAndinaNotificationFacts(consulted, ATTEMPT).find(
-				(fact) => fact.id === 'nd:case-tools',
-			),
-		).toMatchObject({
-			title: 'Herramientas del caso',
-			text: 'Puedes comparar los registros del incidente con lo que ocurre al abrir un evento y recuperar su vista de trabajo. El código del servicio está en Visual Studio Code.',
-			tone: 'pending',
-		})
-		const routine = snapshot({
-			noticeRead: true,
-			materialsSeen: ['nd:evidence:S01'],
-		})
-		expect(
-			nubeAndinaNotificationFacts(routine, ATTEMPT).some(
+			nubeAndinaNotificationFacts(consulted, ATTEMPT).some(
 				(fact) => fact.id === 'nd:case-tools',
 			),
 		).toBe(false)
@@ -144,7 +131,7 @@ describe('nubeAndina notification facts', () => {
 			applied.find((fact) => fact.id === 'nd:change-applied:R1'),
 		).toMatchObject({
 			title: 'Cambios en uso',
-			text: 'El servicio ya usa tus cambios. Puedes volver a abrir un evento y comprobar si se conserva tu vista de trabajo.',
+			text: 'El servicio ya usa tus cambios. Puedes continuar con la comprobación en Partida.',
 			tone: 'confirmed',
 		})
 

@@ -2,7 +2,6 @@ import type { NubeAndinaSnapshot } from '../nubeandina/state/caseProgress'
 import {
 	ndCurrentTechnicalReview,
 	ndHasAppliedChange,
-	ndHasEvidenceConsult,
 } from '../nubeandina/state/reviewView'
 import type { NotificationFact } from './types'
 
@@ -42,26 +41,17 @@ export const NUBEANDINA_RESOLVED_IDS = [
 	'nd:technical-received',
 	'nd:report-requested',
 	'nd:complete',
+	'nd:case-tools',
 ] as const
 
 const ORDER = {
 	notice: 10,
 	mailRead: 20,
-	caseTools: 30,
 	savedChange: 40,
 	appliedChange: 50,
 	resultAvailable: 60,
 	deliveryReceived: 70,
 } as const
-
-function hasProgress(snapshot: NubeAndinaSnapshot): boolean {
-	const { state } = snapshot
-	return (
-		state.savedRevision !== null ||
-		ndHasAppliedChange(state) ||
-		state.revisions.some((revision) => revision.number > 0)
-	)
-}
 
 export function nubeAndinaNotificationFacts(
 	snapshot: NubeAndinaSnapshot,
@@ -89,23 +79,11 @@ export function nubeAndinaNotificationFacts(
 		order: ORDER.mailRead,
 		tone: 'confirmed',
 		title: 'Aviso consultado',
-		text: 'Ya abriste el mensaje. En Administración NubeAndina puedes revisar las evidencias y los registros.',
+		text: 'Puedes revisar la actividad del servicio en Despliegue y examinar el código en Visual Studio Code.',
 		occurredAt: null,
 		revision: null,
 		pending: false,
 	})
-	if (ndHasEvidenceConsult(state) && !hasProgress(snapshot)) {
-		facts.push({
-			id: 'nd:case-tools',
-			order: ORDER.caseTools,
-			tone: 'pending',
-			title: 'Herramientas del caso',
-			text: 'Puedes comparar los registros del incidente con lo que ocurre al abrir un evento y recuperar su vista de trabajo. El código del servicio está en Visual Studio Code.',
-			occurredAt: null,
-			revision: null,
-			pending: false,
-		})
-	}
 	if (state.savedRevision) {
 		facts.push({
 			id: `nd:change-saved:${state.savedRevision.id}`,
@@ -124,7 +102,7 @@ export function nubeAndinaNotificationFacts(
 			order: ORDER.appliedChange,
 			tone: 'confirmed',
 			title: 'Cambios en uso',
-			text: 'El servicio ya usa tus cambios. Puedes volver a abrir un evento y comprobar si se conserva tu vista de trabajo.',
+			text: 'El servicio ya usa tus cambios. Puedes continuar con la comprobación en Partida.',
 			occurredAt: state.appliedRevision.appliedAt,
 			revision: null,
 			pending: false,

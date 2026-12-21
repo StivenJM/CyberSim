@@ -205,14 +205,34 @@ export const ND_SAVED_FORM_DEFAULT: NdSessionForm = {
 	theme: 'dark',
 }
 
-const HANDLE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+/**
+ * Bijective base-26 suffix for session handles. Index 0 maps to C so the
+ * historical SID-7-A/SID-7-B fixtures are never reused; 25 maps to AA.
+ */
+export function handleSuffix(index: number): string {
+	let value = Math.max(0, index) + 3
+	let suffix = ''
+	while (value > 0) {
+		const remainder = (value - 1) % 26
+		suffix = String.fromCharCode(65 + remainder) + suffix
+		value = Math.floor((value - 1) / 26)
+	}
+	return suffix
+}
+
+function normalizeSessionName(name: string): string {
+	const trimmed = name.trim()
+	if (!trimmed) return 'Vista de trabajo'
+	return trimmed.length <= 80 ? trimmed : trimmed.slice(0, 80)
+}
 
 export async function issueNdSavedSession(options: {
 	readonly form: NdSessionForm
 	readonly savedSessions: readonly NdSavedSession[]
 	readonly at: string
+	readonly eventId?: string
 }): Promise<NdSavedSession> {
-	const { form, savedSessions, at } = options
+	const { form, savedSessions, at, eventId } = options
 	if (
 		!Number.isInteger(form.pageSize) ||
 		form.pageSize < 1 ||
@@ -222,6 +242,7 @@ export async function issueNdSavedSession(options: {
 			'Los resultados por página deben ser un entero entre 1 y 50.',
 		)
 	const index = savedSessions.length
+	const sessionName = normalizeSessionName(form.sessionName)
 	const json = JSON.stringify({
 		type: 'WorkspaceSession',
 		owner: 'org-7',
@@ -233,13 +254,14 @@ export async function issueNdSavedSession(options: {
 	})
 	const payload = base64(json)
 	const tag = await hmacHex(payload)
-	const letter = HANDLE_LETTERS[(index + 2) % HANDLE_LETTERS.length]
-	const handle = `SID-7-${letter}`
+	const handle = `SID-7-${handleSuffix(index)}`
 	const id = `SAVED-${index + 1}`
+	const label = `${sessionName} · guardada ${index + 1}`.slice(0, 120)
 	return {
 		id,
-		label: `${form.sessionName} · guardada ${index + 1}`,
-		sessionName: form.sessionName,
+		label,
+		sessionName,
+		...(eventId ? { eventId } : {}),
 		protocol: 'blob',
 		payload,
 		tag,

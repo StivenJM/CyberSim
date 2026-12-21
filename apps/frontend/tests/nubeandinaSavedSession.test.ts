@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import {
 	executeNdSample,
 	executeNdSavedSession,
+	handleSuffix,
 	issueNdSavedSession,
 	ND_SAVED_FORM_DEFAULT,
 } from '../src/visual/features/nubeandina/engine'
@@ -224,6 +225,97 @@ describe('NubeAndina saved sessions', () => {
 		})
 		expect(review?.conditions.every((entry) => entry.status === 'met')).toBe(
 			true,
+		)
+	})
+
+	it('keeps each event view separate and preserves legacy sessions without eventId', async () => {
+		const values = new Map<string, string>()
+		const store = createNubeAndinaStore(
+			'test:nubeandina-events',
+			{
+				getItem: (key) => values.get(key) ?? null,
+				setItem: (key, value) => {
+					values.set(key, value)
+				},
+			},
+			{ requireServerConfirmation: false },
+		)
+		const legacy = await issueNdSavedSession({
+			form: { ...ND_SAVED_FORM_DEFAULT, sessionName: 'Programa anterior' },
+			savedSessions: [],
+			at: '2026-10-20T09:30:00Z',
+		})
+		expect(legacy.eventId).toBeUndefined()
+		await store.run({ kind: 'add_saved_session', session: legacy })
+
+		const congress = await issueNdSavedSession({
+			form: {
+				...ND_SAVED_FORM_DEFAULT,
+				sessionName: 'Congreso de tecnología',
+				track: 'security',
+				pageSize: 4,
+			},
+			savedSessions: store.getSnapshot().state.savedSessions,
+			at: '2026-10-20T10:05:00Z',
+			eventId: 'congreso-tecnologia',
+		})
+		await store.run({ kind: 'add_saved_session', session: congress })
+		const workshop = await issueNdSavedSession({
+			form: {
+				...ND_SAVED_FORM_DEFAULT,
+				sessionName: 'Taller de seguridad digital',
+				track: 'design',
+				pageSize: 2,
+			},
+			savedSessions: store.getSnapshot().state.savedSessions,
+			at: '2026-10-20T10:06:00Z',
+			eventId: 'taller-seguridad-digital',
+		})
+		await store.run({ kind: 'add_saved_session', session: workshop })
+		expect(congress.handle).not.toBe(workshop.handle)
+		expect(congress.id).not.toBe(workshop.id)
+		expect(legacy.eventId).toBeUndefined()
+		expect(store.getSnapshot().state.savedSessions).toHaveLength(3)
+
+		for (const revision of [ND_INITIAL_REVISION, N3_REVISION, N4_REVISION]) {
+			const state = store.getSnapshot().state
+			const congressRun = await executeNdSavedSession({
+				id: 'NA-EX-CONGRESS',
+				at: '2026-10-20T10:07:00Z',
+				session: congress,
+				revision,
+				savedSessions: state.savedSessions,
+			})
+			const workshopRun = await executeNdSavedSession({
+				id: 'NA-EX-WORKSHOP',
+				at: '2026-10-20T10:07:00Z',
+				session: workshop,
+				revision,
+				savedSessions: state.savedSessions,
+			})
+			expect(congressRun.status).toBe('ok')
+			expect(congressRun.after.filters).toEqual({
+				track: 'security',
+				pageSize: 4,
+			})
+			expect(workshopRun.status).toBe('ok')
+			expect(workshopRun.after.filters).toEqual({
+				track: 'design',
+				pageSize: 2,
+			})
+		}
+	})
+
+	it('allocates unique session handles beyond single letters', () => {
+		expect(handleSuffix(0)).toBe('C')
+		expect(handleSuffix(23)).toBe('Z')
+		expect(handleSuffix(24)).toBe('AA')
+		const handles = Array.from({ length: 200 }, (_, index) =>
+			handleSuffix(index),
+		)
+		expect(new Set(handles).size).toBe(200)
+		expect(handles.some((handle) => handle === 'A' || handle === 'B')).toBe(
+			false,
 		)
 	})
 })

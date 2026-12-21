@@ -676,4 +676,73 @@ describe('NubeAndina single closure and automatic review', () => {
 			),
 		).not.toBe(ndReviewConfigurationSignature(ND_INITIAL_REVISION, null))
 	})
+
+	it('accepts legacy saved sessions and event views without rewriting history', async () => {
+		const legacySession = {
+			id: 'SAVED-1',
+			label: 'Programa del encuentro · guardada 1',
+			sessionName: 'Programa del encuentro',
+			protocol: 'blob',
+			payload: 'legacy-payload',
+			tag: 'tag',
+			handle: 'SID-7-C',
+			savedAt: AT,
+			session: {
+				owner: 'org-7',
+				expiresAt: '2026-10-20T11:00:00Z',
+				data: { type: 'WorkspaceSession' },
+			},
+		} as const
+		const eventSession = {
+			...legacySession,
+			id: 'SAVED-2',
+			label: 'Congreso de tecnología · guardada 2',
+			sessionName: 'Congreso de tecnología',
+			eventId: 'congreso-tecnologia',
+			handle: 'SID-7-D',
+		} as const
+		const base = {
+			state: {
+				...createNubeAndinaCaseState(),
+				noticeRead: true,
+				savedSessions: [legacySession, eventSession],
+			},
+			work: {
+				...emptyNubeAndinaWork(),
+				reportDraft: 'Informe en preparación.',
+			},
+			revision: 1,
+			storageError: null,
+		}
+		const prepared = await prepareNubeAndinaSnapshot({
+			snapshot: base,
+			checkpoint: 'draft',
+			serverRevision: 2,
+			storedAt: AT,
+			flow: ND_FLOW_VERSION,
+		})
+		expect(prepared.snapshot.state.savedSessions).toEqual([
+			legacySession,
+			eventSession,
+		])
+		expect(prepared.snapshot.state.savedSessions[0]?.eventId).toBeUndefined()
+		expect(prepared.snapshot.state.savedSessions[1]?.eventId).toBe(
+			'congreso-tecnologia',
+		)
+		await expect(
+			prepareNubeAndinaSnapshot({
+				snapshot: {
+					...base,
+					state: {
+						...base.state,
+						savedSessions: [{ ...legacySession, eventId: '   ' }] as never,
+					},
+				},
+				checkpoint: 'draft',
+				serverRevision: 2,
+				storedAt: AT,
+				flow: ND_FLOW_VERSION,
+			}),
+		).rejects.toThrow(/Sesiones guardadas inválidas/)
+	})
 })

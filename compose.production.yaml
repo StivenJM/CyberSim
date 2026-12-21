@@ -1,0 +1,6 @@
+# Use after compose.yaml and compose.deploy.yaml on the production host.
+services:
+  migrate:
+    environment:
+      SEED_DEMO_DATA: "false"
+      DEPLOYMENT_ENV: production

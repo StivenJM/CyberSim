@@ -26,6 +26,28 @@ import {
 import { isLegacyCaseNotice } from '../src/visual/features/case-notifications/legacyNotice.js'
 
 describe('scenario catalog', () => {
+	it('keeps published investigated scenario revisions and hashes explicit', () => {
+		const expected = {
+			'andeanlogix-funciones-criticas':
+				'sha256:4da8049f876333d63bedc2af65866997994fd09440c40d47bccff9011960515a',
+			'andinapay-clave-expuesta':
+				'sha256:a9e3c0cea63851f5f8df3e0e1545bb0bb85a32ef3038c8201f488006c68ffcdb',
+			'bibliotecaviva-consultas-seguras':
+				'sha256:f0eb0b95ed1bb079a12744d6fade4d80a3fa2c05ab210b237d8279efdbb858d0',
+			'nubeandina-sesiones-no-confiables':
+				'sha256:dee7baf9dd62c94c7c78378faf2967247bd01e33ae0a5bd6bc42dc29ca75d69b',
+			'talentoandino-cargas-seguras':
+				'sha256:9c395f5e7ce86ef87aae6254b53d516aebc58d4ee034b02a9bb7e5af92084c3a',
+		}
+		// A changed manifest must receive a new revision, not just a new hash.
+		for (const [slug, contentHash] of Object.entries(expected)) {
+			expect(scenarioCatalog.getBySlug(slug)).toMatchObject({
+				revision: 2,
+				contentHash,
+			})
+		}
+	})
+
 	it('contains only unique, valid and published manifests', () => {
 		const ids = scenarioCatalog.list().map((scenario) => scenario.id)
 		const slugs = scenarioCatalog.list().map((scenario) => scenario.slug)

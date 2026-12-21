@@ -13,6 +13,8 @@ workspace
 docs
 test-results
 .dev
+deploy/env/*
+!deploy/env/*.example
 **/*.log
 
 

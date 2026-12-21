@@ -2,7 +2,7 @@
 # Copiar a deploy/env/production (sin .example) en el host de producción.
 # deploy/env/.gitignore excluye el archivo real.
 #
-# Generar secretos con: openssl rand -base64 48
+# Generar el archivo real con: bash deploy/bootstrap-production.sh https://HOST
 # SITE_ADDRESS y FRONTEND_URL deben ser el mismo origen exacto.
 # SEED_DEMO_DATA nunca se activa en producción.
 
@@ -10,7 +10,9 @@ COMPOSE_PROJECT_NAME=cybersim-prod
 SITE_ADDRESS=https://cybersim.universidad.edu
 SITE_HOST=cybersim.universidad.edu
 FRONTEND_URL=https://cybersim.universidad.edu
-RELEASE_VERSION=CAMBIAR_POR_SHA
+# El comando de despliegue proporciona RELEASE_VERSION y BUILD_COMMIT desde Git.
+RELEASE_VERSION=dev
+BUILD_COMMIT=dev
 SEED_DEMO_DATA=false
 
 POSTGRES_USER=cybersim
@@ -24,7 +26,7 @@ N8N_RUNNERS_AUTH_TOKEN=CAMBIAR_48_BYTES
 N8N_TO_BACKEND_TOKEN=CAMBIAR_48_BYTES
 BACKEND_TO_N8N_TOKEN=CAMBIAR_48_BYTES
 MAINTENANCE_TOKEN=CAMBIAR_48_BYTES
-N8N_ADMIN_API_KEY=CAMBIAR
+N8N_ADMIN_API_KEY=
 
 OPENAI_API_KEY=
 OPENAI_TUTOR_MODEL=gpt-6-luna

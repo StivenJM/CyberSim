@@ -4,6 +4,7 @@ Contrato de despliegue. El entorno de desarrollo sigue usando `compose.yaml`
 sin cambios.
 
 - **Puesta en marcha y mantenimiento de staging:** [staging.md](staging.md).
+- **Instalación y actualización manual en Ubuntu:** [production.md](production.md).
 - **Decisiones de arquitectura:** ADR 0014–0024 en `docs/project/adrs/`.
 - **Plan y riesgos:** `workspace/0.1.fases-cd.md`.
 
@@ -49,11 +50,13 @@ mantenimiento están en [staging.md](staging.md).
 
 ## Producción
 
-Producción no se despliega con este comando manual. Usa el agente pull y
-`deploy.sh <version>` de la Fase 4, con el Release aprobado. Antes del go-live
-deben estar cerradas las compuertas:
+Producción se despliega manualmente desde el código de Git, construyendo las
+imágenes en el propio host con Docker Compose. No requiere GHCR, Releases ni
+agente pull. Seguir [production.md](production.md) para la configuración y el
+comando exacto. Antes de utilizar datos reales deben estar cerradas las compuertas:
 
 - autorización en `/groups` y `/progreso`;
 - privacidad y retención aprobadas por la institución.
 
-Ver ADR 0021 y 0023.
+Ver [ADR 0026](../docs/project/adrs/0026-despliegue-manual.md), que sustituye el
+mecanismo anteriormente previsto en los ADR 0021 y 0023.

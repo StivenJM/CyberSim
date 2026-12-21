@@ -71,7 +71,15 @@ COPY packages/attempt-ledger packages/attempt-ledger
 COPY packages/exercises packages/exercises
 COPY apps/backend apps/backend
 RUN pnpm --filter @cybersim/backend run build
-RUN pnpm --filter @cybersim/backend --prod deploy /deploy
+# Native Node must consume compiled JS, not workspace TypeScript sources.
+RUN pnpm --filter @cybersim/scenario-contract exec tsc --noEmit false --rootDir src --outDir dist \
+  && pnpm --filter @cybersim/attempt-ledger exec tsc --noEmit false --rootDir src --outDir dist \
+  && pnpm --filter @cybersim/exercises exec tsc --noEmit false --rootDir src --outDir dist
+COPY infra/prepare-runtime-packages.mjs infra/
+RUN node infra/prepare-runtime-packages.mjs \
+  && pnpm --filter @cybersim/backend --prod deploy --legacy /deploy
+# Verify the deployed package graph without starting the application or a DB.
+RUN cd /deploy && node --input-type=module -e "await Promise.all(['@cybersim/scenario-contract','@cybersim/attempt-ledger','@cybersim/exercises'].map(p=>import(p)))"
 
 # The repository layout is preserved because the backend derives its root from
 # its own module URL (apps/backend/dist/integrations -> repository root) and
@@ -98,6 +106,7 @@ COPY --from=backend-build /deploy/node_modules ./apps/backend/node_modules
 COPY --from=backend-build /workspace/apps/backend/dist ./apps/backend/dist
 COPY knowledge ./knowledge
 COPY infra/n8n ./infra/n8n
+RUN mkdir -p /cache && chown node:node /cache
 USER node
 WORKDIR /workspace/apps/backend
 EXPOSE 3000 3001

@@ -14,7 +14,7 @@
 		"test": "pnpm test:unit && pnpm test:components && pnpm test:infra && pnpm test:integration:safety && pnpm test:integration:fast",
 		"test:unit": "pnpm -r run test:unit",
 		"test:components": "pnpm --filter @cybersim/frontend run test:components",
-		"test:infra": "node --test infra/seed-policy.test.mjs infra/dev-watch.test.mjs",
+		"test:infra": "node --test infra/seed-policy.test.mjs infra/dev-watch.test.mjs infra/prepare-runtime-packages.test.mjs",
 		"test:integration": "node infra/integration/run.mjs",
 		"test:integration:fast": "pnpm --filter @cybersim/frontend run test:integration && pnpm --filter @cybersim/backend run test:integration:fast",
 		"test:all": "pnpm test && pnpm test:integration",

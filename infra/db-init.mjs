@@ -15,8 +15,12 @@ process.env.DATABASE_URL = url.toString()
 process.env.DIRECT_URL = url.toString()
 const db = new Pool({ connectionString: url.toString() })
 try {
+	const scripts = startupScripts(
+		process.env.SEED_DEMO_DATA,
+		process.env.DEPLOYMENT_ENV,
+	)
 	await db.query('SELECT current_database(),version()')
-	for (const script of startupScripts(process.env.SEED_DEMO_DATA)) {
+	for (const script of scripts) {
 		const r = spawnSync(
 			'pnpm',
 			['--filter', '@cybersim/backend', 'run', script],

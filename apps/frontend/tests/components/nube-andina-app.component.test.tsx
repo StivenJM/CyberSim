@@ -4,6 +4,7 @@ import {
 	createNubeAndinaCaseState,
 	emptyNubeAndinaWork,
 	initialPublished,
+	ND_FIXTURES_VERSION,
 	ND_INITIAL_REVISION,
 	type NdExecution,
 	type NdRevision,
@@ -20,12 +21,32 @@ type Snapshot = {
 	storageError: string | null
 }
 
+interface IssueOptions {
+	readonly form: {
+		readonly sessionName: string
+		readonly track: 'security' | 'design' | 'infra'
+		readonly pageSize: number
+		readonly template: 'basic' | 'report'
+		readonly theme: 'light' | 'dark'
+	}
+	readonly savedSessions: readonly NdSavedSession[]
+	readonly at: string
+	readonly eventId?: string
+}
+
+interface ExecuteOptions {
+	readonly id: string
+	readonly at: string
+	readonly session: NdSavedSession
+	readonly revision: NdRevision
+	readonly savedSessions: readonly NdSavedSession[]
+}
+
 const runtime = vi.hoisted(() => ({
 	snapshot: null as Snapshot | null,
 	record: vi.fn(async () => undefined),
-	executeSample: vi.fn(),
-	executeSaved: vi.fn(),
 	issueSaved: vi.fn(),
+	executeSaved: vi.fn(),
 }))
 
 vi.mock('../../src/visual/common/contexts', () => ({
@@ -60,9 +81,8 @@ vi.mock(
 			>()
 		return {
 			...actual,
-			executeNdSample: runtime.executeSample,
-			executeNdSavedSession: runtime.executeSaved,
 			issueNdSavedSession: runtime.issueSaved,
+			executeNdSavedSession: runtime.executeSaved,
 		}
 	},
 )
@@ -127,63 +147,6 @@ function snapshot(stateOverrides: Partial<Snapshot['state']> = {}): Snapshot {
 	}
 }
 
-function execution(overrides: Partial<NdExecution> = {}): NdExecution {
-	const state = initialPublished()
-	return {
-		id: 'NA-EX-001',
-		at: '2026-10-20T10:06:00.000Z',
-		fixtureId: 'S01',
-		fixtureVersion: 'nubeandina-fixtures-1',
-		protocol: 'blob',
-		input: 'input',
-		tag: 'tag',
-		sessionRef: 'S01',
-		revisionId: 'R1',
-		revisionNumber: 1,
-		origin: 'student',
-		status: 'ok',
-		reason: 'restored',
-		trace: [{ step: 'publicación', detail: 'Estado publicado' }],
-		before: state,
-		after: {
-			...state,
-			sessionOwner: 'org-7',
-			role: 'organizer',
-			filters: { track: 'security', pageSize: 20 },
-			template: 'basic',
-			theme: 'dark',
-		},
-		effects: [],
-		partial: false,
-		hooksInvoked: 0,
-		interpretation: '',
-		expected: '',
-		...overrides,
-	}
-}
-
-function savedSession(): NdSavedSession {
-	return {
-		id: 'SAVED-1',
-		label: 'Programa del encuentro · guardada 1',
-		sessionName: 'Programa del encuentro',
-		protocol: 'blob',
-		payload: 'payload',
-		tag: 'tag',
-		handle: 'SID-7-C',
-		savedAt: '2026-10-20T10:10:00.000Z',
-		session: {
-			owner: 'org-7',
-			expiresAt: '2026-10-20T11:00:00.000Z',
-			data: {
-				filters: { track: 'security', pageSize: 20 },
-				template: 'basic',
-				preferences: { theme: 'dark' },
-			},
-		},
-	}
-}
-
 const APPLIED: NdRevision = {
 	...ND_INITIAL_REVISION,
 	id: 'R1',
@@ -193,142 +156,317 @@ const APPLIED: NdRevision = {
 	appliedAt: '2026-10-20T10:05:00.000Z',
 }
 
+function buildSession(options: IssueOptions): NdSavedSession {
+	const index = runtime.snapshot?.state.savedSessions.length ?? 0
+	const data = {
+		type: 'WorkspaceSession',
+		owner: 'org-7',
+		expiresAt: '2026-10-20T11:00:00Z',
+		filters: { track: options.form.track, pageSize: options.form.pageSize },
+		template: options.form.template,
+		preferences: { theme: options.form.theme },
+		extensions: [],
+	}
+	return {
+		id: `SAVED-${index + 1}`,
+		label: `${options.form.sessionName} · guardada ${index + 1}`,
+		sessionName: options.form.sessionName,
+		...(options.eventId ? { eventId: options.eventId } : {}),
+		protocol: 'blob',
+		payload: JSON.stringify(data),
+		tag: 'tag',
+		handle: `SID-7-${String.fromCharCode(67 + index)}`,
+		savedAt: options.at,
+		session: {
+			owner: 'org-7',
+			expiresAt: '2026-10-20T11:00:00Z',
+			data,
+		},
+	}
+}
+
+function restoredExecution(options: ExecuteOptions): NdExecution {
+	const data = options.session.session.data as {
+		filters?: { track?: string; pageSize?: number }
+		template?: string
+		preferences?: { theme?: string }
+	}
+	const before = initialPublished()
+	const after = {
+		...before,
+		sessionOwner: 'org-7',
+		role: 'organizer' as const,
+		filters: data.filters as { track: string; pageSize: number },
+		template: data.template ?? null,
+		theme: data.preferences?.theme ?? null,
+	}
+	return {
+		id: options.id,
+		at: options.at,
+		fixtureId: options.session.id,
+		fixtureVersion: ND_FIXTURES_VERSION,
+		protocol: 'blob',
+		input: options.session.payload,
+		tag: options.session.tag,
+		sessionRef: options.session.id,
+		revisionId: options.revision.id,
+		revisionNumber: options.revision.number,
+		origin: 'student',
+		status: 'ok',
+		reason: 'restored',
+		trace: [{ step: 'publicación', detail: 'Estado publicado' }],
+		before,
+		after,
+		effects: [],
+		partial: false,
+		hooksInvoked: 0,
+		interpretation: '',
+		expected: '',
+	}
+}
+
+function installEngineMock() {
+	runtime.issueSaved.mockImplementation(async (options: IssueOptions) =>
+		buildSession(options),
+	)
+	runtime.executeSaved.mockImplementation(async (options: ExecuteOptions) =>
+		restoredExecution(options),
+	)
+}
+
 afterEach(() => {
 	cleanup()
 	runtime.snapshot = null
 	runtime.record.mockClear()
-	runtime.executeSample.mockReset()
-	runtime.executeSaved.mockReset()
 	runtime.issueSaved.mockReset()
+	runtime.executeSaved.mockReset()
+	store.run.mockClear()
+	store.updateWork.mockClear()
 	vi.clearAllMocks()
 })
 
 describe('NubeAndinaAppWindow', () => {
-	it('shows only Mis sesiones with readable preferences and no lab identity or version labels', () => {
+	it('shows Mis eventos with three credible events and no session form', () => {
 		runtime.snapshot = snapshot()
 		render(<NubeAndinaAppWindow />)
-		expect(screen.getByRole('heading', { name: 'Mis sesiones' })).toBeTruthy()
+		expect(screen.getByRole('heading', { name: 'Mis eventos' })).toBeTruthy()
 		expect(
-			screen.getByText('Guarda tu vista de trabajo para retomarla más tarde.'),
+			screen.getByText(
+				'Consulta tus eventos y continúa organizando sus actividades.',
+			),
 		).toBeTruthy()
-		expect(screen.queryByRole('navigation')).toBeNull()
-		expect(screen.queryByText('Muestras recibidas')).toBeNull()
-		expect(screen.queryByText('Registros')).toBeNull()
-		expect(screen.queryByText('Servicio')).toBeNull()
-		expect(screen.queryByText('Identidad autenticada')).toBeNull()
-		expect(screen.queryByText(/org-7/)).toBeNull()
-		expect(screen.queryByText(/Versión en uso/)).toBeNull()
-		expect(screen.queryByText(/Última restauración/)).toBeNull()
-		expect(screen.getByText('Programa del encuentro')).toBeTruthy()
-		expect(screen.getAllByText(/Área: Seguridad/).length).toBeGreaterThan(0)
+		expect(screen.queryByRole('heading', { name: 'Mis sesiones' })).toBeNull()
+		expect(screen.queryByLabelText('Nombre de la sesión')).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Guardar sesión' })).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Retomar sesión' })).toBeNull()
 		expect(
-			screen.getAllByText(/Resultados por página: 20/).length,
+			screen.getAllByRole('button', { name: 'Abrir evento' }),
+		).toHaveLength(3)
+		expect(screen.getByText('Congreso de tecnología')).toBeTruthy()
+		expect(screen.getByText('Taller de seguridad digital')).toBeTruthy()
+		expect(screen.getByText('Encuentro de innovación')).toBeTruthy()
+		expect(screen.getAllByText('En preparación').length).toBeGreaterThan(0)
+		expect(
+			screen.getAllByText('Inscripciones abiertas').length,
 		).toBeGreaterThan(0)
-		expect(screen.getAllByText(/Plantilla: Básica/).length).toBeGreaterThan(0)
-		expect(screen.getAllByText(/Tema: Oscuro/).length).toBeGreaterThan(0)
-		expect(
-			screen.getByText('Dale un nombre a esta vista para retomarla después.'),
-		).toBeTruthy()
-		expect(screen.getByLabelText('Nombre de la sesión')).toBeTruthy()
+		expect(screen.getAllByText('Borrador').length).toBeGreaterThan(0)
+		expect(screen.queryByText(/org-7/)).toBeNull()
+		expect(screen.queryByText(/WorkspaceSession/)).toBeNull()
 	})
 
-	it('saves a named session and shows the confirmation in the same list', async () => {
+	it('opens an event, filters activities and applies results per page', async () => {
 		runtime.snapshot = snapshot()
-		runtime.issueSaved.mockResolvedValue(savedSession())
+		installEngineMock()
 		const user = userEvent.setup()
 		render(<NubeAndinaAppWindow />)
-		await user.type(
-			screen.getByLabelText('Nombre de la sesión'),
-			'Cierre de trimestre',
-		)
-		expect(runtime.issueSaved).toHaveBeenCalledTimes(0)
-		await user.click(screen.getByRole('button', { name: 'Guardar sesión' }))
-		await waitFor(() => {
-			expect(screen.getByText('Sesión guardada.')).toBeTruthy()
-		})
-		expect(runtime.issueSaved).toHaveBeenCalledWith(
-			expect.objectContaining({
-				form: expect.objectContaining({ sessionName: 'Cierre de trimestre' }),
-			}),
-		)
-		expect(
-			screen.getAllByText('Programa del encuentro').length,
-		).toBeGreaterThan(1)
-	})
-
-	it('retakes a session with the active change and shows the recovered workspace', async () => {
-		runtime.snapshot = snapshot({
-			appliedRevision: APPLIED,
-			revisions: [APPLIED],
-		})
-		runtime.executeSample.mockResolvedValue(execution())
-		const user = userEvent.setup()
-		render(<NubeAndinaAppWindow />)
-		await user.click(
-			screen.getAllByRole('button', { name: 'Retomar sesión' })[0],
-		)
-		await waitFor(() => {
-			expect(screen.getByText('Sesión retomada.')).toBeTruthy()
-		})
-		expect(
-			screen.getByRole('heading', { name: 'Espacio de trabajo' }),
-		).toBeTruthy()
-		expect(screen.getByText('Resultado de la sesión retomada')).toBeTruthy()
-		expect(screen.getByText('Sesión')).toBeTruthy()
-		expect(screen.getAllByText('Seguridad').length).toBeGreaterThan(0)
-		expect(screen.getAllByText('Básica').length).toBeGreaterThan(0)
-	})
-
-	it('distinguishes a rejected session and a technical failure while keeping the previous workspace', async () => {
-		runtime.snapshot = snapshot({
-			appliedRevision: APPLIED,
-			revisions: [APPLIED],
-			executions: [execution({ id: 'NA-EX-PREV' })],
-		})
-		runtime.executeSample.mockResolvedValueOnce(
-			execution({
-				id: 'NA-EX-REJECTED',
-				status: 'rejected',
-				reason: 'expiry',
-				after: initialPublished(),
-			}),
-		)
-		const user = userEvent.setup()
-		render(<NubeAndinaAppWindow />)
-		await user.click(
-			screen.getAllByRole('button', { name: 'Retomar sesión' })[0],
-		)
-		await waitFor(() => {
-			expect(screen.getByText(/No se pudo retomar esta sesión\./)).toBeTruthy()
-		})
-		expect(
-			screen.getByRole('heading', { name: 'Espacio de trabajo' }),
-		).toBeTruthy()
-
-		cleanup()
-		runtime.snapshot = snapshot({
-			appliedRevision: APPLIED,
-			revisions: [APPLIED],
-		})
-		runtime.executeSample.mockResolvedValueOnce(
-			execution({
-				id: 'NA-EX-TECH',
-				status: 'technical_error',
-				reason: 'technical_error',
-			}),
-		)
-		render(<NubeAndinaAppWindow />)
-		await user.click(
-			screen.getAllByRole('button', { name: 'Retomar sesión' })[0],
-		)
+		await user.click(screen.getAllByRole('button', { name: 'Abrir evento' })[0])
 		await waitFor(() => {
 			expect(
-				screen.getByText('No se pudo retomar la sesión. Inténtalo de nuevo.'),
+				screen.getByRole('heading', { name: 'Actividades del evento' }),
 			).toBeTruthy()
 		})
+		expect(
+			screen.getByRole('heading', { name: 'Congreso de tecnología' }),
+		).toBeTruthy()
+		expect(
+			screen.getByRole('button', { name: 'Volver a Mis eventos' }),
+		).toBeTruthy()
+		expect(
+			screen.getByText('Centro de Convenciones Metropolitano · Quito'),
+		).toBeTruthy()
+		expect(screen.getByText('Registro seguro de asistentes')).toBeTruthy()
+		expect(screen.getByText('Mostrando 1–4 de 4 actividades')).toBeTruthy()
+		expect(runtime.issueSaved).toHaveBeenCalledWith(
+			expect.objectContaining({
+				eventId: 'congreso-tecnologia',
+				form: expect.objectContaining({ track: 'security', pageSize: 4 }),
+			}),
+		)
+		expect(runtime.executeSaved).toHaveBeenCalledWith(
+			expect.objectContaining({ revision: ND_INITIAL_REVISION }),
+		)
+
+		await user.selectOptions(
+			screen.getByLabelText('Resultados por página'),
+			'2',
+		)
+		await waitFor(() => {
+			expect(screen.getByText('Mostrando 1–2 de 4 actividades')).toBeTruthy()
+		})
+		expect(screen.getByText('Página 1 de 2')).toBeTruthy()
+		expect(screen.queryByText('Revisión de credenciales del evento')).toBeNull()
+		await user.click(screen.getByRole('button', { name: /Siguiente/ }))
+		expect(screen.getByText('Revisión de credenciales del evento')).toBeTruthy()
+
+		await user.selectOptions(screen.getByLabelText('Área'), 'design')
+		await waitFor(() => {
+			expect(screen.getByText('Mostrando 1–2 de 4 actividades')).toBeTruthy()
+		})
+		expect(screen.getByText('Diseño del recorrido del asistente')).toBeTruthy()
+		expect(screen.queryByText('Registro seguro de asistentes')).toBeNull()
+		expect(runtime.issueSaved).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				eventId: 'congreso-tecnologia',
+				form: expect.objectContaining({ track: 'design', pageSize: 2 }),
+			}),
+		)
 	})
 
-	it('shows the stopped-service message and blocks session actions', () => {
+	it('restores each event view through the applied revision and keeps them separate', async () => {
+		runtime.snapshot = snapshot({
+			appliedRevision: APPLIED,
+			revisions: [APPLIED],
+		})
+		installEngineMock()
+		const user = userEvent.setup()
+		render(<NubeAndinaAppWindow />)
+
+		await user.click(screen.getAllByRole('button', { name: 'Abrir evento' })[0])
+		await waitFor(() => {
+			expect(screen.getByLabelText('Resultados por página')).toHaveProperty(
+				'value',
+				'4',
+			)
+		})
+		await user.selectOptions(
+			screen.getByLabelText('Resultados por página'),
+			'2',
+		)
+		await user.selectOptions(screen.getByLabelText('Área'), 'design')
+		await waitFor(() => {
+			expect(
+				screen.getByRole('button', { name: 'Volver a Mis eventos' }),
+			).toBeTruthy()
+		})
+		await user.click(
+			screen.getByRole('button', { name: 'Volver a Mis eventos' }),
+		)
+		await waitFor(() => {
+			expect(screen.getByRole('heading', { name: 'Mis eventos' })).toBeTruthy()
+		})
+
+		await user.click(screen.getAllByRole('button', { name: 'Abrir evento' })[1])
+		await waitFor(() => {
+			expect(
+				screen.getByRole('heading', {
+					name: 'Taller de seguridad digital',
+				}),
+			).toBeTruthy()
+		})
+		expect(screen.getByLabelText('Área')).toHaveProperty('value', 'security')
+		expect(screen.getByLabelText('Resultados por página')).toHaveProperty(
+			'value',
+			'3',
+		)
+		expect(
+			screen.getByText('Inscripción y verificación de asistentes'),
+		).toBeTruthy()
+		await user.click(
+			screen.getByRole('button', { name: 'Volver a Mis eventos' }),
+		)
+
+		await user.click(screen.getAllByRole('button', { name: 'Abrir evento' })[0])
+		await waitFor(() => {
+			expect(
+				screen.getByText('Continuaste donde dejaste tu trabajo.'),
+			).toBeTruthy()
+		})
+		expect(screen.getByLabelText('Área')).toHaveProperty('value', 'design')
+		expect(screen.getByLabelText('Resultados por página')).toHaveProperty(
+			'value',
+			'2',
+		)
+		expect(screen.getByText('Diseño del recorrido del asistente')).toBeTruthy()
+		const lastCall = runtime.executeSaved.mock.calls.at(-1)?.[0] as
+			| ExecuteOptions
+			| undefined
+		if (!lastCall) throw new Error('missing execution call')
+		expect(lastCall.revision.id).toBe('R1')
+		expect(lastCall.session.eventId).toBe('congreso-tecnologia')
+		expect(
+			(lastCall.session.session.data as { filters?: unknown }).filters,
+		).toEqual({ track: 'design', pageSize: 2 })
+	})
+
+	it('does not let a late recovery overwrite a newer event choice', async () => {
+		runtime.snapshot = snapshot()
+		const user = userEvent.setup()
+		let resolveFirst: ((execution: NdExecution) => void) | undefined
+		const first = new Promise<NdExecution>((resolve) => {
+			resolveFirst = resolve
+		})
+		runtime.issueSaved.mockImplementation(async (options: IssueOptions) =>
+			buildSession(options),
+		)
+		runtime.executeSaved.mockImplementation((options: ExecuteOptions) =>
+			options.session.eventId === 'congreso-tecnologia'
+				? first
+				: Promise.resolve(restoredExecution(options)),
+		)
+		render(<NubeAndinaAppWindow />)
+		await user.click(screen.getAllByRole('button', { name: 'Abrir evento' })[0])
+		await user.click(
+			screen.getByRole('button', { name: 'Volver a Mis eventos' }),
+		)
+		await waitFor(() => {
+			expect(screen.getByRole('heading', { name: 'Mis eventos' })).toBeTruthy()
+		})
+		await user.click(screen.getAllByRole('button', { name: 'Abrir evento' })[1])
+		await waitFor(() => {
+			expect(
+				screen.getByRole('heading', { name: 'Taller de seguridad digital' }),
+			).toBeTruthy()
+		})
+		resolveFirst?.(
+			restoredExecution({
+				id: 'NA-EX-001',
+				at: '2026-10-20T10:06:00.000Z',
+				session: buildSession({
+					form: {
+						sessionName: 'Congreso de tecnología',
+						track: 'security',
+						pageSize: 4,
+						template: 'basic',
+						theme: 'dark',
+					},
+					savedSessions: [],
+					at: '2026-10-20T10:05:00.000Z',
+					eventId: 'congreso-tecnologia',
+				}),
+				revision: ND_INITIAL_REVISION,
+				savedSessions: [],
+			}),
+		)
+		await new Promise((resolve) => setTimeout(resolve, 0))
+		expect(
+			screen.getByRole('heading', { name: 'Taller de seguridad digital' }),
+		).toBeTruthy()
+		expect(
+			screen.queryByRole('heading', { name: 'Congreso de tecnología' }),
+		).toBeNull()
+	})
+
+	it('does not show a failed or stopped service as a successful recovery', async () => {
 		runtime.snapshot = snapshot({ serviceStatus: 'stopped' })
 		render(<NubeAndinaAppWindow />)
 		expect(
@@ -337,11 +475,119 @@ describe('NubeAndinaAppWindow', () => {
 			),
 		).toBeTruthy()
 		for (const button of screen.getAllByRole('button', {
-			name: 'Retomar sesión',
+			name: 'Abrir evento',
 		}))
 			expect(button).toHaveProperty('disabled', true)
+		cleanup()
+
+		runtime.snapshot = snapshot()
+		installEngineMock()
+		runtime.executeSaved.mockResolvedValueOnce({
+			...restoredExecution({
+				id: 'NA-EX-001',
+				at: '2026-10-20T10:06:00.000Z',
+				session: buildSession({
+					form: {
+						sessionName: 'Congreso de tecnología',
+						track: 'security',
+						pageSize: 4,
+						template: 'basic',
+						theme: 'dark',
+					},
+					savedSessions: [],
+					at: '2026-10-20T10:05:00.000Z',
+					eventId: 'congreso-tecnologia',
+				}),
+				revision: ND_INITIAL_REVISION,
+				savedSessions: [],
+			}),
+			id: 'NA-EX-REJECTED',
+			status: 'rejected',
+			reason: 'integrity',
+			after: initialPublished(),
+		})
+		const user = userEvent.setup()
+		render(<NubeAndinaAppWindow />)
+		await user.click(screen.getAllByRole('button', { name: 'Abrir evento' })[0])
+		await waitFor(() => {
+			expect(
+				screen.getByText(
+					'No se pudo recuperar tu vista de trabajo. Inténtalo de nuevo.',
+				),
+			).toBeTruthy()
+		})
 		expect(
-			screen.getByRole('button', { name: 'Guardar sesión' }),
-		).toHaveProperty('disabled', true)
+			screen.queryByRole('heading', { name: 'Actividades del evento' }),
+		).toBeNull()
+		expect(screen.queryByLabelText('Área')).toBeNull()
+		expect(
+			screen.queryByText('Continuaste donde dejaste tu trabajo.'),
+		).toBeNull()
+	})
+
+	it('keeps the most recent view when an earlier save resolves late', async () => {
+		runtime.snapshot = snapshot()
+		let resolveFirstIssue: ((session: NdSavedSession) => void) | undefined
+		const firstIssue = new Promise<NdSavedSession>((resolve) => {
+			resolveFirstIssue = resolve
+		})
+		let issueCall = 0
+		runtime.issueSaved.mockImplementation(async (options: IssueOptions) => {
+			issueCall += 1
+			if (issueCall === 2) {
+				const deferred = buildSession(options)
+				resolveFirstIssue?.(deferred)
+			}
+			return buildSession(options)
+		})
+		runtime.executeSaved.mockImplementation(async (options: ExecuteOptions) =>
+			restoredExecution(options),
+		)
+		const user = userEvent.setup()
+		render(<NubeAndinaAppWindow />)
+		await user.click(screen.getAllByRole('button', { name: 'Abrir evento' })[0])
+		await waitFor(() => {
+			expect(screen.getByLabelText('Área')).toBeTruthy()
+		})
+		runtime.issueSaved.mockImplementationOnce(async (options: IssueOptions) => {
+			issueCall += 1
+			const session = buildSession(options)
+			await firstIssue
+			return session
+		})
+		await user.selectOptions(screen.getByLabelText('Área'), 'design')
+		runtime.issueSaved.mockImplementation(async (options: IssueOptions) => {
+			issueCall += 1
+			return buildSession(options)
+		})
+		await user.selectOptions(
+			screen.getByLabelText('Resultados por página'),
+			'2',
+		)
+		resolveFirstIssue?.(
+			buildSession({
+				form: {
+					sessionName: 'Congreso de tecnología',
+					track: 'design',
+					pageSize: 4,
+					template: 'basic',
+					theme: 'dark',
+				},
+				savedSessions: runtime.snapshot?.state.savedSessions ?? [],
+				at: '2026-10-20T10:06:00.000Z',
+				eventId: 'congreso-tecnologia',
+			}),
+		)
+		await waitFor(() => {
+			const sessions = runtime.snapshot?.state.savedSessions ?? []
+			const latest = sessions.at(-1)
+			expect(
+				(latest?.session.data as { filters?: unknown } | undefined)?.filters,
+			).toEqual({ track: 'design', pageSize: 2 })
+		})
+		const sessions = runtime.snapshot?.state.savedSessions ?? []
+		expect(
+			sessions.filter((session) => session.eventId === 'congreso-tecnologia'),
+		).toHaveLength(2)
 	})
 })

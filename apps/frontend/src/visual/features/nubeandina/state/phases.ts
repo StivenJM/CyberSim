@@ -15,11 +15,12 @@ export const NUBEANDINA_PHASES: readonly {
 	},
 	{
 		name: 'Intervención',
-		description: 'Explica qué decidiste cambiar y por qué.',
+		description: 'Explica qué cambiaste y por qué.',
 	},
 	{
 		name: 'Comprobación',
-		description: 'Pulsa Comprobar intervención para revisar el estado actual.',
+		description:
+			'Comprueba si el servicio usa tus cambios y si se conserva la vista de trabajo.',
 	},
 	{
 		name: 'Entrega',

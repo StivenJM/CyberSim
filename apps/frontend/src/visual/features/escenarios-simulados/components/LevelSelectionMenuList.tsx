@@ -108,8 +108,7 @@ const RESUMEN_POR_SLUG: Record<string, string> = {
 	'bibliotecaviva-consultas-seguras': 'Préstamos ajenos en el historial',
 	'talentoandino-cargas-seguras': 'Archivos inesperados en el portal',
 	'andeanlogix-funciones-criticas': 'Cancelaciones sin explicación',
-	'nubeandina-sesiones-no-confiables':
-		'Cambios inesperados al retomar sesiones',
+	'nubeandina-sesiones-no-confiables': 'Cambios al recuperar vistas de trabajo',
 }
 
 // Título de una sola palabra por nodo. El título completo sigue en el panel.

@@ -1,30 +1,67 @@
+import type { NdServiceAction } from '@cybersim/exercises'
 import { useEffect, useRef, useState } from 'react'
 
 import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { toolRef } from '../../activity-registry/core/resources'
-import styles from '../../andinapay/styles/AndinaPay.module.css'
 import { useNubeAndinaCase } from '../hooks/useNubeAndinaCase'
+import styles from '../styles/NubeAndinaDespliegue.module.css'
+import type { NdDespliegueView } from '../windowRequests'
+import { NdRecordsView } from './NdRecordsView'
 
 type ServiceAction = 'start_service' | 'stop_service' | 'restart_service'
 
 const SERVICE_ACTIONS: Record<
 	ServiceAction,
-	{ readonly label: string; readonly confirmation: string }
+	{
+		readonly label: string
+		readonly confirmation: string
+		readonly action: NdServiceAction
+	}
 > = {
-	start_service: { label: 'Iniciar', confirmation: 'Servicio iniciado.' },
-	stop_service: { label: 'Detener', confirmation: 'Servicio detenido.' },
-	restart_service: { label: 'Reiniciar', confirmation: 'Servicio reiniciado.' },
+	start_service: {
+		label: 'Iniciar servicio',
+		confirmation: 'Servicio iniciado.',
+		action: 'start',
+	},
+	stop_service: {
+		label: 'Detener servicio',
+		confirmation: 'Servicio detenido.',
+		action: 'stop',
+	},
+	restart_service: {
+		label: 'Reiniciar servicio',
+		confirmation: 'Servicio reiniciado.',
+		action: 'restart',
+	},
 }
 
-export function NubeAndinaDespliegueWindow() {
+const TABS: readonly [NdDespliegueView, string][] = [
+	['servicio', 'Servicio'],
+	['registros', 'Registros'],
+]
+
+export function NubeAndinaDespliegueWindow({
+	view,
+	onViewChange,
+	notice: externalNotice,
+	onDismissNotice,
+}: {
+	readonly view?: NdDespliegueView
+	readonly onViewChange?: (view: NdDespliegueView) => void
+	readonly notice?: string
+	readonly onDismissNotice?: () => void
+} = {}) {
 	const { state, store } = useNubeAndinaCase()
 	const { escenario } = useEscenario()
 	const registry = useOptionalActivityRegistry()
+	const [localView, setLocalView] = useState<NdDespliegueView>('servicio')
 	const [operation, setOperation] = useState<ServiceAction | null>(null)
 	const busyRef = useRef(false)
 	const [notice, setNotice] = useState('')
 	const [error, setError] = useState('')
+	const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+	const activeView = view ?? localView
 	const savedRevisionId = state.savedRevision?.id ?? null
 	const readOnly =
 		state.artifactSubmitted ||
@@ -38,12 +75,37 @@ export function NubeAndinaDespliegueWindow() {
 		if (savedRevisionId) setNotice('')
 	}, [savedRevisionId])
 
+	const selectView = (next: NdDespliegueView) => {
+		if (view === undefined) setLocalView(next)
+		onViewChange?.(next)
+	}
+
+	const moveTab = (currentIndex: number, key: string) => {
+		if (
+			key !== 'ArrowRight' &&
+			key !== 'ArrowLeft' &&
+			key !== 'Home' &&
+			key !== 'End'
+		)
+			return false
+		let nextIndex = currentIndex
+		if (key === 'ArrowRight') nextIndex = (currentIndex + 1) % TABS.length
+		if (key === 'ArrowLeft')
+			nextIndex = (currentIndex - 1 + TABS.length) % TABS.length
+		if (key === 'Home') nextIndex = 0
+		if (key === 'End') nextIndex = TABS.length - 1
+		selectView(TABS[nextIndex][0])
+		tabRefs.current[nextIndex]?.focus()
+		return true
+	}
+
 	const controlService = async (kind: ServiceAction) => {
 		if (busyRef.current || readOnly) return
 		busyRef.current = true
 		setOperation(kind)
 		setNotice('')
 		setError('')
+		const action = SERVICE_ACTIONS[kind].action
 		try {
 			const before = store.getSnapshot().state.appliedRevision
 			await store.run({ kind })
@@ -67,13 +129,16 @@ export function NubeAndinaDespliegueWindow() {
 				)
 			}
 		} catch {
-			const what =
-				kind === 'restart_service'
-					? 'reiniciar'
-					: kind === 'start_service'
-						? 'iniciar'
-						: 'detener'
-			setError(`No se pudo ${what} el servicio. Inténtalo de nuevo.`)
+			try {
+				await store.run({
+					kind: 'record_service_operation',
+					action,
+					outcome: 'error',
+				})
+			} catch {
+				// El error original sigue siendo el que se comunica al usuario.
+			}
+			setError('No se pudo completar la operación. Inténtalo de nuevo.')
 		} finally {
 			busyRef.current = false
 			setOperation(null)
@@ -86,72 +151,160 @@ export function NubeAndinaDespliegueWindow() {
 			? 'En ejecución'
 			: 'Detenido'
 	const dotClass = restarting
-		? styles.serviceDotRestarting
+		? styles.statusDotRestarting
 		: running
-			? styles.serviceDotRunning
-			: styles.serviceDotStopped
+			? styles.statusDotRunning
+			: styles.statusDotStopped
+	const startPrimary = !running && !operation
+	const restartPrimary = running && Boolean(state.savedRevision)
 
 	return (
-		<div className={styles.windowPanel}>
-			<div className={styles.panel}>
-				<h3>Despliegue del servicio</h3>
-				<p className={styles.small}>
-					Al iniciar o reiniciar, el servicio carga los cambios guardados en
-					Visual Studio Code. Los borradores sin guardar se conservan.
-				</p>
-				<div className={styles.serviceCard}>
-					<div className={styles.serviceRow}>
-						<span
-							className={`${styles.serviceDot} ${dotClass}`}
-							aria-hidden="true"
-						/>
-						<strong>Servicio de NubeAndina</strong>
-						<span className={styles.meta} role="status">
-							{statusLabel}
-						</span>
+		<div className={styles.deploy} data-testid="nubeandina-despliegue">
+			<header className={styles.header}>
+				<h1>Despliegue</h1>
+				<p>Servicio de NubeAndina</p>
+			</header>
+
+			<div
+				className={styles.tabs}
+				role="tablist"
+				aria-label="Secciones de Despliegue"
+			>
+				{TABS.map(([id, label], index) => {
+					const active = activeView === id
+					return (
+						<button
+							key={id}
+							ref={(node) => {
+								tabRefs.current[index] = node
+							}}
+							type="button"
+							role="tab"
+							id={`nd-despliegue-tab-${id}`}
+							aria-selected={active}
+							aria-controls={`nd-despliegue-panel-${id}`}
+							tabIndex={active ? 0 : -1}
+							className={active ? styles.tabActive : styles.tab}
+							onClick={() => {
+								setError('')
+								selectView(id)
+							}}
+							onKeyDown={(event) => {
+								if (moveTab(index, event.key)) event.preventDefault()
+							}}
+						>
+							{label}
+						</button>
+					)
+				})}
+			</div>
+
+			<div className={styles.content}>
+				{externalNotice ? (
+					<div className={styles.legacyNotice} role="status">
+						<p>{externalNotice}</p>
+						{onDismissNotice ? (
+							<button type="button" onClick={onDismissNotice}>
+								Cerrar aviso
+							</button>
+						) : null}
 					</div>
-					{state.savedRevision ? (
-						<p role="status" className={styles.notice}>
-							Hay cambios guardados pendientes de cargar.
-						</p>
-					) : null}
-					{readOnly ? (
-						<p className={styles.small}>Este intento está en solo lectura.</p>
-					) : null}
-					{notice ? (
-						<p role="status" className={styles.notice}>
-							{notice}
-						</p>
-					) : null}
-					<div className={styles.actions}>
-						<button
-							type="button"
-							disabled={Boolean(operation) || readOnly || running}
-							onClick={() => void controlService('start_service')}
-						>
-							Iniciar
-						</button>
-						<button
-							type="button"
-							disabled={Boolean(operation) || readOnly || !running}
-							onClick={() => void controlService('stop_service')}
-						>
-							Detener
-						</button>
-						<button
-							type="button"
-							disabled={Boolean(operation) || readOnly}
-							onClick={() => void controlService('restart_service')}
-						>
-							Reiniciar
-						</button>
-					</div>
-					{error ? (
-						<p role="alert" className={styles.error}>
-							{error}
-						</p>
-					) : null}
-				</div>
+				) : null}
+
+				{activeView === 'servicio' ? (
+					<section
+						id="nd-despliegue-panel-servicio"
+						role="tabpanel"
+						aria-labelledby="nd-despliegue-tab-servicio"
+						className={styles.page}
+					>
+						<div className={styles.sectionHeading}>
+							<h2>Servicio de NubeAndina</h2>
+							<p>Controla el servicio y consulta su estado actual.</p>
+						</div>
+						<div className={styles.serviceSurface}>
+							<div className={styles.statusRow}>
+								<div className={styles.statusMain}>
+									<span
+										className={`${styles.statusDot} ${dotClass}`}
+										aria-hidden="true"
+									/>
+									<div className={styles.statusText}>
+										<span>Estado del servicio</span>
+										<strong role="status">{statusLabel}</strong>
+									</div>
+								</div>
+							</div>
+
+							{state.draftRevision ? (
+								<p className={styles.draftNotice}>
+									Hay cambios sin guardar en Visual Studio Code. Los borradores
+									no se aplican al servicio.
+								</p>
+							) : null}
+							{state.savedRevision ? (
+								<p role="status" className={styles.notice}>
+									Hay cambios guardados pendientes de aplicar.
+								</p>
+							) : null}
+							{readOnly ? (
+								<p className={styles.muted}>
+									Este intento está en solo lectura.
+								</p>
+							) : null}
+							{notice ? (
+								<p role="status" className={styles.successNotice}>
+									{notice}
+								</p>
+							) : null}
+
+							<div className={styles.serviceActions}>
+								<button
+									type="button"
+									className={
+										startPrimary ? styles.actionPrimary : styles.actionButton
+									}
+									disabled={Boolean(operation) || readOnly || running}
+									onClick={() => void controlService('start_service')}
+								>
+									Iniciar servicio
+								</button>
+								<button
+									type="button"
+									className={styles.actionButton}
+									disabled={Boolean(operation) || readOnly || !running}
+									onClick={() => void controlService('stop_service')}
+								>
+									Detener servicio
+								</button>
+								<button
+									type="button"
+									className={
+										restartPrimary ? styles.actionPrimary : styles.actionButton
+									}
+									disabled={Boolean(operation) || readOnly}
+									onClick={() => void controlService('restart_service')}
+								>
+									Reiniciar servicio
+								</button>
+							</div>
+
+							{error ? (
+								<p role="alert" className={styles.error}>
+									{error}
+								</p>
+							) : null}
+						</div>
+					</section>
+				) : (
+					<section
+						id="nd-despliegue-panel-registros"
+						role="tabpanel"
+						aria-labelledby="nd-despliegue-tab-registros"
+					>
+						<NdRecordsView state={state} />
+					</section>
+				)}
 			</div>
 		</div>
 	)

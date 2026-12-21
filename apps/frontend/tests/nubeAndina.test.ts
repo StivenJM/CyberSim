@@ -167,6 +167,61 @@ describe('NubeAndina local case store', () => {
 		])
 	})
 
+	it('records real service operations and accepts legacy snapshots without the log', async () => {
+		const { instance } = store()
+		await instance.run({ kind: 'stop_service' })
+		await instance.run({ kind: 'start_service' })
+		await instance.run({
+			kind: 'record_service_operation',
+			action: 'restart',
+			outcome: 'error',
+		})
+		expect(instance.getSnapshot().state.serviceOperations).toEqual([
+			{
+				id: 'SVC-1',
+				at: expect.any(String),
+				action: 'stop',
+				outcome: 'success',
+			},
+			{
+				id: 'SVC-2',
+				at: expect.any(String),
+				action: 'start',
+				outcome: 'success',
+			},
+			{
+				id: 'SVC-3',
+				at: expect.any(String),
+				action: 'restart',
+				outcome: 'error',
+			},
+		])
+		const legacyStorage = memory()
+		const legacyState: Partial<ReturnType<typeof createNubeAndinaCaseState>> = {
+			...createNubeAndinaCaseState(),
+		}
+		delete legacyState.serviceOperations
+		legacyStorage.setItem(
+			'legacy:nubeandina-service',
+			JSON.stringify({
+				state: {
+					...legacyState,
+					serviceStatus: 'stopped',
+				},
+				work: emptyNubeAndinaWork(),
+				revision: 1,
+				storageError: null,
+			}),
+		)
+		const legacy = createNubeAndinaStore(
+			'legacy:nubeandina-service',
+			legacyStorage,
+			{ requireServerConfirmation: false },
+		)
+		expect(legacy.getSnapshot().state.serviceStatus).toBe('stopped')
+		expect(legacy.getSnapshot().state.serviceOperations).toEqual([])
+	})
+
 	it('requires a draft to save and a saved revision without draft to apply', async () => {
 		const { instance } = store()
 		await expect(instance.run({ kind: 'save_revision' })).rejects.toThrow(

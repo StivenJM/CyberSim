@@ -480,7 +480,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 					seed.id * 100,
 					TipoDispositivo.WORKSTATION,
 					'PC de NubeAndina',
-					'Correo, NubeAndina y Visual Studio Code',
+					'Correo, NubeAndina, Visual Studio Code y Despliegue',
 					{ x: 0, y: 0, z: 0, rotacionY: 0 },
 					[redDeCaso],
 				),

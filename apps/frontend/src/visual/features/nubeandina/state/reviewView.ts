@@ -39,7 +39,7 @@ export interface NdVisibleReviewConditionResult {
 }
 
 export const ND_GUIDANCE_SESSION =
-	'Abre un evento, cambia su vista de actividades, vuelve a Mis eventos y ábrelo de nuevo. Comprueba si se conservó la vista que elegiste.'
+	'Después de aplicar tus cambios, abre un evento y comprueba si puedes continuar trabajando con la vista que habías elegido.'
 export const ND_CHECK_GUIDANCE = ND_GUIDANCE_SESSION
 export const ND_SERVICE_STOPPED_MESSAGE =
 	'El servicio está detenido. Puedes iniciarlo desde Despliegue.'

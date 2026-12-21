@@ -47,7 +47,6 @@ import {
 	subscribeBvWindowRequests,
 } from '../../bibliotecaviva/windowRequests'
 import { useECSSceneContext } from '../../escenarios-simulados/context/ECSSceneContext'
-import { NubeAndinaAdministracionWindow } from '../../nubeandina/components/NubeAndinaAdministracionWindow'
 import { NubeAndinaAppWindow } from '../../nubeandina/components/NubeAndinaAppWindow'
 import { NubeAndinaDespliegueWindow } from '../../nubeandina/components/NubeAndinaDespliegueWindow'
 import { NubeAndinaIcon } from '../../nubeandina/components/NubeAndinaIcon'
@@ -55,7 +54,7 @@ import { NubeAndinaMailWindow } from '../../nubeandina/components/NubeAndinaMail
 import { NubeAndinaVsCodeWindow } from '../../nubeandina/components/NubeAndinaVsCodeWindow'
 import {
 	consumeNdWindowRequest,
-	type NdAdministracionView,
+	type NdDespliegueView,
 	subscribeNdWindowRequests,
 } from '../../nubeandina/windowRequests'
 import ModalVPNCliente from '../../simulacion-redes/components/ModalVPNCliente'
@@ -199,7 +198,6 @@ type VentanaId =
 	| 'andeanlogixDespliegue'
 	| 'nubeandinaCorreo'
 	| 'nubeandinaPortal'
-	| 'nubeandinaAdministracion'
 	| 'nubeandinaVsCode'
 	| 'nubeandinaDespliegue'
 
@@ -237,8 +235,9 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		useState<TaAdministracionView>('files')
 	const [alDespliegueView, setAlDespliegueView] =
 		useState<AlDespliegueView>('servicio')
-	const [ndAdministracionView, setNdAdministracionView] =
-		useState<NdAdministracionView>('evidencias')
+	const [ndDespliegueView, setNdDespliegueView] =
+		useState<NdDespliegueView>('servicio')
+	const [ndDespliegueNotice, setNdDespliegueNotice] = useState('')
 	const ultimoClick = useRef<{ id: VentanaId; time: number } | null>(null)
 	const registry = useOptionalActivityRegistry()
 	const activeToolRef = useRef<VentanaId | null>(null)
@@ -585,18 +584,6 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				posicionInicial: { x: 50, y: 30 },
 			},
 			{
-				id: 'nubeandinaAdministracion',
-				titulo: 'Administración NubeAndina',
-				icono: <ClipboardList size={14} />,
-				contenido: (
-					<NubeAndinaAdministracionWindow
-						view={ndAdministracionView}
-						onViewChange={setNdAdministracionView}
-					/>
-				),
-				posicionInicial: { x: 55, y: 35 },
-			},
-			{
 				id: 'nubeandinaVsCode',
 				titulo: 'Visual Studio Code',
 				icono: (
@@ -614,7 +601,14 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 				id: 'nubeandinaDespliegue',
 				titulo: 'Despliegue',
 				icono: <Server size={14} />,
-				contenido: <NubeAndinaDespliegueWindow />,
+				contenido: (
+					<NubeAndinaDespliegueWindow
+						view={ndDespliegueView}
+						onViewChange={setNdDespliegueView}
+						notice={ndDespliegueNotice}
+						onDismissNotice={() => setNdDespliegueNotice('')}
+					/>
+				),
 				posicionInicial: { x: 70, y: 50 },
 			},
 		)
@@ -739,10 +733,11 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 		const openPending = () => {
 			const request = consumeNdWindowRequest()
 			if (!request) return
-			if (request.window === 'nubeandinaAdministracion') {
-				setNdAdministracionView(
-					request.view === 'registros' ? 'registros' : 'evidencias',
+			if (request.window === 'nubeandinaDespliegue') {
+				setNdDespliegueView(
+					request.view === 'registros' ? 'registros' : 'servicio',
 				)
+				setNdDespliegueNotice(request.notice ?? '')
 			}
 			abrirVentanaRef.current(request.window)
 		}
@@ -1408,22 +1403,6 @@ function Dispositivos({ embedded = false }: { embedded?: boolean }) {
 												<NubeAndinaIcon size={48} />
 											</div>
 											<span className={styles.iconoAppNombre}>NubeAndina</span>
-										</button>
-										<button
-											type="button"
-											className={`${styles.iconoApp} ${iconoSeleccionado === 'nubeandinaAdministracion' ? styles.iconoAppSeleccionado : ''}`}
-											data-app-id="nubeandinaAdministracion"
-											aria-label="Administración NubeAndina"
-											onClick={(e) =>
-												handleClickIcono(e, 'nubeandinaAdministracion')
-											}
-										>
-											<div className={styles.iconoAppImagen}>
-												<ClipboardList size={48} color="#c4d0df" />
-											</div>
-											<span className={styles.iconoAppNombre}>
-												Administración NubeAndina
-											</span>
 										</button>
 										<button
 											type="button"

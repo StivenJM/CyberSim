@@ -226,7 +226,7 @@ describe('NubeAndinaPartida', () => {
 		).toBeTruthy()
 		expect(
 			screen.getByText(
-				'En Correo está el aviso del incidente. En NubeAndina puedes abrir un evento y trabajar con sus actividades. Administración reúne las evidencias y los registros. Puedes editar el código en Visual Studio Code y poner los cambios en uso desde Despliegue.',
+				'En Correo está el aviso del incidente. En NubeAndina puedes consultar los eventos y continuar trabajando en ellos. En Despliegue puedes revisar el servicio y sus registros. El código está disponible en Visual Studio Code.',
 			),
 		).toBeTruthy()
 		const nav = screen.getByRole('navigation', {
@@ -245,13 +245,13 @@ describe('NubeAndinaPartida', () => {
 		).toBeGreaterThan(0)
 		expect(
 			screen.getByText(
-				'Guarda los cambios en Visual Studio Code y ponlos en uso desde Despliegue.',
+				'Guarda tus cambios en Visual Studio Code y ponlos en uso desde Despliegue.',
 			),
 		).toBeTruthy()
 		await user.click(within(nav).getByRole('button', { name: /Comprobación/ }))
 		expect(
 			screen.getAllByText(
-				'Abre un evento, cambia su vista de actividades, vuelve a Mis eventos y ábrelo de nuevo. Comprueba si se conservó la vista que elegiste.',
+				'Después de aplicar tus cambios, abre un evento y comprueba si puedes continuar trabajando con la vista que habías elegido.',
 			).length,
 		).toBeGreaterThan(0)
 		await user.click(within(nav).getByRole('button', { name: /Entrega/ }))
@@ -320,7 +320,7 @@ describe('NubeAndinaPartida', () => {
 		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
 		expect(
 			screen.getAllByText(
-				'Abre un evento, cambia su vista de actividades, vuelve a Mis eventos y ábrelo de nuevo. Comprueba si se conservó la vista que elegiste.',
+				'Después de aplicar tus cambios, abre un evento y comprueba si puedes continuar trabajando con la vista que habías elegido.',
 			).length,
 		).toBeGreaterThan(0)
 		expect(

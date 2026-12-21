@@ -11,7 +11,7 @@ export const NUBEANDINA_PHASES: readonly {
 	{
 		name: 'Investigación',
 		description:
-			'Explica qué crees que ocurrió y en qué observaciones te apoyas. Puedes cambiar tu diagnóstico si encuentras algo nuevo.',
+			'Revisa el aviso y los registros del servicio. Después, examina el código para explicar qué ocurrió y en qué información basas tu diagnóstico.',
 	},
 	{
 		name: 'Intervención',
@@ -20,7 +20,7 @@ export const NUBEANDINA_PHASES: readonly {
 	{
 		name: 'Comprobación',
 		description:
-			'Comprueba si el servicio usa tus cambios y si se conserva la vista de trabajo.',
+			'Revisa si el servicio usa tus cambios y si la vista de trabajo se conserva.',
 	},
 	{
 		name: 'Entrega',

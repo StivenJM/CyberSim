@@ -216,17 +216,17 @@ describe('NubeAndinaPartida', () => {
 		renderPartida()
 		expect(
 			screen.getByText(
-				'NubeAndina es una plataforma de gestión de eventos. Los organizadores pueden guardar una sesión de trabajo con sus filtros y preferencias, y retomarla más tarde con la misma vista.',
+				'NubeAndina es una plataforma que ayuda a los organizadores a gestionar eventos y sus actividades. Al volver a un evento, el portal recupera la vista de trabajo que la persona estaba utilizando.',
 			),
 		).toBeTruthy()
 		expect(
 			screen.getByText(
-				'Operaciones observó reinicios y cambios inesperados al retomar sesiones. Investiga qué ocurrió y recupera una forma confiable de retomar el trabajo guardado.',
+				'El equipo de operaciones detectó cambios inesperados al recuperar algunas vistas de trabajo. Investiga qué ocurrió y corrige el problema sin impedir que los organizadores continúen trabajando en sus eventos.',
 			),
 		).toBeTruthy()
 		expect(
 			screen.getByText(
-				'En Correo está el aviso. En NubeAndina puedes guardar y retomar sesiones. Administración reúne las evidencias y los registros. Puedes editar el código en Visual Studio Code y poner los cambios en uso desde Despliegue.',
+				'En Correo está el aviso del incidente. En NubeAndina puedes abrir un evento y trabajar con sus actividades. Administración reúne las evidencias y los registros. Puedes editar el código en Visual Studio Code y poner los cambios en uso desde Despliegue.',
 			),
 		).toBeTruthy()
 		const nav = screen.getByRole('navigation', {
@@ -240,12 +240,20 @@ describe('NubeAndinaPartida', () => {
 			screen.getByLabelText('Diagnóstico', { selector: 'textarea' }),
 		).toBeTruthy()
 		await user.click(within(nav).getByRole('button', { name: /Intervención/ }))
-		expect(screen.getByText('Explica qué cambiaste y por qué.')).toBeTruthy()
+		expect(
+			screen.getAllByText('Explica qué cambiaste y por qué.').length,
+		).toBeGreaterThan(0)
 		expect(
 			screen.getByText(
 				'Guarda los cambios en Visual Studio Code y ponlos en uso desde Despliegue.',
 			),
 		).toBeTruthy()
+		await user.click(within(nav).getByRole('button', { name: /Comprobación/ }))
+		expect(
+			screen.getAllByText(
+				'Abre un evento, cambia su vista de actividades, vuelve a Mis eventos y ábrelo de nuevo. Comprueba si se conservó la vista que elegiste.',
+			).length,
+		).toBeGreaterThan(0)
 		await user.click(within(nav).getByRole('button', { name: /Entrega/ }))
 		expect(
 			screen.getByText(
@@ -255,7 +263,7 @@ describe('NubeAndinaPartida', () => {
 		expect(screen.queryByText(/Versión en uso/)).toBeNull()
 	})
 
-	it('shows the three visible groups, automatic interruption evidence and the own-session guidance', async () => {
+	it('shows the visible conditions, automatic interruption evidence and the own-view guidance', async () => {
 		const baseState = {
 			...createNubeAndinaCaseState(),
 			appliedRevision: APPLIED,
@@ -277,20 +285,30 @@ describe('NubeAndinaPartida', () => {
 		})
 		expect(within(region).getByText('Cambios en uso')).toBeTruthy()
 		expect(
-			within(region).getByText('Una sesión propia conserva sus datos'),
+			within(region).getByText(
+				'Una vista de trabajo legítima se recupera correctamente',
+			),
 		).toBeTruthy()
 		expect(
-			within(region).getByText('Comprobación de la restauración'),
+			within(region).getByText('Recuperación de una vista legítima'),
 		).toBeTruthy()
-		expect(within(region).getAllByText('Cumple')).toHaveLength(3)
+		expect(
+			within(region).getByText('Rechazo de datos no válidos sin cambios'),
+		).toBeTruthy()
 		expect(
 			within(region).getByText(
-				'Tu sesión retomada: Programa del encuentro conservó sus datos.',
+				'Conservación del espacio ante una interrupción',
+			),
+		).toBeTruthy()
+		expect(within(region).getAllByText('Cumple')).toHaveLength(5)
+		expect(
+			within(region).getByText(
+				'Tu vista de trabajo recuperada: Vista de trabajo válida conservó sus datos.',
 			),
 		).toBeTruthy()
 		expect(
 			within(region).getByText(
-				'Comprobación automática: El espacio conservó sus datos al interrumpirse la comprobación.',
+				'Comprobación automática: el espacio conservó sus datos al interrumpirse la comprobación.',
 			),
 		).toBeTruthy()
 
@@ -301,15 +319,66 @@ describe('NubeAndinaPartida', () => {
 		renderPartida()
 		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
 		expect(
-			screen.getByText(
-				'Retoma una sesión de ejemplo en NubeAndina para ver qué datos recupera.',
-			),
-		).toBeTruthy()
+			screen.getAllByText(
+				'Abre un evento, cambia su vista de actividades, vuelve a Mis eventos y ábrelo de nuevo. Comprueba si se conservó la vista que elegiste.',
+			).length,
+		).toBeGreaterThan(0)
 		expect(
 			within(
 				screen.getByRole('navigation', { name: 'Actividades del expediente' }),
-			).getByText('2 de 3 condiciones cumplen'),
+			).getByText('4 de 5 condiciones cumplen'),
 		).toBeTruthy()
+	})
+
+	it('does not mark invalid or interrupted restoration as safe when the legitimate view works', async () => {
+		const baseState = {
+			...createNubeAndinaCaseState(),
+			appliedRevision: APPLIED,
+			revisions: [APPLIED],
+		}
+		const review = makeReview(baseState, {
+			invalid_sessions: 'not_met',
+			interrupted_restore: 'not_met',
+		})
+		runtime.snapshot = makeSnapshot({
+			state: {
+				...baseState,
+				executions: [sessionExecution()],
+				reviews: [review],
+			},
+		})
+		const user = userEvent.setup()
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		const region = screen.getByRole('region', {
+			name: 'Resultados de la revisión',
+		})
+		expect(
+			within(region).getByText('Recuperación de una vista legítima'),
+		).toBeTruthy()
+		expect(
+			within(region).getByText('Rechazo de datos no válidos sin cambios'),
+		).toBeTruthy()
+		expect(
+			within(region).getByText(
+				'Conservación del espacio ante una interrupción',
+			),
+		).toBeTruthy()
+		expect(within(region).getAllByText('Cumple')).toHaveLength(3)
+		expect(within(region).getAllByText('No cumple')).toHaveLength(2)
+		expect(
+			within(region).getByText(
+				'Comprobación automática: los datos no válidos produjeron cambios o recibieron permisos indebidos.',
+			),
+		).toBeTruthy()
+		expect(
+			within(region).getByText(
+				'Comprobación automática: la interrupción dejó cambios parciales en el espacio.',
+			),
+		).toBeTruthy()
+		expect(
+			screen.queryByText('Objetivo técnico de la intervención cumplido.'),
+		).toBeNull()
 	})
 
 	it('communicates service stopped, stale checks, tool failure and technical review failures', async () => {

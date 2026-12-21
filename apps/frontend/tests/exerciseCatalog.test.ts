@@ -172,9 +172,11 @@ describe('investigated exercise catalog', () => {
 		).toBe(true)
 
 		const nubeAndina = scenarioCatalog.getById(105)
-		expect(nubeAndina?.titulo).toBe('NubeAndina: cambios al retomar sesiones')
+		expect(nubeAndina?.titulo).toBe(
+			'NubeAndina: cambios al recuperar vistas de trabajo',
+		)
 		expect(nubeAndina?.descripcion).toBe(
-			'Operaciones reportó cambios inesperados al retomar sesiones. Investiga qué ocurrió y comprueba que las sesiones legítimas se puedan retomar.',
+			'Operaciones reportó cambios inesperados al recuperar vistas de trabajo. Investiga qué ocurrió y comprueba que las vistas legítimas se recuperen correctamente.',
 		)
 		expect(nubeAndina?.fases.map((phase) => phase.nombre)).toEqual([
 			'Encargo',

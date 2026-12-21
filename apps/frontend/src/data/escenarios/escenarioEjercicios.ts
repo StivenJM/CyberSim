@@ -85,9 +85,9 @@ const SEEDS: readonly ExerciseSeed[] = [
 		id: 105,
 		caseId: 'cwe-502-nubeandina',
 		slug: 'nubeandina-sesiones-no-confiables',
-		titulo: 'NubeAndina: cambios al retomar sesiones',
+		titulo: 'NubeAndina: cambios al recuperar vistas de trabajo',
 		descripcion:
-			'Operaciones reportó cambios inesperados al retomar sesiones. Investiga qué ocurrió y comprueba que las sesiones legítimas se puedan retomar.',
+			'Operaciones reportó cambios inesperados al recuperar vistas de trabajo. Investiga qué ocurrió y comprueba que las vistas legítimas se recuperen correctamente.',
 		zona: 'NubeAndina · Gestión de eventos',
 		dispositivo: 'PC de NubeAndina',
 		fases: NUBEANDINA_PHASES.map((phase) => phase.name),

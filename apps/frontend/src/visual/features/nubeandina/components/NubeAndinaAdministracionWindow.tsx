@@ -13,6 +13,11 @@ import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { useAnnotationTarget } from '../../activity-registry/annotationTarget'
 import { ndSampleRef } from '../activity'
+import {
+	ND_EVENT_AREA_LABELS,
+	type NdEventArea,
+	ndEventById,
+} from '../data/events'
 import { executeNdSample, nextExecutionId } from '../engine'
 import { useNubeAndinaCase } from '../hooks/useNubeAndinaCase'
 import { useNubeAndinaSeeds } from '../hooks/useNubeAndinaSeeds'
@@ -38,34 +43,34 @@ const CHECK_OPTIONS: readonly {
 }[] = [
 	{
 		id: 'legit',
-		label: 'Recuperación de preferencias legítima',
+		label: 'Recuperación de vista de trabajo legítima',
 		description:
-			'Retoma una sesión válida sobre una copia y observa qué preferencias recupera.',
+			'Recupera una vista de trabajo válida sobre una copia y observa qué datos conserva.',
 	},
 	{
 		id: 'reject',
 		label: 'Rechazo con el espacio intacto',
 		description:
-			'Intenta retomar una sesión vencida sobre una copia y observa si el espacio queda intacto.',
+			'Intenta recuperar una vista de trabajo vencida sobre una copia y observa si el espacio queda intacto.',
 	},
 	{
 		id: 'interrupt',
 		label: 'Interrupción benigna',
 		description:
-			'Simula una interrupción durante la restauración y observa si el espacio permanece intacto.',
+			'Simula una interrupción durante la recuperación y observa si el espacio permanece intacto.',
 	},
 ]
 
 const EVIDENCE_NAMES: Readonly<Record<string, string>> = {
-	S01: 'Sesión de trabajo válida',
-	S02: 'Sesión con otra área y plantilla',
+	S01: 'Vista de trabajo válida',
+	S02: 'Vista de trabajo con otra área',
 	S03: 'Solicitud con efecto de permisos',
-	S04: 'Sesión que declara cambios al retomarse',
-	S05: 'Sesión de otra organización',
-	S06: 'Sesión con vigencia anterior',
-	S07: 'Sesión extensa con nota larga',
+	S04: 'Vista de trabajo que declara cambios al recuperarse',
+	S05: 'Vista de trabajo de otra organización',
+	S06: 'Vista de trabajo con vigencia anterior',
+	S07: 'Vista de trabajo extensa con nota larga',
 	S08: 'Copia con autenticador alterado',
-	S09: 'Sesión con autenticador de otro documento',
+	S09: 'Vista de trabajo con autenticador de otro documento',
 }
 
 const EVIDENCE_DATE: Readonly<Record<string, string | null>> = {
@@ -120,13 +125,34 @@ function staticFields(sample: NdDocument): readonly [string, string][] {
 			data.owner === 'org-8' ? 'Otra organización' : 'Organización principal',
 		])
 	}
-	if (filters?.track !== undefined) rows.push(['Área', String(filters.track)])
+	if (filters?.track !== undefined)
+		rows.push([
+			'Área',
+			typeof filters.track === 'string' &&
+			Object.hasOwn(ND_EVENT_AREA_LABELS, filters.track)
+				? ND_EVENT_AREA_LABELS[filters.track as NdEventArea]
+				: String(filters.track),
+		])
 	if (filters?.pageSize !== undefined)
 		rows.push(['Resultados por página', String(filters.pageSize)])
 	if (data.template !== undefined)
-		rows.push(['Plantilla', String(data.template)])
+		rows.push([
+			'Plantilla',
+			data.template === 'basic'
+				? 'Básica'
+				: data.template === 'report'
+					? 'Informe'
+					: String(data.template),
+		])
 	if (preferences?.theme !== undefined)
-		rows.push(['Tema', String(preferences.theme)])
+		rows.push([
+			'Tema',
+			preferences.theme === 'light'
+				? 'Claro'
+				: preferences.theme === 'dark'
+					? 'Oscuro'
+					: String(preferences.theme),
+		])
 	rows.push(['Extensiones', String(extensions.length)])
 	return rows
 }
@@ -149,10 +175,10 @@ function historicalObservation(
 		execution.status === 'rejected' ||
 		execution.status === 'technical_error'
 	) {
-		observations.push('Error al retomar la sesión')
+		observations.push('Error al recuperar la vista de trabajo')
 	}
 	if (observations.length === 0 && execution.status === 'ok') {
-		observations.push('Sesión válida retomada')
+		observations.push('Vista de trabajo válida recuperada')
 	}
 	return observations
 }
@@ -166,7 +192,7 @@ function executionTitle(execution: NdExecution): string {
 			? 'Restauración interrumpida'
 			: 'Restauración rechazada'
 	}
-	return 'Sesión retomada'
+	return 'Vista de trabajo recuperada'
 }
 
 function executionEvidenceName(
@@ -178,8 +204,8 @@ function executionEvidenceName(
 			entry.id === execution.fixtureId || entry.id === execution.sessionRef,
 	)
 	if (saved) return saved.sessionName?.trim() || saved.label
-	if (execution.fixtureId === 'S01') return 'Programa del encuentro'
-	if (execution.fixtureId === 'S02') return 'Sesión de diseño'
+	if (execution.fixtureId === 'S01') return 'Vista de trabajo válida'
+	if (execution.fixtureId === 'S02') return 'Vista de trabajo con otra área'
 	return evidenceName(execution.fixtureId)
 }
 
@@ -315,9 +341,9 @@ export function NubeAndinaAdministracionWindow({
 			entries.push({
 				key: `saved:${session.id}`,
 				at: session.savedAt,
-				title: 'Sesión guardada',
+				title: 'Vista de trabajo guardada',
 				name: session.sessionName?.trim() || session.label,
-				result: 'Guardada',
+				result: session.eventId ? 'Guardada' : 'Registro anterior',
 				order: order++,
 				savedSession: session,
 			})
@@ -546,8 +572,8 @@ export function NubeAndinaAdministracionWindow({
 							type="search"
 							value={query}
 							onChange={(event) => setQuery(event.target.value)}
-							placeholder="Buscar sesión o evento"
-							aria-label="Buscar sesión o evento"
+							placeholder="Buscar evento o vista de trabajo"
+							aria-label="Buscar evento o vista de trabajo"
 						/>
 					</div>
 					{filteredTimeline.length === 0 ? (
@@ -588,6 +614,11 @@ export function NubeAndinaAdministracionWindow({
 													</p>
 													<p className={styles.muted}>
 														{entry.name} · {ndDate(entry.savedSession.savedAt)}
+													</p>
+													<p className={styles.muted}>
+														{entry.savedSession.eventId
+															? `Evento: ${ndEventById(entry.savedSession.eventId)?.name ?? entry.savedSession.eventId}`
+															: 'Registro anterior al rediseño; sin evento asociado.'}
 													</p>
 												</div>
 											) : null}

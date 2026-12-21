@@ -22,6 +22,7 @@ import { NUBEANDINA_PHASES } from '../state/phases'
 import {
 	buildNdVisibleReview,
 	ND_CHECK_FAILED_MESSAGE,
+	ND_CHECK_GUIDANCE,
 	ND_SERVICE_STOPPED_MESSAGE,
 	ND_STALE_MESSAGE,
 	ND_TECHNICAL_SCOPE_NOTE,
@@ -37,11 +38,14 @@ const ALLOWED_TYPES: Record<CaseDeliverableKind, readonly ActivityNoteType[]> =
 		report: ['observation', 'action'],
 	}
 
+const COMPANY_INTRO =
+	'NubeAndina es una plataforma que ayuda a los organizadores a gestionar eventos y sus actividades. Al volver a un evento, el portal recupera la vista de trabajo que la persona estaba utilizando.'
+
 const INTRO_TEXT =
-	'Operaciones observó reinicios y cambios inesperados al retomar sesiones. Investiga qué ocurrió y recupera una forma confiable de retomar el trabajo guardado.'
+	'El equipo de operaciones detectó cambios inesperados al recuperar algunas vistas de trabajo. Investiga qué ocurrió y corrige el problema sin impedir que los organizadores continúen trabajando en sus eventos.'
 
 const RESOURCES_TEXT =
-	'En Correo está el aviso. En NubeAndina puedes guardar y retomar sesiones. Administración reúne las evidencias y los registros. Puedes editar el código en Visual Studio Code y poner los cambios en uso desde Despliegue.'
+	'En Correo está el aviso del incidente. En NubeAndina puedes abrir un evento y trabajar con sus actividades. Administración reúne las evidencias y los registros. Puedes editar el código en Visual Studio Code y poner los cambios en uso desde Despliegue.'
 
 const DECISION_FOOTER =
 	'Guarda los cambios en Visual Studio Code y ponlos en uso desde Despliegue.'
@@ -313,11 +317,7 @@ export default function NubeAndinaPartida() {
 			<header className={styles.intro}>
 				<p className={styles.eyebrow}>NubeAndina · Respuesta a incidentes</p>
 				<h1>NubeAndina</h1>
-				<p>
-					NubeAndina es una plataforma de gestión de eventos. Los organizadores
-					pueden guardar una sesión de trabajo con sus filtros y preferencias, y
-					retomarla más tarde con la misma vista.
-				</p>
+				<p>{COMPANY_INTRO}</p>
 				<p>{INTRO_TEXT}</p>
 				<details>
 					<summary>Recursos del caso</summary>
@@ -482,6 +482,9 @@ export default function NubeAndinaPartida() {
 
 					{selected === 3 ? (
 						<div className={styles.form}>
+							{!presented ? (
+								<p className={styles.meta}>{ND_CHECK_GUIDANCE}</p>
+							) : null}
 							<button
 								type="button"
 								disabled={

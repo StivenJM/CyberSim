@@ -55,7 +55,7 @@ function permissionLabel(role: NdPublished['role']): string {
 }
 
 export function ndExecutionResultLabel(status: NdExecution['status']): string {
-	if (status === 'ok') return 'Sesión retomada'
+	if (status === 'ok') return 'Vista de trabajo recuperada'
 	if (status === 'rejected') return 'Restauración rechazada'
 	return 'No se pudo comprobar la restauración'
 }
@@ -80,7 +80,7 @@ export function ndExecutionObservation(
 			? 'Restauración interrumpida'
 			: 'Restauración rechazada'
 	}
-	if (execution.status === 'ok') return 'Sesión retomada'
+	if (execution.status === 'ok') return 'Vista de trabajo recuperada'
 	return null
 }
 
@@ -301,7 +301,7 @@ export function NdExecutionRow({
 		>
 			<span className={styles.entryTime}>{ndDate(execution.at)}</span>
 			<span className={styles.entryTitle}>
-				{name?.trim() || 'Sesión de trabajo'}
+				{name?.trim() || 'Vista de trabajo'}
 			</span>
 			<span
 				className={

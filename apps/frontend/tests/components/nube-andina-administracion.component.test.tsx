@@ -206,14 +206,14 @@ describe('NubeAndinaAdministracionWindow', () => {
 			screen.getByText('Selecciona una evidencia para ver qué ocurrió.'),
 		).toBeTruthy()
 		expect(
-			screen.getByText('Sesión que declara cambios al retomarse'),
+			screen.getByText('Vista de trabajo que declara cambios al recuperarse'),
 		).toBeTruthy()
 		expect(screen.queryByText('Ver datos decodificados')).toBeNull()
 		expect(screen.queryByText(/Representación recibida/)).toBeNull()
 
 		await user.click(
 			screen.getByRole('button', {
-				name: /Sesión que declara cambios al retomarse/,
+				name: /Vista de trabajo que declara cambios al recuperarse/,
 			}),
 		)
 		const card = screen.getByRole('heading', {
@@ -222,7 +222,9 @@ describe('NubeAndinaAdministracionWindow', () => {
 		expect(card).toBeTruthy()
 		expect(screen.getByText('Cambio de permisos observado')).toBeTruthy()
 		expect(screen.getByText('Cambio de preferencias observado')).toBeTruthy()
-		expect(screen.getByText('Error al retomar la sesión')).toBeTruthy()
+		expect(
+			screen.getByText('Error al recuperar la vista de trabajo'),
+		).toBeTruthy()
 		expect(screen.getByRole('heading', { name: 'Vista previa' })).toBeTruthy()
 		expect(screen.getByText('Datos técnicos')).toBeTruthy()
 		expect(screen.queryByText(/Representación recibida/)).toBeNull()
@@ -287,7 +289,7 @@ describe('NubeAndinaAdministracionWindow', () => {
 		).toBeTruthy()
 		expect(
 			screen.getByText(
-				'Retoma una sesión válida sobre una copia y observa qué preferencias recupera.',
+				'Recupera una vista de trabajo válida sobre una copia y observa qué datos conserva.',
 			),
 		).toBeTruthy()
 
@@ -310,7 +312,7 @@ describe('NubeAndinaAdministracionWindow', () => {
 		)
 		expect(
 			screen.getByText(
-				'Simula una interrupción durante la restauración y observa si el espacio permanece intacto.',
+				'Simula una interrupción durante la recuperación y observa si el espacio permanece intacto.',
 			),
 		).toBeTruthy()
 		await user.click(
@@ -354,7 +356,9 @@ describe('NubeAndinaAdministracionWindow', () => {
 		)
 		expect(screen.getByLabelText('Tipo de evento')).toBeTruthy()
 		expect(screen.getByLabelText('Evidencia')).toBeTruthy()
-		expect(screen.getByPlaceholderText('Buscar sesión o evento')).toBeTruthy()
+		expect(
+			screen.getByPlaceholderText('Buscar evento o vista de trabajo'),
+		).toBeTruthy()
 		expect(screen.queryByText('Todas las revisiones')).toBeNull()
 		expect(
 			screen.queryByText(
@@ -362,11 +366,20 @@ describe('NubeAndinaAdministracionWindow', () => {
 			),
 		).toBeNull()
 		const rows = screen.getAllByRole('listitem')
-		expect(rows[0]?.textContent).toContain('Sesión guardada')
+		expect(rows[0]?.textContent).toContain('Vista de trabajo guardada')
 		expect(rows[0]?.textContent).toContain('Programa del encuentro')
+		expect(rows[0]?.textContent).toContain('Registro anterior')
 		expect(rows[0]?.textContent).not.toContain('SAVED-1')
 		expect(rows[1]?.textContent).toContain('Restauración interrumpida')
 		expect(rows[1]?.textContent).not.toContain('NA-EX-2')
+		await user.click(
+			within(rows[0]).getByRole('button', { name: 'Ver detalles' }),
+		)
+		expect(
+			within(rows[0]).getByText(
+				'Registro anterior al rediseño; sin evento asociado.',
+			),
+		).toBeTruthy()
 		await user.click(
 			within(rows[1]).getByRole('button', { name: 'Ver detalles' }),
 		)

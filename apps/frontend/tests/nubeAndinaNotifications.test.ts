@@ -61,7 +61,7 @@ describe('nubeAndina notification facts', () => {
 		expect(ids(unread)).toEqual(['nd:notice'])
 		expect(unread[0]).toMatchObject({
 			title: 'Nuevo mensaje de Operaciones',
-			text: 'Operaciones dejó un aviso sobre cambios inesperados al retomar sesiones. Puedes leerlo en Correo, en el PC de NubeAndina.',
+			text: 'Operaciones dejó un aviso sobre cambios inesperados al recuperar vistas de trabajo. Puedes leerlo en Correo, en el PC de NubeAndina.',
 			tone: 'pending',
 			pending: true,
 		})
@@ -89,7 +89,7 @@ describe('nubeAndina notification facts', () => {
 			),
 		).toMatchObject({
 			title: 'Herramientas del caso',
-			text: 'Puedes comparar los registros del incidente con lo que ocurre al retomar una sesión propia. El código del servicio está en Visual Studio Code.',
+			text: 'Puedes comparar los registros del incidente con lo que ocurre al abrir un evento y recuperar su vista de trabajo. El código del servicio está en Visual Studio Code.',
 			tone: 'pending',
 		})
 		const routine = snapshot({
@@ -144,7 +144,7 @@ describe('nubeAndina notification facts', () => {
 			applied.find((fact) => fact.id === 'nd:change-applied:R1'),
 		).toMatchObject({
 			title: 'Cambios en uso',
-			text: 'El servicio ya usa tus cambios. Puedes retomar una sesión en NubeAndina y revisar qué ocurrió en Comprobación.',
+			text: 'El servicio ya usa tus cambios. Puedes volver a abrir un evento y comprobar si se conserva tu vista de trabajo.',
 			tone: 'confirmed',
 		})
 
@@ -257,10 +257,10 @@ describe('nubeAndina notification facts', () => {
 		const incident = ND_MAIL.find((mail) => mail.id === ND_INCIDENT_MAIL_ID)
 		expect(incident).toMatchObject({
 			sender: 'Camila Torres · Operaciones',
-			subject: 'Cambios inesperados al retomar sesiones de trabajo',
+			subject: 'Cambios inesperados al recuperar vistas de trabajo',
 			date: '2026-10-20T09:40:00Z',
 			preview:
-				'Operaciones reportó reinicios y cambios de permisos al retomar sesiones.',
+				'Operaciones reportó reinicios y cambios de permisos al recuperar vistas de trabajo.',
 			attachments: [
 				{
 					name: 'Resumen de operaciones.txt',
@@ -270,7 +270,7 @@ describe('nubeAndina notification facts', () => {
 		})
 		expect(ND_NOTICE_TITLE).toBe('Nuevo mensaje de Operaciones')
 		expect(ND_NOTICE_BODY).toBe(
-			'Operaciones dejó un aviso sobre cambios inesperados al retomar sesiones. Puedes leerlo en Correo, en el PC de NubeAndina.',
+			'Operaciones dejó un aviso sobre cambios inesperados al recuperar vistas de trabajo. Puedes leerlo en Correo, en el PC de NubeAndina.',
 		)
 	})
 })

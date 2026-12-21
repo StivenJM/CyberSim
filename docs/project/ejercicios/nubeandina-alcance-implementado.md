@@ -101,7 +101,7 @@ Fecha de ejecución: 2026-12-21. Comandos locales ejecutados sobre el árbol fin
 - `pnpm exec biome check --write` sobre los archivos modificados y `pnpm lint`: 844 archivos, sin diagnósticos.
 - `pnpm typecheck`: 5 paquetes, sin errores.
 - `pnpm test:unit`: `@cybersim/scenario-contract` 4 archivos / 27 pruebas; `@cybersim/exercises` 15 / 241; `@cybersim/attempt-ledger` 3 / 30; backend 11 / 82; frontend 36 / 278.
-- `pnpm test:components`: 36 archivos / 182 pruebas; 35 archivos y 179 pruebas pasan, incluidas todas las de NubeAndina. El archivo `andean-logix-partida.component.test.tsx` conserva 3 fallos ajenos a este cambio (`Actividad realizada` y mensajes no presentes en el código de AndeanLogix del commit base), ya observables sin modificar AndeanLogix.
+- `pnpm test:components`: 36 archivos / 183 pruebas; 35 archivos y 180 pruebas pasan, incluidas todas las de NubeAndina. El archivo `andean-logix-partida.component.test.tsx` conserva 3 fallos ajenos a este cambio (`Actividad realizada` y mensajes no presentes en el código de AndeanLogix del commit base), ya observables sin modificar AndeanLogix.
 - `pnpm test:infra`: 7 pruebas; `pnpm test:integration:safety`: 3 pruebas.
 - `pnpm test:integration:fast`: frontend 2 archivos / 11 pruebas; backend 6 / 54.
 - `pnpm test:integration` (`node infra/integration/run.mjs`): `passed` en 27 517 ms (`withinTarget: true`; presupuesto 180 s, objetivo 120 s; aprovisionamiento 3 403 ms), backend 65 pruebas y frontend 11.

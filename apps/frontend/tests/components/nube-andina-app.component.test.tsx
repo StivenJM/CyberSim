@@ -525,6 +525,40 @@ describe('NubeAndinaAppWindow', () => {
 		).toBeNull()
 	})
 
+	it('reports a failed save and lets the organizer retry it', async () => {
+		runtime.snapshot = snapshot()
+		installEngineMock()
+		const user = userEvent.setup()
+		render(<NubeAndinaAppWindow />)
+		await user.click(screen.getAllByRole('button', { name: 'Abrir evento' })[0])
+		await waitFor(() => {
+			expect(screen.getByLabelText('Área')).toBeTruthy()
+		})
+		runtime.issueSaved.mockRejectedValueOnce(new Error('save failed'))
+		await user.selectOptions(
+			screen.getByLabelText('Resultados por página'),
+			'2',
+		)
+		await waitFor(() => {
+			expect(
+				screen.getByText(
+					'No se pudo guardar tu vista de trabajo. Inténtalo de nuevo.',
+				),
+			).toBeTruthy()
+		})
+		expect(screen.queryByText('Vista de trabajo guardada.')).toBeNull()
+		await user.click(screen.getByRole('button', { name: 'Reintentar' }))
+		await waitFor(() => {
+			expect(screen.getByText('Vista de trabajo guardada.')).toBeTruthy()
+		})
+		expect(runtime.issueSaved).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				eventId: 'congreso-tecnologia',
+				form: expect.objectContaining({ pageSize: 2 }),
+			}),
+		)
+	})
+
 	it('keeps the most recent view when an earlier save resolves late', async () => {
 		runtime.snapshot = snapshot()
 		let resolveFirstIssue: ((session: NdSavedSession) => void) | undefined

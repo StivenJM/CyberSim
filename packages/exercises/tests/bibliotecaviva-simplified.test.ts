@@ -462,23 +462,10 @@ describe('simplified BibliotecaViva single closure', () => {
 			reviews: [] as BvReview[],
 		}
 		const review = reviewFor(state)
-		const withReview = {
-			...baseSnapshot(),
-			state: { ...state, reviews: [review] },
-			work: { ...emptyBibliotecaVivaWork(), reportDraft: 'Informe final.' },
-		}
-		const prepared = prepareBibliotecaVivaSnapshot({
-			snapshot: withReview,
-			checkpoint: 'report',
-			serverRevision: 2,
-			storedAt: '2026-10-26T10:30:00-05:00',
-			createPort: createPortFactory,
-			flow: BV_FLOW_VERSION,
-		})
-		expect(prepared.snapshot.state.reviews).toEqual([review])
-
 		const incidentReview: BvReview = {
 			...review,
+			reviewId: 'review-2',
+			revision: 2,
 			conditions: review.conditions.map((condition, index) =>
 				index === 1
 					? {
@@ -498,21 +485,24 @@ describe('simplified BibliotecaViva single closure', () => {
 				},
 			],
 		}
-		const preserved = prepareBibliotecaVivaSnapshot({
-			snapshot: {
-				...withReview,
-				state: { ...state, reviews: [incidentReview] },
-			},
+		const withReview = {
+			...baseSnapshot(),
+			state: { ...state, reviews: [review, incidentReview] },
+			work: { ...emptyBibliotecaVivaWork(), reportDraft: 'Informe final.' },
+		}
+		const prepared = prepareBibliotecaVivaSnapshot({
+			snapshot: withReview,
 			checkpoint: 'report',
 			serverRevision: 2,
 			storedAt: '2026-10-26T10:30:00-05:00',
 			createPort: createPortFactory,
 			flow: BV_FLOW_VERSION,
 		})
-		expect(preserved.snapshot.state.reviews[0]?.conditions[1]?.status).toBe(
+		expect(prepared.snapshot.state.reviews).toEqual([review, incidentReview])
+		expect(prepared.snapshot.state.reviews[1]?.conditions[1]?.status).toBe(
 			'incident',
 		)
-		expect(preserved.snapshot.state.reviews[0]?.incidents[0]?.source).toBe(
+		expect(prepared.snapshot.state.reviews[1]?.incidents[0]?.source).toBe(
 			'client',
 		)
 

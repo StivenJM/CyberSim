@@ -763,6 +763,10 @@ function validateBvReviews(
 	state: BibliotecaVivaCaseState,
 	createPort: BvSqlPortFactory,
 ): void {
+	const evaluations = new Map<
+		string,
+		ReturnType<typeof evaluateBibliotecaVivaReview>
+	>()
 	for (const review of reviews) {
 		const applied = knownRevision(
 			state,
@@ -783,14 +787,24 @@ function validateBvReviews(
 				bvReviewConfigurationSignature(applied, review.savedRevisionId),
 			'La identidad de la configuración revisada no coincide.',
 		)
-		const expected = evaluateBibliotecaVivaReview(
-			applied.config,
-			review.appliedRevisionId,
-			review.savedRevisionId,
-			createPort,
-			'server',
+		const cacheKey = [
+			applied.id,
+			review.savedRevisionId ?? '',
 			review.verifierVersion,
-		)
+			review.configurationSignature,
+		].join('\u0000')
+		let expected = evaluations.get(cacheKey)
+		if (!expected) {
+			expected = evaluateBibliotecaVivaReview(
+				applied.config,
+				review.appliedRevisionId,
+				review.savedRevisionId,
+				createPort,
+				'server',
+				review.verifierVersion,
+			)
+			evaluations.set(cacheKey, expected)
+		}
 		expected.conditions.forEach((expectedCondition, index) => {
 			const stored = review.conditions[index]
 			if (stored.status === 'incident') return

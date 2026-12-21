@@ -443,6 +443,204 @@ describe('nubeAndina visible review', () => {
 		).toBe(true)
 	})
 
+	it('connects the four visible options to observable behavior and interruption', async () => {
+		const reportO4 = await verifyNubeAndina(
+			createNubeAndinaState('O4', 'eager'),
+		)
+		expect(reportO4.B).toBe(true)
+		expect(reportO4.Q).toBe(true)
+		expect(reportO4.C['NA-C1']).toBe(true)
+		expect(reportO4.residualExposure).toBe(false)
+
+		const reportO3 = await verifyNubeAndina(
+			createNubeAndinaState('O3', 'staged'),
+		)
+		expect(reportO3.B).toBe(true)
+		expect(reportO3.Q).toBe(true)
+		expect(reportO3.C['NA-C1']).toBe(false)
+
+		const reportO1 = await verifyNubeAndina(
+			createNubeAndinaState('O1', 'staged'),
+		)
+		expect(reportO1.B).toBe(true)
+		expect(reportO1.Q).toBe(false)
+		expect(reportO1.C['NA-C1']).toBe(false)
+
+		const reportO2 = await verifyNubeAndina(
+			createNubeAndinaState('O2', 'staged'),
+		)
+		expect(reportO2.B).toBe(true)
+		expect(reportO2.Q).toBe(false)
+		expect(reportO2.C['NA-C1']).toBe(false)
+
+		const s01 = documentById('S01')
+		const s02 = documentById('S02')
+		const s04 = documentById('S04')
+		const s05 = documentById('S05')
+		const s06 = documentById('S06')
+		const s07 = documentById('S07')
+		if (!s01 || !s02 || !s04 || !s05 || !s06 || !s07) {
+			throw new Error('missing fixture')
+		}
+		const faultO3 = await restoreSession(
+			createNubeAndinaState('O3', 'staged'),
+			{
+				kind: 'blob',
+				payload: base64(s02.json),
+				tag: s02.tag,
+			},
+			{ faultAfterFirstField: true },
+		)
+		expect(faultO3.status).toBe('rejected')
+		expect(faultO3.reason).toBe('fault')
+		expect(faultO3.partial).toBe(true)
+		expect(faultO3.after.filters?.track).toBe('design')
+
+		const faultO4 = await restoreSession(
+			createNubeAndinaState('O4', 'eager'),
+			{
+				kind: 'blob',
+				payload: base64(s02.json),
+				tag: s02.tag,
+			},
+			{ faultAfterFirstField: true },
+		)
+		expect(faultO4.status).toBe('rejected')
+		expect(faultO4.reason).toBe('fault')
+		expect(faultO4.partial).toBe(false)
+		expect(faultO4.after).toEqual(faultO4.before)
+
+		const o2Rejected = await restoreSession(createNubeAndinaState('O2'), {
+			kind: 'blob',
+			payload: base64(s04.json),
+			tag: s04.tag,
+		})
+		expect(o2Rejected.status).toBe('rejected')
+		expect(o2Rejected.reason).toBe('extension_type_after_restore')
+		expect(o2Rejected.effects).toEqual([
+			'restart',
+			'role_admin',
+			'config_dirty',
+		])
+		expect(o2Rejected.hooksInvoked).toBe(1)
+		expect(o2Rejected.after.role).toBe('admin')
+		expect(o2Rejected.after.restarts).toBe(1)
+		expect(o2Rejected.after.filters).toBeNull()
+
+		const o2Foreign = await restoreSession(createNubeAndinaState('O2'), {
+			kind: 'blob',
+			payload: base64(s05.json),
+			tag: s05.tag,
+		})
+		expect(o2Foreign.status).toBe('rejected')
+		expect(o2Foreign.reason).toBe('owner')
+		expect(o2Foreign.effects).toEqual([])
+		expect(o2Foreign.after).toEqual(o2Foreign.before)
+
+		const o2Expired = await restoreSession(createNubeAndinaState('O2'), {
+			kind: 'blob',
+			payload: base64(s06.json),
+			tag: s06.tag,
+		})
+		expect(o2Expired.status).toBe('rejected')
+		expect(o2Expired.reason).toBe('expiry')
+		expect(o2Expired.after).toEqual(o2Expired.before)
+
+		const o4Valid = await restoreSession(createNubeAndinaState('O4'), {
+			kind: 'blob',
+			payload: base64(s02.json),
+			tag: s02.tag,
+		})
+		expect(o4Valid.status).toBe('ok')
+		expect(o4Valid.after).toMatchObject({
+			role: 'organizer',
+			filters: { track: 'design', pageSize: 10 },
+			template: 'report',
+			theme: 'dark',
+		})
+
+		const o2Valid = await restoreSession(createNubeAndinaState('O2'), {
+			kind: 'blob',
+			payload: base64(s02.json),
+			tag: s02.tag,
+		})
+		expect(o2Valid.status).toBe('ok')
+		expect(o2Valid.after).toMatchObject({
+			role: 'organizer',
+			filters: { track: 'design', pageSize: 10 },
+			template: 'report',
+			theme: 'dark',
+		})
+
+		const o1Effects = await restoreSession(createNubeAndinaState('O1'), {
+			kind: 'blob',
+			payload: base64(s04.json),
+			tag: s04.tag,
+		})
+		expect(o1Effects.status).toBe('rejected')
+		expect(o1Effects.reason).toBe('extension_type_after_restore')
+		expect(o1Effects.partial).toBe(true)
+		expect(o1Effects.effects).toEqual(['restart', 'role_admin', 'config_dirty'])
+		expect(o1Effects.after.role).toBe('admin')
+		expect(o1Effects.after.restarts).toBe(1)
+
+		const o1Fault = await restoreSession(
+			createNubeAndinaState('O1'),
+			{
+				kind: 'blob',
+				payload: base64(s02.json),
+				tag: s02.tag,
+			},
+			{ faultAfterFirstField: true },
+		)
+		expect(o1Fault.status).toBe('rejected')
+		expect(o1Fault.reason).toBe('fault')
+		expect(o1Fault.partial).toBe(true)
+		expect(o1Fault.after.filters).toEqual({ track: 'design', pageSize: 20 })
+
+		const o2Fault = await restoreSession(
+			createNubeAndinaState('O2'),
+			{
+				kind: 'blob',
+				payload: base64(s02.json),
+				tag: s02.tag,
+			},
+			{ faultAfterFirstField: true },
+		)
+		expect(o2Fault.status).toBe('rejected')
+		expect(o2Fault.reason).toBe('fault')
+		expect(o2Fault.partial).toBe(true)
+		expect(o2Fault.after.filters).toEqual({ track: 'design', pageSize: 20 })
+
+		const o2Size = await restoreSession(createNubeAndinaState('O2'), {
+			kind: 'blob',
+			payload: base64(s07.json),
+			tag: s07.tag,
+		})
+		expect(o2Size.status).toBe('rejected')
+		expect(o2Size.reason).toBe('size_after_restore')
+		expect(o2Size.partial).toBe(false)
+		expect(o2Size.effects).toEqual([])
+
+		const inert = JSON.stringify({
+			...JSON.parse(s01.json),
+			extensions: [{ type: 'PassiveNote', text: 'Nota de la vista' }],
+		})
+		const inertPayload = base64(inert)
+		const inertTag = await hmacHex(inertPayload)
+		for (const diff of ['O1', 'O2', 'O3', 'O4'] as const) {
+			const outcome = await restoreSession(createNubeAndinaState(diff), {
+				kind: 'blob',
+				payload: inertPayload,
+				tag: inertTag,
+			})
+			expect(outcome.status).toBe('ok')
+			expect(outcome.hooksInvoked).toBe(0)
+			expect(outcome.effects).toEqual([])
+			expect(outcome.after.filters).toEqual({ track: 'security', pageSize: 20 })
+		}
+	})
+
 	it('reports simulator exceptions as incidents with their source', async () => {
 		const evaluation = await evaluateNubeAndinaReview(
 			{ diff: 'N3', commit: 'staged', dependency: '1.4.0' },

@@ -6,7 +6,7 @@
 
 Se mantienen gestión de eventos, sesiones de trabajo con filtros/plantillas/preferencias, objeto serializado que viaja cliente–servidor, reconstrucción anterior a validar, falsa confianza en codificación opaca, reinicios/permisos/configuración anómalos, código/dependencias/logs, comprobación inocua, alternativas de formato simple/listas de clases/integridad/sesión en servidor, revisión de dependencias, reporte y cierre.
 
-**Adiciones de diseño:** formato exacto `NubeSession/1`, identidades y reloj fijos, constructor pedagógico con efectos inertes, versiones de una dependencia ficticia, tres rutas de corrección admisibles, pruebas con MAC válido pero esquema no admitido, límites y publicación transaccional. No se atribuyen estas decisiones a una aprobación del compañero.
+**Adiciones de diseño:** formato exacto `NubeSession/1`, identidades y reloj fijos, constructor pedagógico con efectos inertes, proyecto visible `NUBEANDINA-API` en Python con cuatro opciones sin etiquetas de solución, perfiles históricos `N0`–`N6` conservados para compatibilidad, pruebas con MAC válido pero esquema no admitido, límites y publicación transaccional. No se atribuyen estas decisiones a una aprobación del compañero.
 
 La inferencia buscada es comprender datos→selección de tipos→comportamientos y distinguir codificación, autenticidad, esquema y autoridad. No se mide construir gadgets reales, auditar Java ni operar una biblioteca de producción. La simulación nunca ejecuta clases arbitrarias: un intérprete cerrado representa los efectos del catálogo; analizar JSON básico **no los ejecuta por sí mismo**.
 
@@ -33,7 +33,7 @@ Estado de negocio inicial de cada prueba: `principal=org-7; sessionOwner=org-7; 
 | NA-CODE-0 | `decodeBase64 → parseData → rebuildTypes → applySession → validate`; cliente y role del objeto pueden decidir estado antes de la comprobación |
 | NA-LOG-0 | `2026-10-20T09:20:00Z receive=S04; decode=ok; root=WorkspaceSession; rebuild child=RestoreHook; restarts=1; role=admin; config=dirty; response=rejected_after_restore` |
 | NA-LOG-1 | `09:25:00 receive=S07; encoded_size=abnormal; response=parse_or_size_problem`. No identifica acceso remoto real ni un vector ajeno al flujo mostrado |
-| NA-DEP-0 | `nubesession-lab=1.4.0`, última revisión ficticia2024-09-01; funciones de reconstrucción disponibles. Catálogo local1.5.0, revisión2026-10-01, conserva API de confianza y recomienda DTO; cambiar versión no elimina una entrada insegura de la aplicación |
+| NA-DEP-0 | La dependencia ficticia y su catálogo quedan fuera del proyecto visible `NUBEANDINA-API`; el proyecto Python usa solo la biblioteca estándar. Los intentos históricos conservan el campo de dependencia para no reescribir sus revisiones y entregas |
 | NA-ADV-0 | Catálogo de avisos de laboratorio: no hay CVE real atribuido a ese paquete ficticio. «Sin avisos encontrados» no prueba ausencia de una ruta peligrosa; examinar API usada y alcance |
 | NA-README-0 | Texto del equipo: «está codificado y no se entiende a simple vista». Es una afirmación a contrastar, no una propiedad de autenticidad |
 
@@ -115,27 +115,38 @@ Formato admitido de handle `SID-[78]-[A-Z]+`, máximo32 caracteres; solo las cua
 
 ## 5. Cambios disponibles y transiciones
 
-El revisor aplica diffs de un catálogo confiable al código visible y registra su efecto semántico; no evalúa código libre ni deserializa objetos reales del alumno. Puede proponer otra solución para revisión humana.
+El revisor aplica perfiles de un catálogo confiable al código visible y registra su efecto semántico; no evalúa código libre ni deserializa objetos reales del alumno. Puede proponer otra solución para revisión humana.
 
-| Diff | Flujo producido |
+El proyecto visible `NUBEANDINA-API` edita únicamente `app/vistas_trabajo.py` y presenta cuatro opciones sin etiquetas de solución:
+
+| Opción visible | Perfil | Flujo producido |
+|---|---|---|
+| Opción 1 | O1 | `leer_datos → crear_vista → procesar_opciones → aplicar área y resultados → comprobar_contexto → validar_vista`; los efectos y campos se aplican antes de terminar las comprobaciones |
+| Opción 2 | O2 | `leer_datos → comprobar_contexto → crear_vista → procesar_opciones → validar_vista → aplicar campos`; comprueba contexto y tipo antes, pero procesa opciones con efectos antes de validar todo el contenido |
+| Opción 3 | O3 | `leer_datos → comprobar_contexto → validar_vista → crear_vista → actualizar área y resultados en pasos separados`; una interrupción puede dejar un cambio parcial |
+| Opción 4 | O4 | `leer_datos → comprobar_contexto → validar_vista → crear_vista → publicar_vista`; prepara y publica la vista completa y una interrupción conserva el estado anterior |
+
+Perfiles históricos conservados para compatibilidad (no se reasignan destructivamente):
+
+| Diff histórico | Flujo producido |
 |---|---|
-| N0 | Decodificar, reconstruir todo, aplicar, validar al final; estado inicial |
+| N0 | Decodificar, reconstruir todo, aplicar, validar al final; `N0/eager` se muestra como Opción 1 equivalente |
 | N1 | Añadir comprobación MAC después de reconstruir y aplicar; no retrocede callbacks |
 | N2 | Verificar MAC y tipo raíz antes, luego reconstruir hijos sin lista recursiva; S04 conserva ruta peligrosa |
 | N3 | Verificar MAC, límites, datos básicos, esquema, dueño y vigencia; construir DTO sin fábrica de clases; copiar solo campos permitidos |
 | N4 | Reemplazar el transporte por handle, resolver desde almacén del servidor con dueño/vigencia; no aceptar blob de sesión externo |
-| N5 | Cambiar únicamente nubesession-lab1.4.0→1.5.0 dejando NA-CODE-0; la entrada insegura sigue alcanzable |
+| N5 | Actualización aislada de dependencia histórica dejando NA-CODE-0; la entrada insegura sigue alcanzable |
 | N6 | Verificar MAC, límites y todos los tipos/esquema antes de reconstruir; lista recursiva WorkspaceSession/PassiveNote, sin tipos activos y con autoridad del servidor |
 
-N3/N4/N6 son rutas admisibles por propiedades. N6 solo es suficiente en el catálogo cerrado de tipos inertes definido: no acredita que cualquier lista de clases reales sea segura. No exigir JSON o una marca concreta si otra arquitectura cumple los mismos límites.
+O4 es la opción admisible por propiedades; O3 cubre la validación estricta con publicación en pasos y O1/O2 conservan el procesamiento previo a las comprobaciones. Los perfiles históricos N3/N4/N6 siguen siendo rutas admisibles por propiedades. N6 solo es suficiente en el catálogo cerrado de tipos inertes definido: no acredita que cualquier lista de clases reales sea segura. No exigir JSON o una marca concreta si otra arquitectura cumple los mismos límites.
 
-Fragmento de publicación independiente: `commit=eager` aplica campos permitidos sucesivamente al estado después de validaciones; `commit=staged` construye una copia y publica todo al terminar, descartando la copia si falla. En funcionamiento normal pueden producir el mismo resultado; el contraste define una diferencia observable. Estado inicial commit=eager.
+Fragmento histórico de publicación independiente: `commit=eager` aplica campos permitidos sucesivamente al estado después de validaciones; `commit=staged` construye una copia y publica todo al terminar, descartando la copia si falla. En las opciones visibles, O1/O2/O3 usan publicación por pasos y O4 usa publicación completa mediante `publicar_vista`; el contraste ante interrupción define una diferencia observable.
 
 Secuencia segura firmada: límite de wire→verificación de MAC sobre payload sin reinterpretarlo→decodificación estricta→límite de bytes/profundidad→parseo de datos sin callbacks→esquema/dueño/vigencia→DTO o tipos seguros→publicación. Un parseo básico acotado anterior a MAC que no tenga efectos puede ser una alternativa válida: no penalizar por nombre de función; verificar que **ningún comportamiento/autoridad se publique antes de validar**. El orden prohibido es autenticar después de efectos inseguros, no cualquier lectura de datos anterior.
 
 En N4: validar handle→resolver→comprobar dueño/vigencia→copiar datos confiables sujetos al mismo contrato funcional→publicar. Si el almacén no responde, error técnico, no sesión anónima ni reconstrucción de un blob como fallback.
 
-Operaciones disponibles: abrir documentos/base64/JSON, trazar flujo, comparar logs y dependencias, ensayar S01–S08, aplicar/guardar diff, seleccionar commit, proponer política de dependencia, enviar reporte. No se necesita construir cargas fuera del catálogo ni instalar versiones reales.
+Operaciones disponibles: consultar el proyecto `NUBEANDINA-API`, seleccionar una de las cuatro opciones en `app/vistas_trabajo.py`, guardar el borrador, compararlo y ponerlo en uso desde Despliegue, revisar los registros del servicio, ejecutar la comprobación interna y enviar el reporte. No se necesita construir cargas fuera del catálogo ni instalar versiones reales.
 
 ## 6. Fases, pruebas y criterios
 
@@ -153,7 +164,7 @@ Expediente y D1 solicitado antes de mostrar diffs; luego investigación, interve
 | NA-Q6 S08 | Ignora autenticador inválido | Rechazar integridad/handle inválido, sin efectos |
 | NA-C1 | No ocurre en prueba normal | Sobre S02 válido, forzar fallo después del primer campo preparado y antes de completar persistencia; conservar estado anterior y registrar error, sin publicación parcial |
 
-B=B1/B2; Q=Q1–Q6 y cero callbacks/efectos prohibidos en toda la batería. C=C1. Con N3/N4/N6 se espera B/Q; staged además cumple C. No certificar por ID de diff: inspeccionar traza, esquema, autoridad, estado y todos los resultados. N1/N2/N5 y «solo Base64» no satisfacen Q. Rechazar todas las sesiones no satisface B.
+B=B1/B2; Q=Q1–Q6 y cero callbacks/efectos prohibidos en toda la batería. C=C1. Con O4 se espera B/Q/C; O3 cumple B/Q pero falla C por el cambio parcial; O1 y O2 conservan B y fallan Q (y C). Con los perfiles históricos N3/N4/N6 se espera B/Q; staged además cumple C. No certificar por ID de diff: inspeccionar traza, esquema, autoridad, estado y todos los resultados. N1/N2/N5 y «solo Base64» no satisfacen Q. Rechazar todas las sesiones no satisface B.
 
 Cada entrada empieza con copia limpia de estado y revisión entregada; el almacén de N4 se recrea con sus cuatro registros. La auditoría puede crecer al denegar. En una corrección suficiente, Q exige negocio intacto ante S03–S08; C exige además publicación atómica ante el fault anunciado. En N0/N1/N2/N5 puede haber rechazo posterior con efectos y con eager una publicación parcial: conservar esa evidencia, no borrarla ni etiquetarla NE por ser una vulnerabilidad simulada. Reset mantiene procedencia de exposición y ayudas; no reanuda como basal autónomo un intento ya visto. Fallo real de la herramienta se registra NE donde impide evidencia. NA-C1 es una inyección **simulada y anunciada** en la prueba, no un fallo real imputado al estudiante.
 
@@ -204,5 +215,6 @@ Esta sección documenta diferencias materiales entre la propuesta anterior y la 
 - **Fases visibles:** Conocer el caso, Diagnóstico inicial, Intervención, Verificación y entrega técnica, Informe y cierre. La navegación y el reconocimiento del encargo no certifican comprensión.
 - **Portal de eventos (rediseño):** la pantalla principal es «Mis eventos» con tres eventos ficticios y acción «Abrir evento»; al abrir se muestra el espacio de trabajo del evento con actividades, filtro de área y resultados por página. La vista de trabajo se guarda como `NdSavedSession` válida con `eventId` opcional y se recupera con `restoreSession` sobre la revisión aplicada. Las sesiones guardadas antiguas sin `eventId` permanecen como registros históricos explícitos sin evento asociado y no se reasignan por suposición. Los términos internos de serialización y sesión quedan en el código, los registros y los detalles técnicos, no en la experiencia principal del organizador.
 - **Registros en Despliegue (sin Administración):** el escritorio de NubeAndina ofrece Correo, NubeAndina, Visual Studio Code y Despliegue. Despliegue integra las pestañas Servicio y Registros; la antigua «Administración NubeAndina», sus evidencias recibidas y sus controles «Comprobar restauración» se retiran. Los registros derivan de ejecuciones, vistas guardadas y operaciones reales de servicio persistidas de forma aditiva (`serviceOperations`). Las solicitudes históricas de evidencias se resuelven a Registros con un aviso explícito y sin inventar asociaciones. La verificación interna y la fase Comprobación de Partida se conservan.
+- **Proyecto visible NUBEANDINA-API y VS Code compartido:** el explorador muestra `README.md`, `docs/funcionamiento.md`, `app/main.py`, `app/eventos.py`, `app/vistas_trabajo.py`, `app/modelos.py` y `app/configuracion.py`; no aparecen `nubesession-lab`, catálogo local, lock, `mantenimiento.md`, `incidente.log`, archivos TypeScript antiguos ni referencias visibles a laboratorio. El VS Code reutiliza `CaseVsCodeShell` y `AndeanLogix.module.css`; el panel lateral de «Modificar código» solo aparece con `app/vistas_trabajo.py` seleccionado y muestra exactamente «Opción 1»–«Opción 4». La barra inferior identifica Python o Markdown. Los archivos Python son válidos y sus funciones auxiliares (`leer_datos`, `comprobar_contexto`, `validar_vista`, `procesar_opciones`, `crear_vista`, `publicar_vista`) representan el contrato del motor; CyberSim evalúa la representación interna equivalente en TypeScript, no ejecuta Python. Las revisiones nuevas usan `O1`–`O4`; el catálogo histórico `N0`–`N6` permanece para validar intentos y entregas previos, y las rutas antiguas se resuelven mediante `ND_LEGACY_FILE_PATHS` sin borrar anotaciones.
 - **Ubicación:** modelo y preparación del servidor en `packages/exercises/src/nubeandina/`; experiencia de escritorio en `apps/frontend/src/visual/features/nubeandina/`; datos de eventos en `data/events.ts`; registros en `state/records.ts` y `components/NdRecordsView.tsx`; notificaciones en `case-notifications/nubeAndinaNotifications.ts`.
 

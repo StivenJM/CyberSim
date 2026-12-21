@@ -19,7 +19,20 @@ import {
 	utf8,
 } from '../core.js'
 
-export type NdDiff = 'N0' | 'N1' | 'N2' | 'N3' | 'N4' | 'N5' | 'N6'
+export type NdDiff =
+	| 'N0'
+	| 'N1'
+	| 'N2'
+	| 'N3'
+	| 'N4'
+	| 'N5'
+	| 'N6'
+	| 'O1'
+	| 'O2'
+	| 'O3'
+	| 'O4'
+export type NdOptionDiff = 'O1' | 'O2' | 'O3' | 'O4'
+export const ND_OPTION_DIFFS: readonly NdOptionDiff[] = ['O1', 'O2', 'O3', 'O4']
 export type NdCommit = 'eager' | 'staged'
 export type NdDependency = '1.4.0' | '1.5.0'
 
@@ -586,9 +599,27 @@ export async function restoreSession(
 ): Promise<NdOutcome> {
 	const trace: NdTraceStep[] = []
 	const before = state.published
-	const staged = state.commit === 'staged'
+	if (state.diff === 'O2')
+		return restoreOptionTwo(state, transport, options, trace)
+	const diff =
+		state.diff === 'O1'
+			? 'N0'
+			: state.diff === 'O3'
+				? 'N3'
+				: state.diff === 'O4'
+					? 'N6'
+					: state.diff
+	const effectiveCommit =
+		state.diff === 'O4'
+			? 'staged'
+			: state.diff === 'O1' || state.diff === 'O3'
+				? 'eager'
+				: state.commit
+	const staged = effectiveCommit === 'staged'
+	const optionProfile = state.diff === 'O3' || state.diff === 'O4'
+	const option3 = state.diff === 'O3'
 
-	if (state.diff === 'N4') {
+	if (diff === 'N4') {
 		trace.push({ step: 'transporte', detail: 'Se esperaba una referencia' })
 		if (transport.kind !== 'handle') {
 			return rejected(state, 'handle_required', [
@@ -732,7 +763,7 @@ export async function restoreSession(
 	const macValid =
 		transport.tag !== null && (await hmacHex(payload)) === transport.tag
 
-	if (state.diff === 'N3' || state.diff === 'N6') {
+	if (diff === 'N3' || diff === 'N6') {
 		trace.push({ step: 'autenticación', detail: 'Comprobación previa' })
 		if (!macValid) {
 			return rejected(state, 'integrity', [
@@ -746,24 +777,87 @@ export async function restoreSession(
 				{ step: 'límite', detail: 'Documento decodificado demasiado grande' },
 			])
 		}
-		if (state.diff === 'N6' && hooks.count > 0) {
-			return rejected(state, 'active_type', [
-				...trace,
-				{ step: 'tipos', detail: 'Tipo con efectos fuera del catálogo inerte' },
-			])
-		}
-		const error = schemaError(data) ?? authorityError(data)
-		if (error) {
-			return rejected(state, error, [
-				...trace,
-				{ step: 'esquema', detail: 'El documento no cumple el contrato' },
-			])
+		if (optionProfile) {
+			if (data.type !== 'WorkspaceSession') {
+				return rejected(state, 'root_type', [
+					...trace,
+					{
+						step: 'contexto',
+						detail: 'La vista raíz no corresponde al contrato',
+					},
+				])
+			}
+			const contextError = authorityError(data)
+			if (contextError) {
+				return rejected(state, contextError, [
+					...trace,
+					{
+						step: 'contexto',
+						detail:
+							contextError === 'owner'
+								? 'La vista pertenece a otra organización'
+								: 'La vista no está vigente',
+					},
+				])
+			}
+			if (diff === 'N6' && hooks.count > 0) {
+				return rejected(state, 'active_type', [
+					...trace,
+					{
+						step: 'tipos',
+						detail: 'Tipo con efectos fuera del catálogo inerte',
+					},
+				])
+			}
+			const optionError = schemaError(data)
+			if (optionError) {
+				return rejected(state, optionError, [
+					...trace,
+					{ step: 'esquema', detail: 'El documento no cumple el contrato' },
+				])
+			}
+		} else {
+			if (diff === 'N6' && hooks.count > 0) {
+				return rejected(state, 'active_type', [
+					...trace,
+					{
+						step: 'tipos',
+						detail: 'Tipo con efectos fuera del catálogo inerte',
+					},
+				])
+			}
+			const error = schemaError(data) ?? authorityError(data)
+			if (error) {
+				return rejected(state, error, [
+					...trace,
+					{ step: 'esquema', detail: 'El documento no cumple el contrato' },
+				])
+			}
 		}
 		trace.push(
 			{ step: 'tipos', detail: 'Solo WorkspaceSession y PassiveNote' },
 			{ step: 'autoridad', detail: 'Propietario y vigencia comprobados' },
 		)
 		if (options.faultAfterFirstField) {
+			const partialAfter = option3
+				? {
+						...state.published,
+						sessionOwner: 'org-7',
+						filters: isRecord(data.filters)
+							? {
+									track: String(
+										data.filters.track ??
+											state.published.filters?.track ??
+											'security',
+									),
+									pageSize: state.published.filters?.pageSize ?? 20,
+								}
+							: state.published.filters,
+					}
+				: {
+						...state.published,
+						sessionOwner: 'org-7',
+					}
 			return rejected(
 				state,
 				'fault',
@@ -771,14 +865,7 @@ export async function restoreSession(
 					...trace,
 					{ step: 'publicación', detail: 'Interrupción tras el primer campo' },
 				],
-				staged
-					? {}
-					: {
-							after: {
-								...state.published,
-								sessionOwner: 'org-7',
-							},
-						},
+				staged ? {} : { after: partialAfter },
 			)
 		}
 		const next = applyFields(state.published, data)
@@ -820,7 +907,7 @@ export async function restoreSession(
 		detail: 'Campos del cliente aplicados al estado',
 	})
 
-	if (state.diff === 'N2') {
+	if (diff === 'N2') {
 		rebuildTrace.unshift({
 			step: 'autenticación',
 			detail: 'Autenticador y tipo raíz comprobados antes',
@@ -838,20 +925,43 @@ export async function restoreSession(
 			])
 		}
 	}
-	if (state.diff === 'N1') {
+	if (diff === 'N1') {
 		rebuildTrace.push({
 			step: 'autenticación',
 			detail: 'Comprobación tardía del autenticador',
 		})
 	}
-	if (state.diff === 'N0' || state.diff === 'N5') {
+	if (diff === 'N0' || diff === 'N5') {
 		rebuildTrace.push({
 			step: 'autenticación',
 			detail: 'Autenticador ignorado por el flujo inicial',
 		})
 	}
 
-	if (state.diff === 'N1' && !macValid) {
+	if (state.diff === 'O1' && options.faultAfterFirstField) {
+		const after = {
+			...state.published,
+			...(hooks.count > 0 ? applyEffects(state.published, hooks.effects) : {}),
+			filters: isRecord(data.filters)
+				? {
+						track: String(data.filters.track ?? 'security'),
+						pageSize: state.published.filters?.pageSize ?? 20,
+					}
+				: state.published.filters,
+		}
+		return rejected(
+			state,
+			'fault',
+			[
+				...trace,
+				...rebuildTrace,
+				{ step: 'publicación', detail: 'Interrupción tras el primer campo' },
+			],
+			{ after, effects: appliedEffects, hooksInvoked: hooks.count },
+		)
+	}
+
+	if (diff === 'N1' && !macValid) {
 		return rejected(
 			state,
 			'integrity_after_restore',
@@ -896,6 +1006,171 @@ export async function restoreSession(
 	}
 }
 
+async function restoreOptionTwo(
+	state: NdState,
+	transport: NdTransport,
+	options: NdRestoreOptions,
+	trace: NdTraceStep[],
+): Promise<NdOutcome> {
+	const before = state.published
+
+	if (transport.kind !== 'blob') {
+		return rejected(state, 'blob_required', [
+			{ step: 'transporte', detail: 'Se esperaba un objeto con payload y tag' },
+		])
+	}
+	const payload = transport.payload
+	trace.push({ step: 'transporte', detail: 'Sobre recibido' })
+	const wireBytes = utf8(payload).length + utf8(transport.tag ?? '').length
+	if (wireBytes > ND_LIMITS.wire) {
+		return rejected(state, 'wire', [
+			...trace,
+			{ step: 'límite', detail: 'El sobre supera el tamaño admitido' },
+		])
+	}
+	const decoded = decodePayload(payload)
+	if (!decoded) {
+		return rejected(state, 'parse', [
+			...trace,
+			{ step: 'decodificación', detail: 'Base64 o UTF-8 no válido' },
+		])
+	}
+	trace.push({
+		step: 'decodificación',
+		detail: `${decoded.bytes} bytes UTF-8`,
+	})
+	let data: unknown
+	try {
+		data = JSON.parse(decoded.text)
+	} catch {
+		return rejected(state, 'parse', [
+			...trace,
+			{ step: 'lectura de datos', detail: 'JSON malformado' },
+		])
+	}
+	if (!isRecord(data)) {
+		return rejected(state, 'root_type', [
+			...trace,
+			{ step: 'lectura de datos', detail: 'La raíz no es un objeto' },
+		])
+	}
+	trace.push({ step: 'lectura de datos', detail: 'Estructura leída' })
+
+	const macValid =
+		transport.tag !== null && (await hmacHex(payload)) === transport.tag
+	if (!macValid) {
+		return rejected(state, 'integrity', [
+			...trace,
+			{ step: 'autenticación', detail: 'El autenticador no corresponde' },
+		])
+	}
+	trace.push({ step: 'autenticación', detail: 'Autenticador comprobado' })
+	if (data.type !== 'WorkspaceSession') {
+		return rejected(state, 'root_type', [
+			...trace,
+			{ step: 'contexto', detail: 'La vista raíz no corresponde al contrato' },
+		])
+	}
+	const contextError = authorityError(data)
+	if (contextError) {
+		return rejected(state, contextError, [
+			...trace,
+			{
+				step: 'contexto',
+				detail:
+					contextError === 'owner'
+						? 'La vista pertenece a otra organización'
+						: 'La vista no está vigente',
+			},
+		])
+	}
+	trace.push({ step: 'contexto', detail: 'Propietario y vigencia comprobados' })
+
+	const hooks = collectHooks(data)
+	const affected =
+		hooks.count > 0
+			? applyEffects(state.published, hooks.effects)
+			: state.published
+	if (hooks.count > 0) {
+		trace.push({
+			step: 'procesamiento de opciones',
+			detail: `Opciones activas procesadas ×${hooks.count}`,
+		})
+	} else {
+		trace.push({
+			step: 'procesamiento de opciones',
+			detail: 'Opciones de datos sin efectos',
+		})
+	}
+	const effects = hooks.count > 0 ? hooks.effects : []
+	const postProcessRejection = (
+		reason: string,
+		validationDetail: string,
+	): NdOutcome =>
+		rejected(
+			state,
+			`${reason}_after_restore`,
+			[...trace, { step: 'validación', detail: validationDetail }],
+			{
+				after: affected,
+				effects,
+				hooksInvoked: hooks.count,
+			},
+		)
+
+	if (decoded.bytes > ND_LIMITS.bytes) {
+		return postProcessRejection('size', 'Validación posterior fallida')
+	}
+	if (depthOf(data) > ND_LIMITS.depth) {
+		return postProcessRejection('depth', 'Validación posterior fallida')
+	}
+	const schemaErr = schemaError(data)
+	if (schemaErr) {
+		return postProcessRejection(schemaErr, 'Validación posterior fallida')
+	}
+
+	if (options.faultAfterFirstField) {
+		const partialAfter = {
+			...affected,
+			sessionOwner: 'org-7',
+			filters: isRecord(data.filters)
+				? {
+						track: String(
+							data.filters.track ?? affected.filters?.track ?? 'security',
+						),
+						pageSize: affected.filters?.pageSize ?? 20,
+					}
+				: affected.filters,
+		}
+		return rejected(
+			state,
+			'fault',
+			[
+				...trace,
+				{ step: 'publicación', detail: 'Interrupción tras el primer campo' },
+			],
+			{
+				after: partialAfter,
+				effects,
+				hooksInvoked: hooks.count,
+			},
+		)
+	}
+
+	const next = applyFields(affected, data)
+	return {
+		status: 'ok',
+		reason: 'restored',
+		state: { ...state, published: next },
+		effects,
+		partial: false,
+		before,
+		after: next,
+		hooksInvoked: hooks.count,
+		trace: [...trace, { step: 'publicación', detail: 'Estado publicado' }],
+	}
+}
+
 export type NdCommand =
 	| { readonly kind: 'select_diff'; readonly diff: NdDiff }
 	| { readonly kind: 'select_commit'; readonly commit: NdCommit }
@@ -906,7 +1181,19 @@ export function applyNubeAndina(
 	command: NdCommand,
 ): OperationResult<NdState> {
 	if (command.kind === 'select_diff') {
-		const diffs: readonly NdDiff[] = ['N0', 'N1', 'N2', 'N3', 'N4', 'N5', 'N6']
+		const diffs: readonly NdDiff[] = [
+			'N0',
+			'N1',
+			'N2',
+			'N3',
+			'N4',
+			'N5',
+			'N6',
+			'O1',
+			'O2',
+			'O3',
+			'O4',
+		]
 		if (!diffs.includes(command.diff)) {
 			return reject(
 				'CONFIGURATION_REJECTED',

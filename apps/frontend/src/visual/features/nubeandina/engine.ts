@@ -4,7 +4,9 @@ import {
 	evaluateNubeAndinaReview,
 	hmacHex,
 	initialPublished,
+	isNdProfileDiff,
 	ND_FIXTURES_VERSION,
+	ND_LEGACY_FIXTURES_VERSION,
 	type NdCommit,
 	type NdDependency,
 	type NdDiff,
@@ -15,10 +17,20 @@ import {
 	type NdSavedSession,
 	type NdStoredSession,
 	type NdTransport,
+	ndSimulatedPickleViewPayload,
 	restoreSession,
 } from '@cybersim/exercises'
 
 const FIXTURE_VERSION = ND_FIXTURES_VERSION
+
+export type NdSavedFormat = 'workspace' | 'pickle' | 'json'
+
+export function ndSavedFormatForRevision(
+	revision: Pick<NdRevision, 'diff'>,
+): NdSavedFormat {
+	if (!isNdProfileDiff(revision.diff)) return 'workspace'
+	return revision.diff === 'P1' || revision.diff === 'P2' ? 'pickle' : 'json'
+}
 
 function pad(value: number): string {
 	return String(value).padStart(3, '0')
@@ -74,7 +86,9 @@ export async function executeNdCheck(
 		id: input.id,
 		at: input.at,
 		fixtureId: input.fixtureId,
-		fixtureVersion: FIXTURE_VERSION,
+		fixtureVersion: isNdProfileDiff(input.revision.diff)
+			? FIXTURE_VERSION
+			: ND_LEGACY_FIXTURES_VERSION,
 		protocol: input.protocol,
 		input: input.input,
 		tag: input.tag,
@@ -231,8 +245,10 @@ export async function issueNdSavedSession(options: {
 	readonly savedSessions: readonly NdSavedSession[]
 	readonly at: string
 	readonly eventId?: string
+	readonly format?: NdSavedFormat
 }): Promise<NdSavedSession> {
 	const { form, savedSessions, at, eventId } = options
+	const format = options.format ?? 'workspace'
 	if (
 		!Number.isInteger(form.pageSize) ||
 		form.pageSize < 1 ||
@@ -243,6 +259,12 @@ export async function issueNdSavedSession(options: {
 		)
 	const index = savedSessions.length
 	const sessionName = normalizeSessionName(form.sessionName)
+	const viewValues = {
+		area: form.track,
+		resultados_por_pagina: form.pageSize,
+		plantilla: form.template,
+		tema: form.theme,
+	}
 	const json = JSON.stringify({
 		type: 'WorkspaceSession',
 		owner: 'org-7',
@@ -252,8 +274,13 @@ export async function issueNdSavedSession(options: {
 		preferences: { theme: form.theme },
 		extensions: [],
 	})
-	const payload = base64(json)
-	const tag = await hmacHex(payload)
+	const payload =
+		format === 'pickle'
+			? ndSimulatedPickleViewPayload(viewValues)
+			: format === 'json'
+				? base64(JSON.stringify(viewValues))
+				: base64(json)
+	const tag = format === 'workspace' ? await hmacHex(payload) : null
 	const handle = `SID-7-${handleSuffix(index)}`
 	const id = `SAVED-${index + 1}`
 	const label = `${sessionName} · guardada ${index + 1}`.slice(0, 120)
@@ -262,6 +289,7 @@ export async function issueNdSavedSession(options: {
 		label,
 		sessionName,
 		...(eventId ? { eventId } : {}),
+		...(format !== 'workspace' ? { format } : {}),
 		protocol: 'blob',
 		payload,
 		tag,
@@ -269,7 +297,10 @@ export async function issueNdSavedSession(options: {
 		session: {
 			owner: 'org-7',
 			expiresAt: '2026-10-20T11:00:00Z',
-			data: JSON.parse(json) as Readonly<Record<string, unknown>>,
+			data:
+				format === 'workspace'
+					? (JSON.parse(json) as Readonly<Record<string, unknown>>)
+					: (viewValues as unknown as Readonly<Record<string, unknown>>),
 		},
 		savedAt: at,
 	}

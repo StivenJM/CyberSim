@@ -149,6 +149,7 @@ describe('NubeAndina saved sessions', () => {
 			form: { ...ND_SAVED_FORM_DEFAULT, track: 'design', pageSize: 33 },
 			savedSessions: [],
 			at: '2026-10-20T10:05:00Z',
+			format: 'pickle',
 		})
 		await store.run({ kind: 'add_saved_session', session })
 		const before = store.getSnapshot().state
@@ -173,8 +174,8 @@ describe('NubeAndina saved sessions', () => {
 
 		await store.run({
 			kind: 'select_draft',
-			diff: 'N3',
-			commit: 'staged',
+			diff: 'P4',
+			commit: 'eager',
 			dependency: '1.4.0',
 		})
 		await store.run({ kind: 'save_revision' })
@@ -182,17 +183,40 @@ describe('NubeAndina saved sessions', () => {
 		const after = store.getSnapshot().state
 		expect(after.appliedRevision).toMatchObject({
 			id: 'R1',
-			diff: 'N3',
-			commit: 'staged',
+			diff: 'P4',
+			commit: 'eager',
 			dependency: '1.4.0',
 		})
 		expect(after.savedSessions).toHaveLength(1)
+		const legacyExecution = await executeNdSavedSession({
+			id: 'NA-EX-LEGACY',
+			at: '2026-10-20T10:06:30Z',
+			session,
+			revision: after.appliedRevision,
+			savedSessions: after.savedSessions,
+		})
+		expect(legacyExecution).toMatchObject({
+			status: 'rejected',
+			reason: 'legacy_format',
+		})
+		await store.run({
+			kind: 'record_execution',
+			execution: legacyExecution,
+		})
+
+		const jsonSession = await issueNdSavedSession({
+			form: { ...ND_SAVED_FORM_DEFAULT, track: 'design', pageSize: 33 },
+			savedSessions: after.savedSessions,
+			at: '2026-10-20T10:07:00Z',
+			format: 'json',
+		})
+		await store.run({ kind: 'add_saved_session', session: jsonSession })
 		const afterExecution = await executeNdSavedSession({
 			id: 'NA-EX-002',
 			at: '2026-10-20T10:07:00Z',
-			session: after.savedSessions[0] ?? session,
+			session: jsonSession,
 			revision: after.appliedRevision,
-			savedSessions: after.savedSessions,
+			savedSessions: store.getSnapshot().state.savedSessions,
 		})
 		await store.run({
 			kind: 'record_execution',
@@ -203,14 +227,14 @@ describe('NubeAndina saved sessions', () => {
 			origin: 'student',
 			revisionId: 'R1',
 			revisionNumber: 1,
-			fixtureId: 'SAVED-1',
+			fixtureId: 'SAVED-2',
 			effects: [],
 		})
 		expect(afterExecution.after.filters).toEqual({
 			track: 'design',
 			pageSize: 33,
 		})
-		expect(store.getSnapshot().state.executions).toHaveLength(2)
+		expect(store.getSnapshot().state.executions).toHaveLength(3)
 
 		await store.run({
 			kind: 'run_intervention_review',

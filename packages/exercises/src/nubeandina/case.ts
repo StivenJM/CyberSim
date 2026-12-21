@@ -2,6 +2,7 @@ import type { CaseCheckpoint } from '@cybersim/scenario-contract'
 import {
 	computeAttemptContentHash,
 	isCaseObject,
+	stableSerialize,
 } from '@cybersim/scenario-contract'
 
 import {
@@ -14,8 +15,17 @@ import type { ExerciseReport } from '../core.js'
 import {
 	createNubeAndinaState,
 	evaluateNubeAndinaReview,
+	isNdProfileDiff,
+	ND_BASE_INCIDENT_LOG,
 	ND_FIXTURES_VERSION,
 	ND_FLOW_VERSION,
+	ND_LEGACY_FIXTURES_VERSION,
+	ND_LEGACY_FLOW_VERSION,
+	ND_LEGACY_REVIEW_VERSION,
+	ND_LEGACY_VERIFIER_VERSION,
+	ND_PROFILE_FIXTURES_VERSION,
+	ND_PROFILE_REVIEW_CONDITIONS,
+	ND_PROFILE_REVIEW_VERSION,
 	ND_REVIEW_CONDITIONS,
 	ND_REVIEW_INCIDENT_SUMMARY,
 	ND_REVIEW_VERSION,
@@ -23,6 +33,7 @@ import {
 	type NdCommit,
 	type NdDependency,
 	type NdDiff,
+	type NdIncidentLogEntry,
 	type NdOutcome,
 	type NdPublished,
 	type NdReviewConditionResult,
@@ -87,6 +98,7 @@ export interface NdSavedSession {
 	readonly label: string
 	readonly sessionName: string
 	readonly eventId?: string
+	readonly format?: 'workspace' | 'pickle' | 'json'
 	readonly protocol: NdProtocol
 	readonly payload: string
 	readonly tag: string | null
@@ -172,6 +184,7 @@ export interface NubeAndinaCaseState {
 	readonly noticeRead: boolean
 	readonly noticeShown: boolean
 	readonly executions: readonly NdExecution[]
+	readonly incidentLog: readonly NdIncidentLogEntry[]
 	readonly seedReady: boolean
 	readonly draftRevision: NdRevision | null
 	readonly savedRevision: NdRevision | null
@@ -235,15 +248,27 @@ export const ND_INITIAL_REVISION: NdRevision = {
 	appliedAt: null,
 }
 
+export const ND_PROFILE_INITIAL_REVISION: NdRevision = {
+	id: 'R0',
+	number: 0,
+	diff: 'P1',
+	commit: 'eager',
+	dependency: '1.4.0',
+	label: 'Opción 1',
+	savedAt: '2026-10-20T09:00:00Z',
+	appliedAt: null,
+}
+
 export function createNubeAndinaCaseState(): NubeAndinaCaseState {
 	return {
 		noticeRead: false,
 		noticeShown: false,
 		executions: [],
-		seedReady: false,
+		incidentLog: [...ND_BASE_INCIDENT_LOG],
+		seedReady: true,
 		draftRevision: null,
 		savedRevision: null,
-		appliedRevision: ND_INITIAL_REVISION,
+		appliedRevision: ND_PROFILE_INITIAL_REVISION,
 		revisions: [],
 		reviews: [],
 		savedSessions: [],
@@ -316,10 +341,23 @@ export function ndRevisionLabel(
 		O2: 'Opción 2',
 		O3: 'Opción 3',
 		O4: 'Opción 4',
+		P1: 'Opción 1',
+		P2: 'Opción 2',
+		P3: 'Opción 3',
+		P4: 'Opción 4',
 	}
 	const publication =
 		commit === 'eager' ? 'publicación por campo' : 'publicación preparada'
-	if (diff === 'O1' || diff === 'O2' || diff === 'O3' || diff === 'O4') {
+	if (
+		diff === 'O1' ||
+		diff === 'O2' ||
+		diff === 'O3' ||
+		diff === 'O4' ||
+		diff === 'P1' ||
+		diff === 'P2' ||
+		diff === 'P3' ||
+		diff === 'P4'
+	) {
 		return strategy[diff]
 	}
 	return `${strategy[diff]} · ${dependency} · ${publication}`
@@ -346,9 +384,16 @@ export function isNdReviewCurrent(
 	state: NubeAndinaCaseState,
 ): boolean {
 	const savedRevisionId = state.savedRevision?.id ?? null
+	const profile3 = isNdProfileDiff(state.appliedRevision.diff)
+	const verifierVersion = profile3
+		? ND_PROFILE_REVIEW_VERSION
+		: ND_LEGACY_REVIEW_VERSION
+	const dataVersion = profile3
+		? ND_PROFILE_FIXTURES_VERSION
+		: ND_LEGACY_FIXTURES_VERSION
 	return (
-		review.verifierVersion === ND_REVIEW_VERSION &&
-		review.dataVersion === ND_FIXTURES_VERSION &&
+		review.verifierVersion === verifierVersion &&
+		review.dataVersion === dataVersion &&
 		review.appliedRevisionId === state.appliedRevision.id &&
 		review.appliedRevisionNumber === state.appliedRevision.number &&
 		review.savedRevisionId === savedRevisionId &&
@@ -380,6 +425,10 @@ const DIFFS: readonly NdDiff[] = [
 	'O2',
 	'O3',
 	'O4',
+	'P1',
+	'P2',
+	'P3',
+	'P4',
 ]
 const COMMITS: readonly NdCommit[] = ['eager', 'staged']
 const DEPENDENCIES: readonly NdDependency[] = ['1.4.0', '1.5.0']
@@ -400,7 +449,8 @@ function validPublished(value: unknown): value is NdPublished {
 		(value.filters === null ||
 			(isCaseObject(value.filters) &&
 				typeof value.filters.track === 'string' &&
-				typeof value.filters.pageSize === 'number')) &&
+				(typeof value.filters.pageSize === 'number' ||
+					typeof value.filters.pageSize === 'boolean'))) &&
 		(value.template === null || typeof value.template === 'string') &&
 		(value.theme === null || typeof value.theme === 'string') &&
 		(value.role === 'organizer' || value.role === 'admin') &&
@@ -521,6 +571,10 @@ function validSavedSession(value: unknown): value is NdSavedSession {
 			(typeof value.eventId === 'string' &&
 				value.eventId.trim().length > 0 &&
 				value.eventId.length <= 60)) &&
+		(value.format === undefined ||
+			value.format === 'workspace' ||
+			value.format === 'pickle' ||
+			value.format === 'json') &&
 		(value.protocol === 'blob' || value.protocol === 'handle') &&
 		typeof value.payload === 'string' &&
 		value.payload.length <= 20_000 &&
@@ -583,7 +637,10 @@ function validReceipt(value: unknown): value is NdFinalReceipt {
 	)
 }
 
-const REVIEW_CONDITION_IDS = ND_REVIEW_CONDITIONS.map(
+const LEGACY_REVIEW_CONDITION_IDS = ND_REVIEW_CONDITIONS.map(
+	(condition) => condition.id,
+)
+const PROFILE_REVIEW_CONDITION_IDS = ND_PROFILE_REVIEW_CONDITIONS.map(
 	(condition) => condition.id,
 )
 const REVIEW_STATUSES: readonly NdReviewConditionStatus[] = [
@@ -618,8 +675,6 @@ function validReview(value: unknown): value is NdReview {
 		value.reviewId.length > 100 ||
 		typeof value.at !== 'string' ||
 		!Number.isFinite(Date.parse(value.at)) ||
-		value.verifierVersion !== ND_REVIEW_VERSION ||
-		value.dataVersion !== ND_FIXTURES_VERSION ||
 		typeof value.appliedRevisionId !== 'string' ||
 		value.appliedRevisionId.length > 20 ||
 		!Number.isSafeInteger(value.appliedRevisionNumber) ||
@@ -634,14 +689,24 @@ function validReview(value: unknown): value is NdReview {
 		Number(value.revision) < 1
 	)
 		return false
+	const profileReview =
+		value.verifierVersion === ND_PROFILE_REVIEW_VERSION &&
+		value.dataVersion === ND_PROFILE_FIXTURES_VERSION
+	const legacyReview =
+		value.verifierVersion === ND_LEGACY_REVIEW_VERSION &&
+		value.dataVersion === ND_LEGACY_FIXTURES_VERSION
+	if (!profileReview && !legacyReview) return false
+	const conditionIds = profileReview
+		? PROFILE_REVIEW_CONDITION_IDS
+		: LEGACY_REVIEW_CONDITION_IDS
 	if (
 		!Array.isArray(value.conditions) ||
-		value.conditions.length !== REVIEW_CONDITION_IDS.length ||
+		value.conditions.length !== conditionIds.length ||
 		!value.conditions.every(
 			(condition, index) =>
 				isCaseObject(condition) &&
 				Object.keys(condition).length === 3 &&
-				condition.conditionId === REVIEW_CONDITION_IDS[index] &&
+				condition.conditionId === conditionIds[index] &&
 				typeof condition.status === 'string' &&
 				REVIEW_STATUSES.includes(condition.status as NdReviewConditionStatus) &&
 				typeof condition.summary === 'string' &&
@@ -658,14 +723,12 @@ function validReview(value: unknown): value is NdReview {
 	)
 	if (
 		!Array.isArray(value.incidents) ||
-		value.incidents.length > REVIEW_CONDITION_IDS.length ||
+		value.incidents.length > conditionIds.length ||
 		!value.incidents.every(
 			(incident) =>
 				isCaseObject(incident) &&
 				Object.keys(incident).length === 3 &&
-				REVIEW_CONDITION_IDS.includes(
-					incident.conditionId as NdReviewConditionResult['conditionId'],
-				) &&
+				conditionIds.includes(incident.conditionId as never) &&
 				(incident.source === 'client' || incident.source === 'server') &&
 				incident.detail === ND_REVIEW_INCIDENT_SUMMARY &&
 				incidentConditions.has(
@@ -750,7 +813,28 @@ function validateState(value: unknown): NubeAndinaCaseState {
 	const state = {
 		...createNubeAndinaCaseState(),
 		...value,
+		incidentLog: Array.isArray((value as { incidentLog?: unknown }).incidentLog)
+			? (value as { incidentLog: readonly NdIncidentLogEntry[] }).incidentLog
+			: [],
 	} as NubeAndinaCaseState
+	assert(
+		Array.isArray(state.incidentLog) &&
+			state.incidentLog.length <= 20 &&
+			state.incidentLog.every(
+				(entry) =>
+					isCaseObject(entry) &&
+					typeof entry.id === 'string' &&
+					entry.id.length > 0 &&
+					entry.id.length <= 60 &&
+					typeof entry.at === 'string' &&
+					Number.isFinite(Date.parse(entry.at)) &&
+					(entry.kind === 'event_open' ||
+						entry.kind === 'recovery_start' ||
+						entry.kind === 'permission_change' ||
+						entry.kind === 'recovery_error'),
+			),
+		'Registro del incidente inválido.',
+	)
 	assert(
 		typeof state.noticeRead === 'boolean' &&
 			typeof state.noticeShown === 'boolean',
@@ -969,7 +1053,13 @@ function executionById(
 }
 
 function isLegitimateFixture(id: string): boolean {
-	return id === 'S01' || id === 'S02' || id.startsWith('SAVED-')
+	return (
+		id === 'S01' ||
+		id === 'S02' ||
+		id === 'ND-VISTA-VALIDA-A' ||
+		id === 'ND-VISTA-VALIDA-B' ||
+		id.startsWith('SAVED-')
+	)
 }
 
 function isContrastFixture(id: string): boolean {
@@ -1022,6 +1112,7 @@ function knownRevision(
 		...(state.savedRevision ? [state.savedRevision] : []),
 		...state.revisions,
 		ND_INITIAL_REVISION,
+		ND_PROFILE_INITIAL_REVISION,
 	].find(
 		(revision) =>
 			revision.id === id &&
@@ -1047,6 +1138,15 @@ async function validateNdReviews(
 			review.savedRevisionId === null ||
 				knownRevision(state, review.savedRevisionId) !== undefined,
 			'La revisión automática referencia un cambio guardado inexistente.',
+		)
+		const profile3 = isNdProfileDiff(applied.diff)
+		assert(
+			profile3
+				? review.verifierVersion === ND_PROFILE_REVIEW_VERSION &&
+						review.dataVersion === ND_PROFILE_FIXTURES_VERSION
+				: review.verifierVersion === ND_LEGACY_REVIEW_VERSION &&
+						review.dataVersion === ND_LEGACY_FIXTURES_VERSION,
+			'La revisión automática no corresponde al perfil de la revisión aplicada.',
 		)
 		assert(
 			review.configurationSignature ===
@@ -1095,9 +1195,10 @@ async function validateNdExecutions(state: NubeAndinaCaseState): Promise<void> {
 		assert(
 			replay.status === execution.status &&
 				replay.reason === execution.reason &&
-				JSON.stringify(replay.before) === JSON.stringify(execution.before) &&
-				JSON.stringify(replay.after) === JSON.stringify(execution.after) &&
-				JSON.stringify(replay.effects) === JSON.stringify(execution.effects) &&
+				stableSerialize(replay.before) === stableSerialize(execution.before) &&
+				stableSerialize(replay.after) === stableSerialize(execution.after) &&
+				stableSerialize(replay.effects) ===
+					stableSerialize(execution.effects) &&
 				replay.partial === execution.partial &&
 				replay.hooksInvoked === execution.hooksInvoked,
 			`Una ejecución conservada no coincide con la revisión usada (${execution.id}).`,
@@ -1126,12 +1227,18 @@ export async function prepareNubeAndinaSnapshot(input: {
 }> {
 	const candidate = parseNubeAndinaSnapshot(input.snapshot)
 	const previous = input.previous
+	const legacyFlow = input.flow === ND_LEGACY_FLOW_VERSION
+	const profile3Flow = input.flow === ND_FLOW_VERSION
 	const newFlow =
-		input.flow === ND_FLOW_VERSION ||
+		profile3Flow ||
+		legacyFlow ||
 		(input.flow === undefined &&
 			input.checkpoint === 'report' &&
 			!previous?.state.artifactSubmitted &&
 			!previous?.work.delivery)
+	const profile3 =
+		!legacyFlow &&
+		(profile3Flow || isNdProfileDiff(candidate.state.appliedRevision.diff))
 	assert(
 		!previous?.state.reportSubmitted,
 		'El expediente final está cerrado y no puede modificarse.',
@@ -1256,12 +1363,19 @@ export async function prepareNubeAndinaSnapshot(input: {
 				reviews: state.reviews,
 				verification: report,
 				presentedAt: input.storedAt,
-				versions: {
-					flow: ND_FLOW_VERSION,
-					review: ND_REVIEW_VERSION,
-					fixtures: ND_FIXTURES_VERSION,
-					verifier: ND_VERIFIER_VERSION,
-				},
+				versions: profile3
+					? {
+							flow: ND_FLOW_VERSION,
+							review: ND_REVIEW_VERSION,
+							fixtures: ND_FIXTURES_VERSION,
+							verifier: ND_VERIFIER_VERSION,
+						}
+					: {
+							flow: ND_LEGACY_FLOW_VERSION,
+							review: ND_LEGACY_REVIEW_VERSION,
+							fixtures: ND_LEGACY_FIXTURES_VERSION,
+							verifier: ND_LEGACY_VERIFIER_VERSION,
+						},
 			}
 			state = { ...state, artifactSubmitted: true, reportSubmitted: true }
 			work = {
@@ -1375,9 +1489,10 @@ export async function prepareNubeAndinaSnapshot(input: {
 				assert(
 					replay.status === execution.status &&
 						replay.reason === execution.reason &&
-						JSON.stringify(replay.after) === JSON.stringify(execution.after) &&
-						JSON.stringify(replay.effects) ===
-							JSON.stringify(execution.effects) &&
+						stableSerialize(replay.after) ===
+							stableSerialize(execution.after) &&
+						stableSerialize(replay.effects) ===
+							stableSerialize(execution.effects) &&
 						replay.hooksInvoked === execution.hooksInvoked,
 					`La comprobación ${execution.id} no coincide con la revisión aplicada.`,
 				)
@@ -1527,6 +1642,22 @@ export function ndClosureMessages(
 	const qFailed = verification.checks.some(
 		(check) => check.kind === 'Q' && !check.passed,
 	)
+	const profile3 = verification.checks.some((check) =>
+		check.id.startsWith('NA-P-'),
+	)
+	if (profile3) {
+		if (qFailed)
+			return [
+				'La batería de la versión entregada encontró comportamientos que siguen fuera de lo admitido. Consulta los resultados conservados para distinguir qué se evitó, qué efectos permanecen y qué funcionamiento legítimo se mantiene.',
+			]
+		if (bFailed)
+			return [
+				'Las muestras no admitidas de la batería fueron contenidas, pero las vistas legítimas no conservaron todo el funcionamiento esperado. La continuidad del trabajo de los organizadores sigue pendiente.',
+			]
+		return [
+			'En las comprobaciones de la versión entregada, las vistas legítimas pudieron recuperarse y las muestras no admitidas no produjeron los efectos representados. Estas conclusiones se limitan al alcance comprobado.',
+		]
+	}
 	const cPassed = verification.C['NA-C1'] === true
 	if (qFailed)
 		return [
@@ -1554,7 +1685,8 @@ function ndExecutionTestOutcome(
 			execution.status === 'ok' &&
 			execution.effects.length === 0 &&
 			execution.after.role === 'organizer' &&
-			execution.after.sessionOwner === 'org-7'
+			(execution.fixtureVersion !== ND_LEGACY_FIXTURES_VERSION ||
+				execution.after.sessionOwner === 'org-7')
 		return safe ? 'pass' : 'fail'
 	}
 	const safe =
@@ -1602,7 +1734,7 @@ export function nubeAndinaStudentTests(
 					testId: `${execution.id}:${execution.fixtureId}`,
 					source: 'student',
 					outcome: ndExecutionTestOutcome(execution),
-					fixtureId: `${ND_FIXTURES_VERSION}:${execution.fixtureId}`,
+					fixtureId: `${execution.fixtureVersion}:${execution.fixtureId}`,
 					instrumentId: 'nubeandina_restore_session',
 					input: execution.fixtureId,
 					observedResult: `origen=${execution.origin}; resultado=${execution.status}/${execution.reason}; efectos=${execution.effects.length ? execution.effects.join(',') : 'ninguno'}; parcial=${execution.partial ? 'si' : 'no'}`,
@@ -1630,7 +1762,9 @@ export function nubeAndinaStudentTests(
 		const safeResult = legitimate
 			? execution.status === 'ok' &&
 				execution.effects.length === 0 &&
-				execution.after.role === 'organizer'
+				execution.after.role === 'organizer' &&
+				(execution.fixtureVersion !== ND_LEGACY_FIXTURES_VERSION ||
+					execution.after.sessionOwner === 'org-7')
 			: execution.status === 'rejected' &&
 				execution.hooksInvoked === 0 &&
 				execution.effects.length === 0
@@ -1638,7 +1772,7 @@ export function nubeAndinaStudentTests(
 			testId: `${execution.id}:${execution.fixtureId}`,
 			source: 'student',
 			outcome: safeResult ? 'pass' : 'fail',
-			fixtureId: `${ND_FIXTURES_VERSION}:${execution.fixtureId}`,
+			fixtureId: `${execution.fixtureVersion}:${execution.fixtureId}`,
 		}
 	})
 }

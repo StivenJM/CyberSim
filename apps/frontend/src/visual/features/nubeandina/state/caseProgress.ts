@@ -3,10 +3,15 @@ import {
 	createNubeAndinaCaseState,
 	emptyNubeAndinaWork,
 	evaluateNubeAndinaReview,
+	isNdProfileDiff,
 	isNdReviewCurrent,
 	ND_FIXTURES_VERSION,
 	ND_FLOW_VERSION,
-	ND_INITIAL_REVISION,
+	ND_LEGACY_FIXTURES_VERSION,
+	ND_LEGACY_FLOW_VERSION,
+	ND_LEGACY_REVIEW_VERSION,
+	ND_LEGACY_VERIFIER_VERSION,
+	ND_PROFILE_INITIAL_REVISION,
 	ND_REVIEW_VERSION,
 	ND_VERIFIER_VERSION,
 	type NdDependency,
@@ -127,10 +132,17 @@ function normalizeSnapshot(
 	saved: Partial<NubeAndinaSnapshot> | null,
 ): NubeAndinaSnapshot {
 	const defaults = emptyNubeAndinaWork()
+	const defaultState = createNubeAndinaCaseState()
 	return {
 		state: {
-			...createNubeAndinaCaseState(),
+			...defaultState,
 			...(saved?.state ?? {}),
+			incidentLog:
+				saved?.state === undefined
+					? [...defaultState.incidentLog]
+					: Array.isArray(saved.state.incidentLog)
+						? [...saved.state.incidentLog]
+						: [],
 			reviews: Array.isArray(saved?.state?.reviews) ? saved.state.reviews : [],
 			serviceStatus:
 				saved?.state?.serviceStatus === 'stopped' ? 'stopped' : 'running',
@@ -452,11 +464,6 @@ export function createNubeAndinaStore(
 					(cause.status === 409 && cause.code.startsWith('DELIVERABLE_')))
 			if (nonRetryable) {
 				releasePending()
-				const remote = await client.load().catch(() => null)
-				if (remote) {
-					adopt(remote)
-					return
-				}
 				fail(cause)
 				throw cause
 			}
@@ -806,9 +813,9 @@ export function createNubeAndinaStore(
 				const draft: NdRevision = {
 					id: `R${number}`,
 					number,
-					diff: ND_INITIAL_REVISION.diff,
-					commit: ND_INITIAL_REVISION.commit,
-					dependency: ND_INITIAL_REVISION.dependency,
+					diff: ND_PROFILE_INITIAL_REVISION.diff,
+					commit: ND_PROFILE_INITIAL_REVISION.commit,
+					dependency: ND_PROFILE_INITIAL_REVISION.dependency,
 					label: 'Estado inicial · revisión nueva',
 					savedAt: nowIso(),
 					appliedAt: null,
@@ -982,6 +989,7 @@ export function createNubeAndinaStore(
 					report:
 						work.deliverables.report ?? work.deliverableDrafts.report ?? null,
 				}
+				const profile3 = isNdProfileDiff(state.appliedRevision.diff)
 				const closure: NdFinalClosure = {
 					revision: snapshot.revision + 1,
 					report: text,
@@ -993,12 +1001,19 @@ export function createNubeAndinaStore(
 					reviews: state.reviews ?? [],
 					verification: null,
 					presentedAt: now,
-					versions: {
-						flow: ND_FLOW_VERSION,
-						review: ND_REVIEW_VERSION,
-						fixtures: ND_FIXTURES_VERSION,
-						verifier: ND_VERIFIER_VERSION,
-					},
+					versions: profile3
+						? {
+								flow: ND_FLOW_VERSION,
+								review: ND_REVIEW_VERSION,
+								fixtures: ND_FIXTURES_VERSION,
+								verifier: ND_VERIFIER_VERSION,
+							}
+						: {
+								flow: ND_LEGACY_FLOW_VERSION,
+								review: ND_LEGACY_REVIEW_VERSION,
+								fixtures: ND_LEGACY_FIXTURES_VERSION,
+								verifier: ND_LEGACY_VERIFIER_VERSION,
+							},
 				}
 				nextState = {
 					...state,
@@ -1138,6 +1153,12 @@ export function createNubeAndinaStore(
 						throw new Error('La entrega técnica está congelada.')
 					const capturedState = snapshot.state
 					const applied = capturedState.appliedRevision
+					const profile3 = isNdProfileDiff(applied.diff)
+					if (profile3 && capturedState.serviceStatus === 'stopped') {
+						throw new Error(
+							'El servicio está detenido. Puedes iniciarlo desde Despliegue.',
+						)
+					}
 					const savedRevisionId = capturedState.savedRevision?.id ?? null
 					const at = value.at
 					const validAt =
@@ -1167,8 +1188,12 @@ export function createNubeAndinaStore(
 					const review: NdReview = {
 						reviewId,
 						at: validAt,
-						verifierVersion: ND_REVIEW_VERSION,
-						dataVersion: ND_FIXTURES_VERSION,
+						verifierVersion: profile3
+							? ND_REVIEW_VERSION
+							: ND_LEGACY_REVIEW_VERSION,
+						dataVersion: profile3
+							? ND_FIXTURES_VERSION
+							: ND_LEGACY_FIXTURES_VERSION,
 						appliedRevisionId: applied.id,
 						appliedRevisionNumber: applied.number,
 						savedRevisionId,

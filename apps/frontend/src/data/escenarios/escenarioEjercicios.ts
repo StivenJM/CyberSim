@@ -728,6 +728,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 
 const defined = SEEDS.map((seed) =>
 	defineScenario(definitionOf(seed), {
+		...(seed.caseId === 'cwe-502-nubeandina' ? { revision: 2 } : {}),
 		status: 'published',
 		exercise: { caseId: seed.caseId, form: 'A' },
 	}),

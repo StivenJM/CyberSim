@@ -3,8 +3,8 @@
 import {
 	createNubeAndinaCaseState,
 	emptyNubeAndinaWork,
-	ND_INITIAL_REVISION,
-	type NdOptionDiff,
+	ND_PROFILE_INITIAL_REVISION,
+	type NdProfileDiff,
 	type NdRevision,
 } from '@cybersim/exercises'
 import { cleanup, render, screen } from '@testing-library/react'
@@ -67,13 +67,13 @@ const store = {
 					...state.revisions.map((entry) => entry.number),
 				) + 1
 			const draft: NdRevision = {
-				...ND_INITIAL_REVISION,
+				...ND_PROFILE_INITIAL_REVISION,
 				id: `R${number}`,
 				number,
-				diff: command.diff as NdOptionDiff,
+				diff: command.diff as NdProfileDiff,
 				commit: command.commit as NdRevision['commit'],
 				dependency: command.dependency as NdRevision['dependency'],
-				label: `Opción ${String(command.diff).replace('O', '')}`,
+				label: `Opción ${String(command.diff).replace('P', '')}`,
 				savedAt: '2026-10-20T10:00:00.000Z',
 				appliedAt: null,
 			}
@@ -150,10 +150,16 @@ describe('NubeAndinaVsCodeWindow', () => {
 		const { container } = renderEditor()
 		expect(screen.getByText('NUBEANDINA-API')).toBeTruthy()
 		expect(screen.getByRole('button', { name: 'app' })).toBeTruthy()
-		expect(screen.getByRole('button', { name: 'docs' })).toBeTruthy()
-		expect(
-			screen.getByRole('button', { name: /vistas_trabajo\.py/ }),
-		).toBeTruthy()
+		expect(screen.queryByRole('button', { name: 'docs' })).toBeNull()
+		for (const file of [
+			/README\.md/,
+			/main\.py/,
+			/vistas_trabajo\.py/,
+			/modelos\.py/,
+			/usuarios\.py/,
+		]) {
+			expect(screen.getByRole('button', { name: file })).toBeTruthy()
+		}
 		expect(
 			screen.queryByRole('button', { name: /restore-session\.ts/ }),
 		).toBeNull()
@@ -204,7 +210,7 @@ describe('NubeAndinaVsCodeWindow', () => {
 		const view = renderEditor()
 		expect(
 			screen.getByText(
-				ND_OPTION_CODE.O1.split('\n').find((line) =>
+				ND_OPTION_CODE.P1.split('\n').find((line) =>
 					line.includes('def recuperar_vista'),
 				) ?? '',
 			),
@@ -213,8 +219,8 @@ describe('NubeAndinaVsCodeWindow', () => {
 		await user.click(screen.getByRole('radio', { name: 'Opción 4' }))
 		expect(store.run).toHaveBeenCalledWith({
 			kind: 'select_draft',
-			diff: 'O4',
-			commit: 'staged',
+			diff: 'P4',
+			commit: 'eager',
 			dependency: '1.4.0',
 		})
 		view.rerender(
@@ -224,7 +230,7 @@ describe('NubeAndinaVsCodeWindow', () => {
 		)
 		expect(screen.getByText('Hay cambios sin guardar.')).toBeTruthy()
 		expect(
-			screen.getByText('publicar_vista(espacio, nueva_vista)'),
+			screen.getByText('AREAS_PERMITIDAS = {"security", "design", "infra"}'),
 		).toBeTruthy()
 		expect(screen.getByRole('radio', { name: 'Opción 4' })).toHaveProperty(
 			'checked',
@@ -234,8 +240,17 @@ describe('NubeAndinaVsCodeWindow', () => {
 		const comparison = screen.getByRole('region', {
 			name: 'Cambios del código',
 		})
-		expect(comparison.textContent).toContain('publicar_vista')
+		expect(comparison.textContent).toContain('AREAS_PERMITIDAS')
 		expect(comparison.querySelector('[data-diff-kind="added"]')).toBeTruthy()
+		const removedTexts = Array.from(
+			comparison.querySelectorAll('[data-diff-kind="removed"]'),
+		).map((row) => row.textContent ?? '')
+		expect(removedTexts.some((row) => row.includes('import pickle'))).toBe(true)
+		const addedTexts = Array.from(
+			comparison.querySelectorAll('[data-diff-kind="added"]'),
+		).map((row) => row.textContent ?? '')
+		expect(addedTexts.some((row) => row.includes('import json'))).toBe(true)
+		expect(addedTexts.some((row) => row.includes('json.loads'))).toBe(true)
 		await user.click(screen.getByRole('button', { name: 'Volver al código' }))
 		expect(
 			screen.queryByRole('region', { name: 'Cambios del código' }),
@@ -288,10 +303,10 @@ describe('NubeAndinaVsCodeWindow', () => {
 	it('reports save failures, keeps read-only state locked and handles unsupported historical revisions', async () => {
 		runtime.snapshot = snapshot({
 			draftRevision: {
-				...ND_INITIAL_REVISION,
+				...ND_PROFILE_INITIAL_REVISION,
 				id: 'R1',
 				number: 1,
-				diff: 'O2',
+				diff: 'P2',
 				commit: 'eager',
 				savedAt: '2026-10-20T10:00:00Z',
 			},
@@ -309,7 +324,7 @@ describe('NubeAndinaVsCodeWindow', () => {
 
 		runtime.snapshot = snapshot({
 			appliedRevision: {
-				...ND_INITIAL_REVISION,
+				...ND_PROFILE_INITIAL_REVISION,
 				id: 'R1',
 				number: 1,
 				diff: 'N4',
@@ -324,11 +339,11 @@ describe('NubeAndinaVsCodeWindow', () => {
 				/La revisión en uso no corresponde a una de las opciones actuales/,
 			),
 		).toBeTruthy()
-		expect(screen.getByText('# Revisión anterior del servicio')).toBeTruthy()
+		expect(screen.getByText('# Revisión histórica del servicio')).toBeTruthy()
 		await user.click(screen.getByRole('radio', { name: 'Opción 2' }))
 		expect(store.run).toHaveBeenLastCalledWith({
 			kind: 'select_draft',
-			diff: 'O2',
+			diff: 'P2',
 			commit: 'eager',
 			dependency: '1.4.0',
 		})
@@ -361,10 +376,10 @@ describe('NubeAndinaVsCodeWindow', () => {
 		runtime.snapshot = snapshot({
 			serviceStatus: 'stopped',
 			draftRevision: {
-				...ND_INITIAL_REVISION,
+				...ND_PROFILE_INITIAL_REVISION,
 				id: 'R1',
 				number: 1,
-				diff: 'O3',
+				diff: 'P3',
 				commit: 'eager',
 				savedAt: '2026-10-20T10:00:00Z',
 			},
@@ -380,8 +395,8 @@ describe('NubeAndinaVsCodeWindow', () => {
 			'checked',
 			true,
 		)
-		await user.click(screen.getByRole('button', { name: /configuracion\.py/ }))
-		expect(screen.getByText(/AREAS_DISPONIBLES/)).toBeTruthy()
+		await user.click(screen.getByRole('button', { name: /usuarios\.py/ }))
+		expect(screen.getByText(/def cambiar_rol/)).toBeTruthy()
 		expect(document.querySelector('[class*="editorAside"]')).toBeNull()
 		await user.click(screen.getByRole('button', { name: /vistas_trabajo\.py/ }))
 		expect(document.querySelector('[class*="editorAside"]')).toBeTruthy()

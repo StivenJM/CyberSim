@@ -7,10 +7,15 @@ import {
 	documentById,
 	emptyNubeAndinaWork,
 	evaluateNubeAndinaReview,
+	isNdProfileDiff,
 	isNdReviewCurrent,
 	ND_FIXTURES_VERSION,
 	ND_FLOW_VERSION,
 	ND_INITIAL_REVISION,
+	ND_LEGACY_FIXTURES_VERSION,
+	ND_LEGACY_FLOW_VERSION,
+	ND_LEGACY_REVIEW_VERSION,
+	ND_PROFILE_INITIAL_REVISION,
 	ND_REVIEW_CONDITIONS,
 	ND_REVIEW_INCIDENT_SUMMARY,
 	ND_REVIEW_VERSION,
@@ -343,11 +348,12 @@ async function reviewFor(
 		savedRevisionId,
 		'client',
 	)
+	const profile3 = isNdProfileDiff(applied.diff)
 	return {
 		reviewId: 'review-1',
 		at: AT,
-		verifierVersion: ND_REVIEW_VERSION,
-		dataVersion: ND_FIXTURES_VERSION,
+		verifierVersion: profile3 ? ND_REVIEW_VERSION : ND_LEGACY_REVIEW_VERSION,
+		dataVersion: profile3 ? ND_FIXTURES_VERSION : ND_LEGACY_FIXTURES_VERSION,
 		appliedRevisionId: applied.id,
 		appliedRevisionNumber: applied.number,
 		savedRevisionId,
@@ -391,7 +397,7 @@ describe('NubeAndina single closure and automatic review', () => {
 			report: 'Informe breve con la versión inicial.',
 			diagnosis: '',
 			decision: '',
-			appliedRevision: ND_INITIAL_REVISION,
+			appliedRevision: ND_PROFILE_INITIAL_REVISION,
 		})
 		expect(prepared.snapshot.work.closure?.versions).toEqual({
 			flow: ND_FLOW_VERSION,
@@ -434,7 +440,7 @@ describe('NubeAndina single closure and automatic review', () => {
 			checkpoint: 'report',
 			serverRevision: 2,
 			storedAt: AT,
-			flow: ND_FLOW_VERSION,
+			flow: ND_LEGACY_FLOW_VERSION,
 		})
 		expect(prepared.snapshot.state.reviews).toEqual([review])
 		expect(prepared.snapshot.work.closure?.reviews).toEqual([review])
@@ -468,7 +474,7 @@ describe('NubeAndina single closure and automatic review', () => {
 			checkpoint: 'report',
 			serverRevision: 2,
 			storedAt: AT,
-			flow: ND_FLOW_VERSION,
+			flow: ND_LEGACY_FLOW_VERSION,
 		})
 		expect(preserved.snapshot.state.reviews[0]?.conditions[1]?.status).toBe(
 			'incident',
@@ -498,7 +504,7 @@ describe('NubeAndina single closure and automatic review', () => {
 				checkpoint: 'report',
 				serverRevision: 2,
 				storedAt: AT,
-				flow: ND_FLOW_VERSION,
+				flow: ND_LEGACY_FLOW_VERSION,
 			}),
 		).rejects.toThrow(/no coinciden/)
 
@@ -514,7 +520,7 @@ describe('NubeAndina single closure and automatic review', () => {
 				checkpoint: 'report',
 				serverRevision: 2,
 				storedAt: AT,
-				flow: ND_FLOW_VERSION,
+				flow: ND_LEGACY_FLOW_VERSION,
 			}),
 		).rejects.toThrow(/revisión conocida/)
 
@@ -530,7 +536,7 @@ describe('NubeAndina single closure and automatic review', () => {
 				checkpoint: 'report',
 				serverRevision: 2,
 				storedAt: AT,
-				flow: ND_FLOW_VERSION,
+				flow: ND_LEGACY_FLOW_VERSION,
 			}),
 		).rejects.toThrow(/identidad/)
 	})
@@ -569,7 +575,7 @@ describe('NubeAndina single closure and automatic review', () => {
 			checkpoint: 'report',
 			serverRevision: 3,
 			storedAt: AT,
-			flow: ND_FLOW_VERSION,
+			flow: ND_LEGACY_FLOW_VERSION,
 		})
 		const tests = nubeAndinaStudentTests(prepared.snapshot)
 		expect(tests.map((test) => test.testId)).toEqual([
@@ -578,7 +584,7 @@ describe('NubeAndina single closure and automatic review', () => {
 			'review-1:automatic_intervention_review',
 		])
 		expect(tests[0]).toMatchObject({
-			fixtureId: `${ND_FIXTURES_VERSION}:S01`,
+			fixtureId: `${ND_LEGACY_FIXTURES_VERSION}:S01`,
 			instrumentId: 'nubeandina_restore_session',
 			outcome: 'pass',
 			input: 'S01',
@@ -587,7 +593,7 @@ describe('NubeAndina single closure and automatic review', () => {
 		expect(tests[0]?.observedResult).toMatch(/origen=student/)
 		expect(tests[0]?.effectiveVersion).toContain('N3/staged/1.4.0')
 		expect(tests[1]).toMatchObject({
-			fixtureId: `${ND_FIXTURES_VERSION}:SAVED-1`,
+			fixtureId: `${ND_LEGACY_FIXTURES_VERSION}:SAVED-1`,
 			outcome: 'pass',
 		})
 		expect(tests[2]).toMatchObject({
@@ -614,7 +620,7 @@ describe('NubeAndina single closure and automatic review', () => {
 				checkpoint: 'report',
 				serverRevision: 3,
 				storedAt: AT,
-				flow: ND_FLOW_VERSION,
+				flow: ND_LEGACY_FLOW_VERSION,
 			}),
 		).rejects.toThrow(/no coincide/)
 
@@ -630,7 +636,7 @@ describe('NubeAndina single closure and automatic review', () => {
 				checkpoint: 'report',
 				serverRevision: 3,
 				storedAt: AT,
-				flow: ND_FLOW_VERSION,
+				flow: ND_LEGACY_FLOW_VERSION,
 			}),
 		).rejects.toThrow(/revisión conocida/)
 	})
@@ -823,5 +829,49 @@ describe('NubeAndina single closure and automatic review', () => {
 				flow: ND_FLOW_VERSION,
 			}),
 		).rejects.toThrow(/Sesiones guardadas inválidas/)
+	})
+
+	it('accepts stored executions whose object keys were reordered by JSON storage', async () => {
+		const reverseKeys = <T>(value: T): T => {
+			if (Array.isArray(value)) {
+				return value.map((entry) => reverseKeys(entry)) as T
+			}
+			if (value && typeof value === 'object') {
+				return Object.fromEntries(
+					Object.entries(value as Record<string, unknown>)
+						.reverse()
+						.map(([key, entry]) => [key, reverseKeys(entry)]),
+				) as T
+			}
+			return value
+		}
+		const stored = await execution('NA-EX-001', 'S01', REVISION)
+		const reordered: NdExecution = {
+			...stored,
+			before: reverseKeys(stored.before),
+			after: reverseKeys(stored.after),
+		}
+		const draftRevision: NdRevision = {
+			...REVISION,
+			id: 'R2',
+			number: 2,
+			diff: 'O4',
+			commit: 'staged',
+			label: 'Opción 4',
+			appliedAt: null,
+		}
+		const base = snapshot({ executions: [reordered] })
+		const prepared = await prepareNubeAndinaSnapshot({
+			snapshot: {
+				...base,
+				state: { ...base.state, draftRevision },
+			},
+			checkpoint: 'draft',
+			serverRevision: 2,
+			storedAt: AT,
+			flow: ND_FLOW_VERSION,
+		})
+		expect(prepared.snapshot.state.executions[0]?.id).toBe('NA-EX-001')
+		expect(prepared.snapshot.state.draftRevision).toEqual(draftRevision)
 	})
 })

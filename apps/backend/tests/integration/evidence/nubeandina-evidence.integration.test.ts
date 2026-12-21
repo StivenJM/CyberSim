@@ -6,10 +6,18 @@ import {
 	documentById,
 	emptyNubeAndinaWork,
 	evaluateNubeAndinaReview,
+	isNdProfileDiff,
 	ND_FIXTURES_VERSION,
 	ND_FLOW_VERSION,
 	ND_INITIAL_REVISION,
+	ND_LEGACY_FIXTURES_VERSION,
+	ND_LEGACY_FLOW_VERSION,
+	ND_LEGACY_REVIEW_VERSION,
+	ND_LEGACY_VERIFIER_VERSION,
+	ND_PROFILE_FIXTURES,
+	ND_PROFILE_INITIAL_REVISION,
 	ND_REVIEW_VERSION,
+	ND_VERIFIER_VERSION,
 	type NdExecution,
 	type NdReview,
 	type NdRevision,
@@ -25,13 +33,13 @@ import { submitCaseEvidence } from '../../../src/attempt/infrastructure/CaseEvid
 const serverTime = '2026-12-14T12:00:00.000Z'
 
 const REVISION: NdRevision = {
-	...ND_INITIAL_REVISION,
+	...ND_PROFILE_INITIAL_REVISION,
 	id: 'R1',
 	number: 1,
-	diff: 'N3',
-	commit: 'staged',
+	diff: 'P4',
+	commit: 'eager',
 	dependency: '1.4.0',
-	label: 'Campos definidos',
+	label: 'Opción 4',
 	savedAt: serverTime,
 	appliedAt: serverTime,
 }
@@ -41,20 +49,35 @@ async function execution(
 	fixtureId: string,
 	revision: NdRevision = REVISION,
 ): Promise<NdExecution> {
-	const document = documentById(fixtureId)
-	if (!document) throw new Error(`missing ${fixtureId}`)
+	let payload: string
+	let tag: string | null
+	if (isNdProfileDiff(revision.diff)) {
+		const fixture = Object.values(ND_PROFILE_FIXTURES).find(
+			(entry) => entry.id === fixtureId,
+		)
+		if (!fixture) throw new Error(`missing ${fixtureId}`)
+		payload = (fixture.jsonPayload ?? fixture.picklePayload ?? '') || ''
+		tag = null
+	} else {
+		const document = documentById(fixtureId)
+		if (!document) throw new Error(`missing ${fixtureId}`)
+		payload = base64(document.json)
+		tag = document.tag
+	}
 	const outcome = await restoreSession(
 		createNubeAndinaState(revision.diff, revision.commit, revision.dependency),
-		{ kind: 'blob', payload: base64(document.json), tag: document.tag },
+		{ kind: 'blob', payload, tag },
 	)
 	return {
 		id,
 		at: serverTime,
 		fixtureId,
-		fixtureVersion: ND_FIXTURES_VERSION,
+		fixtureVersion: isNdProfileDiff(revision.diff)
+			? ND_FIXTURES_VERSION
+			: ND_LEGACY_FIXTURES_VERSION,
 		protocol: 'blob',
-		input: base64(document.json),
-		tag: document.tag,
+		input: payload,
+		tag,
 		sessionRef: null,
 		revisionId: revision.id,
 		revisionNumber: revision.number,
@@ -81,11 +104,12 @@ async function automaticReview(
 		null,
 		'client',
 	)
+	const profile3 = isNdProfileDiff(applied.diff)
 	return {
 		reviewId: 'review-1',
 		at: serverTime,
-		verifierVersion: ND_REVIEW_VERSION,
-		dataVersion: ND_FIXTURES_VERSION,
+		verifierVersion: profile3 ? ND_REVIEW_VERSION : ND_LEGACY_REVIEW_VERSION,
+		dataVersion: profile3 ? ND_FIXTURES_VERSION : ND_LEGACY_FIXTURES_VERSION,
 		appliedRevisionId: applied.id,
 		appliedRevisionNumber: applied.number,
 		savedRevisionId: null,
@@ -176,7 +200,7 @@ async function harness(
 
 describe('NubeAndina case evidence', () => {
 	it('closes a new attempt directly with the initial version and its teacher battery', async () => {
-		expect(ND_FLOW_VERSION).toBe('nubeandina-flow-2')
+		expect(ND_FLOW_VERSION).toBe('nubeandina-flow-3')
 		const h = await harness({}, { flow: true, attemptId: 'nd-new' })
 		const request = {
 			checkpoint: 'report',
@@ -195,7 +219,7 @@ describe('NubeAndina case evidence', () => {
 		expect(record?.delivery?.teacherBatteryId).toBe('nubeandina-server-bqc-1')
 		expect(
 			record?.tests.filter((test) => test.source === 'teacher'),
-		).toHaveLength(10)
+		).toHaveLength(4)
 		expect(record?.explanations.at(-1)?.promptId).toBe(
 			'cwe-502-nubeandina-report',
 		)
@@ -204,6 +228,12 @@ describe('NubeAndina case evidence', () => {
 		expect(closed.state.artifactSubmitted).toBe(true)
 		expect(closed.state.reportSubmitted).toBe(true)
 		expect(closed.work.closure?.appliedRevision.id).toBe('R0')
+		expect(closed.work.closure?.versions).toEqual({
+			flow: ND_FLOW_VERSION,
+			review: ND_REVIEW_VERSION,
+			fixtures: ND_FIXTURES_VERSION,
+			verifier: ND_VERIFIER_VERSION,
+		})
 		expect(closed.work.closure?.report).toContain('queda pendiente')
 		expect(validateAttemptRecord(record as never)).toEqual({
 			ok: true,
@@ -226,7 +256,7 @@ describe('NubeAndina case evidence', () => {
 
 	it('keeps the applied revision, saved session operation and automatic review in one closure', async () => {
 		const h = await harness({}, { flow: true, attemptId: 'nd-valid' })
-		const run = await execution('NA-EX-001', 'S01')
+		const run = await execution('NA-EX-001', 'ND-VISTA-VALIDA-A')
 		const review = await automaticReview()
 		const first = await h.submit({
 			checkpoint: 'report',
@@ -274,7 +304,13 @@ describe('NubeAndina case evidence', () => {
 		expect(closed.work.closure?.executions).toEqual([run])
 		expect(
 			record?.tests.filter((test) => test.source === 'teacher'),
-		).toHaveLength(10)
+		).toHaveLength(4)
+		expect(closed.work.closure?.versions).toEqual({
+			flow: ND_FLOW_VERSION,
+			review: ND_REVIEW_VERSION,
+			fixtures: ND_FIXTURES_VERSION,
+			verifier: ND_VERIFIER_VERSION,
+		})
 		expect(validateAttemptRecord(record as never)).toEqual({
 			ok: true,
 			errors: [],
@@ -283,7 +319,7 @@ describe('NubeAndina case evidence', () => {
 
 	it('rejects tampered reviews and executions from unknown revisions', async () => {
 		const h = await harness({}, { flow: true, attemptId: 'nd-bad' })
-		const run = await execution('NA-EX-001', 'S01')
+		const run = await execution('NA-EX-001', 'ND-VISTA-VALIDA-A')
 		const review = await automaticReview()
 		const tampered: NdReview = {
 			...review,
@@ -323,11 +359,23 @@ describe('NubeAndina case evidence', () => {
 		).rejects.toMatchObject({ status: 422 })
 	})
 
-	it('lets an old open attempt close directly without fabricating a diagnosis', async () => {
-		const h = await harness({}, { attemptId: 'nd-open' })
+	it('lets an old open attempt close directly with its legacy profile and versions', async () => {
+		const h = await harness(
+			{
+				flow: ND_LEGACY_FLOW_VERSION,
+				fixtures: ND_LEGACY_FIXTURES_VERSION,
+				verifier: ND_LEGACY_VERIFIER_VERSION,
+			},
+			{ attemptId: 'nd-open' },
+		)
+		const legacyRun = await execution('NA-EX-001', 'S01', ND_INITIAL_REVISION)
 		const first = await h.submit({
 			checkpoint: 'report',
 			snapshot: snapshot({
+				state: {
+					appliedRevision: ND_INITIAL_REVISION,
+					executions: [legacyRun],
+				},
 				work: {
 					diagnosisDraft: 'Diagnóstico tardío.',
 					reportDraft: 'Informe de un intento anterior.',
@@ -341,10 +389,72 @@ describe('NubeAndina case evidence', () => {
 		const closed = record?.caseEvidence
 			?.snapshot as unknown as NubeAndinaCaseSnapshot
 		expect(closed.work.closure?.diagnosis).toBe('Diagnóstico tardío.')
+		expect(closed.work.closure?.appliedRevision).toEqual(ND_INITIAL_REVISION)
+		expect(closed.work.closure?.versions).toEqual({
+			flow: ND_LEGACY_FLOW_VERSION,
+			review: ND_LEGACY_REVIEW_VERSION,
+			fixtures: ND_LEGACY_FIXTURES_VERSION,
+			verifier: ND_LEGACY_VERIFIER_VERSION,
+		})
+		expect(record?.versions.fixtures).toBe(ND_LEGACY_FIXTURES_VERSION)
+		expect(
+			record?.tests.filter((test) => test.source === 'teacher'),
+		).toHaveLength(10)
 		expect(validateAttemptRecord(record as never)).toEqual({
 			ok: true,
 			errors: [],
 		})
+	})
+
+	it('accepts both known profiles on the server and rejects mixed or unknown versions', async () => {
+		const legacy = await harness(
+			{
+				flow: ND_LEGACY_FLOW_VERSION,
+				fixtures: ND_LEGACY_FIXTURES_VERSION,
+				verifier: ND_LEGACY_VERIFIER_VERSION,
+			},
+			{ attemptId: 'nd-legacy-ok' },
+		)
+		const okLegacy = await legacy.submit({
+			checkpoint: 'report',
+			snapshot: snapshot({
+				state: { appliedRevision: ND_INITIAL_REVISION },
+				work: { reportDraft: 'Cierre histórico.' },
+			}),
+		})
+		expect(okLegacy.status).toBe('applied')
+
+		const current = await harness({}, { flow: true, attemptId: 'nd-new-ok' })
+		const okCurrent = await current.submit({
+			checkpoint: 'report',
+			snapshot: snapshot({ work: { reportDraft: 'Cierre nuevo.' } }),
+		})
+		expect(okCurrent.status).toBe('applied')
+
+		const mixed = await harness(
+			{
+				fixtures: ND_FIXTURES_VERSION,
+				verifier: ND_LEGACY_VERIFIER_VERSION,
+			},
+			{ flow: true, attemptId: 'nd-mixed' },
+		)
+		await expect(
+			mixed.submit({
+				checkpoint: 'report',
+				snapshot: snapshot({ work: { reportDraft: 'Cierre mixto.' } }),
+			}),
+		).rejects.toMatchObject({ status: 409, code: 'CASE_VERSION_MISMATCH' })
+
+		const unknown = await harness(
+			{ fixtures: 'nubeandina-fixtures-9', verifier: 'nubeandina-verifier-9' },
+			{ flow: true, attemptId: 'nd-unknown' },
+		)
+		await expect(
+			unknown.submit({
+				checkpoint: 'report',
+				snapshot: snapshot({ work: { reportDraft: 'Cierre desconocido.' } }),
+			}),
+		).rejects.toMatchObject({ status: 409, code: 'CASE_VERSION_MISMATCH' })
 	})
 
 	it('sella el diagnóstico, persiste el snapshot y reproduce la operación', async () => {

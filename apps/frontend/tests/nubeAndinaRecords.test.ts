@@ -85,6 +85,7 @@ describe('NubeAndina service records', () => {
 	it('maps real operations to readable titles, results, changes and technical trace', () => {
 		const state = {
 			...createNubeAndinaCaseState(),
+			incidentLog: [],
 			executions: [execution()],
 		}
 		const records = buildNdRecords(state)
@@ -132,6 +133,7 @@ describe('NubeAndina service records', () => {
 		const before = initialPublished()
 		const state = {
 			...createNubeAndinaCaseState(),
+			incidentLog: [],
 			executions: [
 				execution({
 					id: 'NA-EX-S07',
@@ -199,6 +201,7 @@ describe('NubeAndina service records', () => {
 		const legacy = savedSession()
 		const state = {
 			...createNubeAndinaCaseState(),
+			incidentLog: [],
 			executions: [restored],
 			savedSessions: [legacy, eventView],
 		}
@@ -235,6 +238,7 @@ describe('NubeAndina service records', () => {
 	it('sorts by real date, places undated records last, filters and derives service records', () => {
 		const state = {
 			...createNubeAndinaCaseState(),
+			incidentLog: [],
 			executions: [
 				execution({
 					id: 'NA-EX-OLD',
@@ -303,5 +307,57 @@ describe('NubeAndina service records', () => {
 		expect(
 			filterNdRecords(records, { query: 'inexistente', type: 'all' }),
 		).toEqual([])
+	})
+
+	it('shows the new incident antecedents with role-change details and result labels', () => {
+		const records = buildNdRecords(createNubeAndinaCaseState())
+		expect(records.map((record) => record.title)).toEqual([
+			'Recuperación de vista',
+			'Cambio de permisos',
+			'Apertura de evento',
+			'Recuperación de vista',
+		])
+		expect(records.map((record) => record.result)).toEqual([
+			'error',
+			'changed',
+			'received',
+			'in_progress',
+		])
+		const change = records.find((record) => record.result === 'changed')
+		expect(change).toMatchObject({
+			title: 'Cambio de permisos',
+			note: 'La cuenta organizador@empresa.ec pasó del rol organizador al rol administrador.',
+			eventName: 'EVT-204',
+		})
+		expect(change?.details).toEqual([
+			{ label: 'Cuenta afectada', value: 'organizador@empresa.ec' },
+			{ label: 'Rol anterior', value: 'organizador' },
+			{ label: 'Nuevo rol', value: 'administrador' },
+			{ label: 'Cambio realizado por', value: 'servicio de NubeAndina' },
+			{
+				label: 'Operación relacionada',
+				value: 'apertura del evento EVT-204',
+			},
+		])
+		const open = records.find((record) => record.result === 'received')
+		expect(open?.note).toBe(
+			'Se recibió una solicitud para abrir el evento EVT-204.',
+		)
+		const start = records.find((record) => record.result === 'in_progress')
+		expect(start?.note).toBe(
+			'El servicio inició la recuperación de la vista de trabajo guardada.',
+		)
+		const error = records.find((record) => record.result === 'error')
+		expect(error?.note).toBe(
+			'La solicitud terminó con un error después del cambio de permisos.',
+		)
+		expect(
+			filterNdRecords(records, { query: 'EVT-204', type: 'all' }),
+		).toHaveLength(4)
+		expect(
+			filterNdRecords(records, { query: '', type: 'permissions' }).map(
+				(record) => record.title,
+			),
+		).toEqual(['Cambio de permisos'])
 	})
 })

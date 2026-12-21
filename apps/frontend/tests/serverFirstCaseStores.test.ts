@@ -155,6 +155,42 @@ describe('server-first case stores', () => {
 		expect(different.getSnapshot().state.reviews).toHaveLength(0)
 	})
 
+	it('keeps local NubeAndina edits when the server rejects a draft', async () => {
+		const storage = memoryStorage()
+		const submit = vi
+			.fn()
+			.mockRejectedValue(
+				new CaseSubmissionError(
+					422,
+					'INVALID_CASE_EVIDENCE',
+					'Una ejecución conservada no coincide.',
+				),
+			)
+		const client = {
+			attemptId: 'ledger-1',
+			finalReceipt: null,
+			load: vi.fn().mockResolvedValue(null),
+			submit,
+		} as unknown as CaseSubmissionClient
+		const store = createNubeAndinaStore('nd-rejected-draft', storage, {
+			requireServerConfirmation: true,
+		})
+		await store.connect(client, 'activity-1')
+		await store.run({
+			kind: 'select_draft',
+			diff: 'O4',
+			commit: 'staged',
+			dependency: '1.4.0',
+		})
+		await expect(store.synchronize()).rejects.toThrow(
+			'Una ejecución conservada no coincide.',
+		)
+		expect(store.getSnapshot().state.draftRevision?.diff).toBe('O4')
+		expect(store.getSnapshot().persistence?.status).toBe('error')
+		await store.run({ kind: 'stop_service' })
+		expect(store.getSnapshot().state.serviceStatus).toBe('stopped')
+	})
+
 	it('does not restore a rejected draft over a sealed server attempt', async () => {
 		const storage = memoryStorage()
 		const reject = vi

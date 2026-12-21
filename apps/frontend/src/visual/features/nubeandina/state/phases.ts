@@ -20,7 +20,7 @@ export const NUBEANDINA_PHASES: readonly {
 	{
 		name: 'Comprobación',
 		description:
-			'Revisa si el servicio usa tus cambios y si la vista de trabajo se conserva.',
+			'Revisa cómo responde el servicio con los cambios que están en uso.',
 	},
 	{
 		name: 'Entrega',

@@ -1,3 +1,4 @@
+import { History } from 'lucide-react'
 import { useLocation, useParams } from 'react-router'
 import Identicon from '../../../common/components/Identicon'
 import Breadcrumb from '../components/Breadcrumb'
@@ -81,6 +82,9 @@ export default function VistaDetalleEstudiante() {
 
 					{escenarios.length === 0 ? (
 						<div className={styles.empty}>
+							<span className={styles.emptyIcon} aria-hidden="true">
+								<History size={16} />
+							</span>
 							<p className={styles.muted}>
 								Este estudiante aún no ha jugado ningún escenario
 							</p>

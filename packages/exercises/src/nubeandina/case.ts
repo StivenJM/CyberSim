@@ -77,6 +77,7 @@ export interface NdSavedSession {
 	readonly id: string
 	readonly label: string
 	readonly sessionName: string
+	readonly eventId?: string
 	readonly protocol: NdProtocol
 	readonly payload: string
 	readonly tag: string | null
@@ -471,6 +472,10 @@ function validSavedSession(value: unknown): value is NdSavedSession {
 		value.label.length <= 120 &&
 		typeof value.sessionName === 'string' &&
 		value.sessionName.length <= 80 &&
+		(value.eventId === undefined ||
+			(typeof value.eventId === 'string' &&
+				value.eventId.trim().length > 0 &&
+				value.eventId.length <= 60)) &&
 		(value.protocol === 'blob' || value.protocol === 'handle') &&
 		typeof value.payload === 'string' &&
 		value.payload.length <= 20_000 &&
@@ -744,7 +749,7 @@ function validateState(value: unknown): NubeAndinaCaseState {
 	)
 	assert(
 		Array.isArray(state.savedSessions) &&
-			state.savedSessions.length <= 20 &&
+			state.savedSessions.length <= 200 &&
 			state.savedSessions.every(validSavedSession),
 		'Sesiones guardadas inválidas.',
 	)

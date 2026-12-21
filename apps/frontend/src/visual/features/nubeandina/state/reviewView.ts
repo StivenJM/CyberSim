@@ -10,8 +10,22 @@ import type { NubeAndinaSnapshot } from './caseProgress'
 
 export const ND_VISIBLE_REVIEW_CONDITIONS = [
 	{ id: 'deployment', statement: 'Cambios en uso' },
-	{ id: 'own_session', statement: 'Una sesión propia conserva sus datos' },
-	{ id: 'restoration_check', statement: 'Comprobación de la restauración' },
+	{
+		id: 'own_session',
+		statement: 'Una vista de trabajo legítima se recupera correctamente',
+	},
+	{
+		id: 'restoration_valid',
+		statement: 'Recuperación de una vista legítima',
+	},
+	{
+		id: 'restoration_invalid',
+		statement: 'Rechazo de datos no válidos sin cambios',
+	},
+	{
+		id: 'restoration_interrupt',
+		statement: 'Conservación del espacio ante una interrupción',
+	},
 ] as const
 
 export type NdVisibleReviewConditionId =
@@ -25,7 +39,8 @@ export interface NdVisibleReviewConditionResult {
 }
 
 export const ND_GUIDANCE_SESSION =
-	'Retoma una sesión de ejemplo en NubeAndina para ver qué datos recupera.'
+	'Abre un evento, cambia su vista de actividades, vuelve a Mis eventos y ábrelo de nuevo. Comprueba si se conservó la vista que elegiste.'
+export const ND_CHECK_GUIDANCE = ND_GUIDANCE_SESSION
 export const ND_SERVICE_STOPPED_MESSAGE =
 	'El servicio está detenido. Puedes iniciarlo desde Despliegue.'
 export const ND_CHECK_FAILED_MESSAGE =
@@ -107,9 +122,91 @@ function sessionName(
 			entry.id === execution.sessionRef || entry.id === execution.fixtureId,
 	)
 	if (saved) return saved.sessionName?.trim() || saved.label
-	if (execution.fixtureId === 'S01') return 'Programa del encuentro'
-	if (execution.fixtureId === 'S02') return 'Sesión con otra área y plantilla'
+	if (execution.fixtureId === 'S01') return 'Vista de trabajo válida'
+	if (execution.fixtureId === 'S02') return 'Vista de trabajo con otra área'
 	return execution.fixtureId
+}
+
+interface AutomaticPart {
+	readonly status: NdVisibleReviewStatus
+	readonly summary: string
+	readonly failedText: string
+}
+
+function automaticPart(
+	review: NdReview | null,
+	conditionId: 'valid_sessions' | 'invalid_sessions' | 'interrupted_restore',
+	copy: {
+		readonly met: string
+		readonly notMet: string
+		readonly failedText: string
+	},
+	interruptedSummary?: string,
+): AutomaticPart {
+	if (!review) {
+		return {
+			status: 'unchecked',
+			summary: 'Sin comprobación automática registrada.',
+			failedText: copy.failedText,
+		}
+	}
+	if ((review.incidents?.length ?? 0) > 0) {
+		return {
+			status: 'unchecked',
+			summary: ND_CHECK_FAILED_MESSAGE,
+			failedText: copy.failedText,
+		}
+	}
+	const result = review.conditions.find(
+		(condition) => condition.conditionId === conditionId,
+	)
+	if (!result || result.status === 'incident') {
+		return {
+			status: 'unchecked',
+			summary: ND_CHECK_FAILED_MESSAGE,
+			failedText: copy.failedText,
+		}
+	}
+	if (result.status === 'met') {
+		return {
+			status: 'met',
+			summary: interruptedSummary
+				? `Comprobación automática: ${interruptedSummary}`
+				: `Comprobación automática: ${copy.met}`,
+			failedText: copy.failedText,
+		}
+	}
+	return {
+		status: 'not_met',
+		summary: `Comprobación automática: ${copy.notMet}`,
+		failedText: copy.failedText,
+	}
+}
+
+function automaticParts(review: NdReview | null) {
+	return {
+		valid: automaticPart(review, 'valid_sessions', {
+			met: 'la vista legítima recuperó sus datos sin cambios inesperados.',
+			notMet: 'la vista legítima no recuperó todos sus datos.',
+			failedText: 'la vista legítima no recuperó todos sus datos',
+		}),
+		invalid: automaticPart(review, 'invalid_sessions', {
+			met: 'los datos no válidos se rechazaron sin cambios en el espacio.',
+			notMet:
+				'los datos no válidos produjeron cambios o recibieron permisos indebidos.',
+			failedText: 'los datos no válidos produjeron cambios en el espacio',
+		}),
+		interrupt: automaticPart(
+			review,
+			'interrupted_restore',
+			{
+				met: 'el espacio conservó sus datos al interrumpirse la comprobación.',
+				notMet: 'la interrupción dejó cambios parciales en el espacio.',
+				failedText: 'la interrupción dejó cambios parciales en el espacio',
+			},
+			ND_INTERRUPTED_PRESERVED_MESSAGE.toLowerCase(),
+		),
+	}
 }
 
 function automaticObservationFor(review: NdReview | null): {
@@ -119,54 +216,33 @@ function automaticObservationFor(review: NdReview | null): {
 } {
 	if (!review)
 		return { status: 'unchecked', summary: null, interruptedSummary: null }
-	if ((review.incidents?.length ?? 0) > 0)
+	const parts = automaticParts(review)
+	const statuses = [
+		parts.valid.status,
+		parts.invalid.status,
+		parts.interrupt.status,
+	]
+	if (statuses.some((status) => status === 'unchecked'))
 		return {
 			status: 'unchecked',
 			summary: ND_CHECK_FAILED_MESSAGE,
 			interruptedSummary: null,
 		}
-	const valid = review.conditions.find(
-		(condition) => condition.conditionId === 'valid_sessions',
-	)
-	const invalid = review.conditions.find(
-		(condition) => condition.conditionId === 'invalid_sessions',
-	)
-	const interrupted = review.conditions.find(
-		(condition) => condition.conditionId === 'interrupted_restore',
-	)
-	if (
-		valid?.status === 'incident' ||
-		invalid?.status === 'incident' ||
-		interrupted?.status === 'incident'
-	)
-		return {
-			status: 'unchecked',
-			summary: ND_CHECK_FAILED_MESSAGE,
-			interruptedSummary: null,
-		}
-	if (
-		valid?.status === 'met' &&
-		invalid?.status === 'met' &&
-		interrupted?.status === 'met'
-	)
+	if (statuses.every((status) => status === 'met'))
 		return {
 			status: 'met',
 			summary:
-				'Comprobación automática: las sesiones válidas recuperaron sus datos, las inválidas se rechazaron y la interrupción conservó el espacio.',
+				'Comprobación automática: la vista legítima recuperó sus datos, los datos no válidos se rechazaron sin cambios y la interrupción conservó el espacio.',
 			interruptedSummary: ND_INTERRUPTED_PRESERVED_MESSAGE,
 		}
-	if (
-		valid?.status === 'not_met' ||
-		invalid?.status === 'not_met' ||
-		interrupted?.status === 'not_met'
+	const failed = [parts.valid, parts.invalid, parts.interrupt].filter(
+		(part) => part.status === 'not_met',
 	)
-		return {
-			status: 'not_met',
-			summary:
-				'Comprobación automática: en el caso evaluado no se cumplió una de las condiciones de restauración.',
-			interruptedSummary: null,
-		}
-	return { status: 'unchecked', summary: null, interruptedSummary: null }
+	return {
+		status: 'not_met',
+		summary: `Comprobación automática: ${failed.map((part) => part.failedText).join('; ')}.`,
+		interruptedSummary: null,
+	}
 }
 
 export function buildNdVisibleReview(
@@ -208,40 +284,43 @@ export function buildNdVisibleReview(
 						summary: 'Todavía no hay un cambio aplicado.',
 					}
 	const student = ndStudentSessionExecution(state)
+	const parts = automaticParts(review)
 	const automatic = automaticObservationFor(review)
 	const ownStatus: NdVisibleReviewStatus = stale
 		? 'unchecked'
 		: student
 			? 'met'
-			: automatic.status === 'met'
+			: parts.valid.status === 'met'
 				? 'not_met'
-				: automatic.status
+				: parts.valid.status
 	const ownSession: NdVisibleReviewConditionResult = {
 		conditionId: 'own_session',
 		status: ownStatus,
 		summary: student
-			? `Tu sesión retomada: ${sessionName(student, state.savedSessions)} conservó sus datos.`
+			? `Tu vista de trabajo recuperada: ${sessionName(student, state.savedSessions)} conservó sus datos.`
 			: ND_GUIDANCE_SESSION,
 	}
-	const restorationStatus: NdVisibleReviewStatus = stale
-		? 'unchecked'
-		: automatic.status
-	const restorationCheck: NdVisibleReviewConditionResult = {
-		conditionId: 'restoration_check',
-		status: restorationStatus,
-		summary:
-			automatic.status === 'met'
-				? `Comprobación automática: ${ND_INTERRUPTED_PRESERVED_MESSAGE}`
-				: automatic.status === 'not_met'
-					? 'Comprobación automática: no se cumplió una condición de restauración.'
-					: 'Sin comprobación automática registrada.',
-	}
+	const restorationCondition = (
+		conditionId: NdVisibleReviewConditionId,
+		part: AutomaticPart,
+	): NdVisibleReviewConditionResult => ({
+		conditionId,
+		status: stale ? 'unchecked' : part.status,
+		summary: stale ? 'Sin comprobación automática registrada.' : part.summary,
+	})
+	const conditions: readonly NdVisibleReviewConditionResult[] = [
+		deployment,
+		ownSession,
+		restorationCondition('restoration_valid', parts.valid),
+		restorationCondition('restoration_invalid', parts.invalid),
+		restorationCondition('restoration_interrupt', parts.interrupt),
+	]
 	const guidance =
 		!presented && stale === false && automatic.status === 'met' && !student
 			? ND_GUIDANCE_SESSION
 			: null
 	return {
-		conditions: [deployment, ownSession, restorationCheck],
+		conditions,
 		automaticObservation: stale ? null : automatic.summary,
 		stale,
 		studentSession: student,

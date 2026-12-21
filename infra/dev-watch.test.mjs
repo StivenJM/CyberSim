@@ -61,3 +61,38 @@ test('a backend watch rebuild applies its own migrations before accepting reques
 		'service_completed_successfully',
 	)
 })
+
+test('the isolated frontend image builds application sources while CI checks test types', () => {
+	const { scripts } = JSON.parse(
+		readFileSync(
+			new URL('../apps/frontend/package.json', import.meta.url),
+			'utf8',
+		),
+	)
+	assert.equal(scripts['typecheck:app'], 'tsc --project tsconfig.json --noEmit')
+	assert.equal(
+		scripts['typecheck:tests'],
+		'tsc --project tsconfig.tests.json --noEmit',
+	)
+	assert.equal(
+		scripts.typecheck,
+		'pnpm run typecheck:app && pnpm run typecheck:tests',
+	)
+	assert.equal(
+		scripts.build,
+		'pnpm run typecheck:app && vite build && node scripts/write-build-info.mjs',
+	)
+	const dockerfile = readFileSync(
+		new URL('./node.Dockerfile', import.meta.url),
+		'utf8',
+	)
+	const frontendBuild = dockerfile
+		.split('FROM frontend-source AS frontend-build')[1]
+		.split('\nFROM ')[0]
+	assert.match(frontendBuild, /RUN pnpm --filter @cybersim\/frontend run build/)
+	const workflow = readFileSync(
+		new URL('../.github/workflows/ci.yml', import.meta.url),
+		'utf8',
+	)
+	assert.match(workflow, /run: pnpm typecheck/)
+})

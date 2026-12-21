@@ -5,9 +5,11 @@
 	"type": "module",
 	"scripts": {
 		"dev": "vite",
-		"build": "pnpm run typecheck && vite build && node scripts/write-build-info.mjs",
+		"build": "pnpm run typecheck:app && vite build && node scripts/write-build-info.mjs",
 		"preview": "vite preview --host",
-		"typecheck": "tsc --project tsconfig.json --noEmit && tsc --project tsconfig.tests.json --noEmit",
+		"typecheck": "pnpm run typecheck:app && pnpm run typecheck:tests",
+		"typecheck:app": "tsc --project tsconfig.json --noEmit",
+		"typecheck:tests": "tsc --project tsconfig.tests.json --noEmit",
 		"lint": "biome check . --error-on-warnings",
 		"test": "vitest --run --exclude \"tests/integration/**\"",
 		"test:unit": "vitest --run --exclude \"tests/integration/**\" --exclude \"tests/components/**\"",

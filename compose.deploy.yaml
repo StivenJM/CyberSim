@@ -11,6 +11,9 @@ services:
   backend:
     build:
       target: backend-runtime
+      args:
+        BUILD_VERSION: ${RELEASE_VERSION:-dev}
+        BUILD_COMMIT: ${BUILD_COMMIT:-dev}
     image: cybersim-backend:${RELEASE_VERSION:-dev}
     environment:
       NODE_ENV: production
@@ -18,6 +21,10 @@ services:
     restart: unless-stopped
 
   migrate:
+    image: cybersim-tools:${RELEASE_VERSION:-dev}
+    command: ["sh", "-c", "chown -R node:node /state /cache && exec node infra/db-init.mjs"]
+    volumes:
+      - knowledge_cache:/cache
     environment:
       NODE_ENV: production
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
@@ -29,6 +36,9 @@ services:
   frontend:
     build:
       target: web
+      args:
+        BUILD_VERSION: ${RELEASE_VERSION:-dev}
+        BUILD_COMMIT: ${BUILD_COMMIT:-dev}
     image: cybersim-web:${RELEASE_VERSION:-dev}
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
     environment:
@@ -57,7 +67,16 @@ services:
     restart: unless-stopped
 
   preparation:
+    image: cybersim-preparation:${RELEASE_VERSION:-dev}
+    user: node
     restart: unless-stopped
+
+  tools:
+    image: cybersim-tools:${RELEASE_VERSION:-dev}
+
+  verify:
+    image: cybersim-preparation:${RELEASE_VERSION:-dev}
+    user: node
 
 volumes:
   caddy_data:

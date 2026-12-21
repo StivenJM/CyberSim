@@ -1,5 +1,10 @@
 # Despliegue en staging y producción
 
+> Actualización 2026-12-21: el despliegue manual desde Git sustituye la Fase 4
+> de GHCR y agente pull; ver ADR 0026 y `deploy/production.md`. El propietario
+> excluyó respaldos automatizados y verificará personalmente el arranque en Ubuntu.
+> Los requisitos y resultados de octubre que siguen se conservan como históricos.
+
 Objetivo: llevar CyberSim desde su entorno de desarrollo actual hasta dos entornos on-prem independientes, seguros y reproducibles, documentando cada decisión de arquitectura con su fundamento y sus riesgos.
 Rama: `feat/deploy-staging-production`. Estrategia de entrega: `ask-on-risk` (por confirmar al superar 400 líneas autoradas). Runner: Vitest, Playwright, Biome, TypeScript, builds pnpm y Docker.
 Plan maestro y decisiones: `workspace/0.fases-cd.md`. Este documento es el registro de ejecución; el plan conserva el detalle de fases.

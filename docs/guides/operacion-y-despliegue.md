@@ -1,5 +1,8 @@
 # Operación y despliegue
 
+> Para producción en Ubuntu seguir [deploy/production.md](../../deploy/production.md).
+> El despliegue se realiza manualmente desde Git con Docker Compose.
+
 > Para el entorno de staging actual (Windows Home, Docker Desktop) seguir
 > [`deploy/staging.md`](../../deploy/staging.md), que cubre puesta en marcha,
 > verificación y mantenimiento. Esta página conserva la referencia general.

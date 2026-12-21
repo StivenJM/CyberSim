@@ -1,5 +1,8 @@
 # ADR 0024: Overlay de despliegue y aislamiento de volúmenes
 
+> El punto 7 (construcción fuera del host) fue sustituido por el
+> [ADR 0026](0026-despliegue-manual.md). El resto se conserva.
+
 - Estado: aceptada por criterio técnico delegado; verificada en un stack local.
 - Fecha de documentación: 2026-10-21.
 - Fecha y evidencia de aprobación: 2026-10-21; decisión incluida en el plan aprobado (Fase 1).

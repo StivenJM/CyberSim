@@ -29,3 +29,11 @@ test('solo el valor true activa el seed', () => {
 		assert.ok(!startupScripts(value).includes('db:seed'))
 	}
 })
+
+test('producción rechaza el seed antes de ejecutar migraciones', () => {
+	assert.throws(() => startupScripts('true', 'production'), /prohibido/)
+	assert.deepEqual(startupScripts('false', 'production'), [
+		'migrate:deploy',
+		'db:sync-scenarios',
+	])
+})

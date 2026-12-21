@@ -27,6 +27,7 @@ import { ColoresRed } from '../colores'
  */
 interface ExerciseSeed {
 	readonly id: number
+	readonly revision: number
 	readonly caseId: InvestigatedCaseId
 	readonly slug: string
 	readonly titulo: string
@@ -39,6 +40,7 @@ interface ExerciseSeed {
 const SEEDS: readonly ExerciseSeed[] = [
 	{
 		id: 101,
+		revision: 2,
 		caseId: 'cwe-321-andinapay',
 		slug: 'andinapay-clave-expuesta',
 		titulo: 'AndinaPay: un aviso por investigar',
@@ -50,6 +52,7 @@ const SEEDS: readonly ExerciseSeed[] = [
 	},
 	{
 		id: 102,
+		revision: 2,
 		caseId: 'cwe-89-bibliotecaviva',
 		slug: 'bibliotecaviva-consultas-seguras',
 		titulo: 'BibliotecaViva: un historial inesperado',
@@ -61,6 +64,7 @@ const SEEDS: readonly ExerciseSeed[] = [
 	},
 	{
 		id: 103,
+		revision: 2,
 		caseId: 'cwe-434-talentoandino',
 		slug: 'talentoandino-cargas-seguras',
 		titulo: 'TalentoAndino: archivos inesperados',
@@ -72,6 +76,7 @@ const SEEDS: readonly ExerciseSeed[] = [
 	},
 	{
 		id: 104,
+		revision: 2,
 		caseId: 'cwe-306-andeanlogix',
 		slug: 'andeanlogix-funciones-criticas',
 		titulo: 'AndeanLogix: cancelaciones sin explicación',
@@ -83,6 +88,7 @@ const SEEDS: readonly ExerciseSeed[] = [
 	},
 	{
 		id: 105,
+		revision: 2,
 		caseId: 'cwe-502-nubeandina',
 		slug: 'nubeandina-sesiones-no-confiables',
 		titulo: 'NubeAndina: cambios al recuperar vistas de trabajo',
@@ -728,7 +734,7 @@ function definitionOf(seed: ExerciseSeed): DefinicionEscenario {
 
 const defined = SEEDS.map((seed) =>
 	defineScenario(definitionOf(seed), {
-		...(seed.caseId === 'cwe-502-nubeandina' ? { revision: 2 } : {}),
+		revision: seed.revision,
 		status: 'published',
 		exercise: { caseId: seed.caseId, form: 'A' },
 	}),

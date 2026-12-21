@@ -52,7 +52,7 @@ son límites del host y del alcance.
 cd C:\Users\User
 git clone <URL-DEL-REPO> CyberSim
 cd CyberSim
-git checkout feat/deploy-staging-production
+git checkout develop
 ```
 
 ### 3.2 Comprobar el puerto y la red
@@ -140,10 +140,10 @@ publicado. Después abrir la aplicación y verificar login.
 ### 4.2 Actualizar a una nueva versión
 
 ```powershell
-git pull
+git pull --ff-only
 
 docker compose -f compose.yaml -f compose.deploy.yaml --env-file deploy/env/staging -p cybersim-staging `
-  build migrate backend frontend
+  build
 
 # Migraciones y catálogo antes de recrear la aplicación
 docker compose -f compose.yaml -f compose.deploy.yaml --env-file deploy/env/staging -p cybersim-staging `
@@ -261,11 +261,11 @@ estable es una reserva DHCP.
 
 ## 7. Paso a producción
 
-Producción no se despliega con esta guía. Cambia el host a Ubuntu, el disparo a
-un Release aprobado, los datos a reales y los respaldos a obligatorios. Antes
-del go-live deben estar cerradas las compuertas:
+Producción tiene su propio [procedimiento manual en Ubuntu](production.md).
+Se actualiza desde Git y se construye en el host, sin GHCR ni Releases.
+Antes de utilizar datos reales deben estar cerradas las compuertas:
 
 - autorización en `/groups` y `/progreso` (RP-01);
 - privacidad y retención aprobadas por la institución.
 
-Ver el plan en `workspace/0.1.fases-cd.md` y los ADR 0021 y 0023.
+Ver el [ADR 0026](../docs/project/adrs/0026-despliegue-manual.md).

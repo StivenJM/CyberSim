@@ -1,5 +1,8 @@
 # ADR 0023: Mecanismo de despliegue continuo con agente pull propio
 
+> Decisión sustituida el 2026-12-21 por [ADR 0026](0026-despliegue-manual.md).
+> El contenido siguiente se conserva como antecedente histórico.
+
 - Estado: aceptada por criterio técnico delegado; implementación pendiente (Fase 4).
 - Fecha de documentación: 2026-10-21.
 - Fecha y evidencia de aprobación: 2026-10-21; el usuario pidió evaluar plataformas externas y elegir la opción de menor riesgo con investigación propia.

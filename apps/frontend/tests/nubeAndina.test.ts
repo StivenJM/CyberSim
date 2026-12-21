@@ -133,6 +133,34 @@ describe('NubeAndina local case store', () => {
 		expect(state.savedRevision).toBeNull()
 	})
 
+	it('saves an option revision and loads it only from Despliegue', async () => {
+		const { instance } = store()
+		await instance.run({
+			kind: 'select_draft',
+			diff: 'O4',
+			commit: 'staged',
+			dependency: '1.4.0',
+		})
+		expect(instance.getSnapshot().state.draftRevision).toMatchObject({
+			diff: 'O4',
+			commit: 'staged',
+			label: 'Opción 4',
+		})
+		await instance.run({ kind: 'save_revision' })
+		expect(instance.getSnapshot().state.savedRevision).toMatchObject({
+			diff: 'O4',
+			label: 'Opción 4',
+		})
+		expect(instance.getSnapshot().state.appliedRevision.diff).toBe('N0')
+		await instance.run({ kind: 'restart_service' })
+		expect(instance.getSnapshot().state.appliedRevision).toMatchObject({
+			diff: 'O4',
+			commit: 'staged',
+			label: 'Opción 4',
+		})
+		expect(instance.getSnapshot().state.savedRevision).toBeNull()
+	})
+
 	it('keeps drafts while Despliegue starts, stops and loads a saved change', async () => {
 		const { instance } = store()
 		await instance.run({

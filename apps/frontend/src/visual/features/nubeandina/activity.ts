@@ -123,7 +123,7 @@ export function ndDependencyRef(
 		scenario,
 		resourceId: `${PREFIX}:dependency:nubesession-lab`,
 		resourceKind: 'configuration',
-		label: `nubesession-lab ${version}`,
+		label: `dependencia histórica ${version}`,
 		artifactVersion: version,
 		parentResourceId: `${PREFIX}:project:NUBEANDINA`,
 	})

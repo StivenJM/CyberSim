@@ -705,6 +705,34 @@
 	gap: 0.5rem;
 }
 
+.altList {
+	display: flex;
+	flex-direction: column;
+	gap: 0.3rem;
+}
+
+.alt {
+	display: flex;
+	align-items: center;
+	gap: 0.45rem;
+	padding: 0.35rem 0.5rem;
+	border: 1px solid #2e3b4b;
+	border-radius: 5px;
+	background: #111820;
+	color: #e7edf5;
+	font-size: 0.8rem;
+	cursor: pointer;
+}
+
+.alt[data-active="true"] {
+	border-color: #2f8d98;
+	background: #1c3038;
+}
+
+.alt input {
+	accent-color: #2f8d98;
+}
+
 .alternative {
 	border: 1px solid #2e3b4b;
 	border-radius: 5px;
@@ -777,9 +805,42 @@
 		flex-direction: column;
 	}
 
+	.vscodeWindow > :first-child {
+		flex: 1 1 0;
+		min-height: 10rem;
+	}
+
 	.editorAside {
+		flex: 0 1 auto;
 		width: 100%;
+		max-height: 48%;
+		padding: 0.45rem 0.6rem 0.45rem 4.6rem;
 		border-left: none;
 		border-top: 1px solid #2e3b4b;
+	}
+
+	.editorAside h3 {
+		margin: 0.2rem 0 0.25rem;
+	}
+
+	.editorAside .config {
+		margin: 0.3rem 0;
+		padding: 0.5rem;
+	}
+
+	.editorAside .alternatives {
+		gap: 0.25rem;
+	}
+
+	.editorAside .altList {
+		gap: 0.2rem;
+	}
+
+	.editorAside .alt {
+		padding: 0.22rem 0.45rem;
+	}
+
+	.editorAside .configActions {
+		margin: 0.35rem 0;
 	}
 }

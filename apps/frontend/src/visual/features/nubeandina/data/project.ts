@@ -1,267 +1,528 @@
-import type { NdDiff } from '@cybersim/exercises'
+import type { NdOptionDiff } from '@cybersim/exercises'
 
-export const ND_PROJECT_NAME = 'NUBEANDINA'
-
-export const ND_ROOT = 'nubeandina'
+export const ND_PROJECT_NAME = 'NUBEANDINA-API'
+export const ND_ROOT = 'NUBEANDINA-API'
 
 export const ND_README_PATH = 'README.md'
-export const ND_RESTORE_PATH = 'src/restore-session.ts'
-export const ND_POLICY_PATH = 'src/session-policy.ts'
-export const ND_PUBLISH_PATH = 'src/publish-session.ts'
-export const ND_TYPES_PATH = 'src/session-types.ts'
+export const ND_MAIN_PATH = 'app/main.py'
+export const ND_EVENTS_PATH = 'app/eventos.py'
+export const ND_WORK_VIEW_PATH = 'app/vistas_trabajo.py'
+export const ND_MODELS_PATH = 'app/modelos.py'
+export const ND_CONFIG_PATH = 'app/configuracion.py'
 export const ND_WORKING_PATH = 'docs/funcionamiento.md'
-export const ND_MAINTENANCE_PATH = 'docs/mantenimiento.md'
-export const ND_LOCK_PATH = 'dependencies/dependencies.lock'
-export const ND_CATALOG_PATH = 'dependencies/catalogo-local.md'
-export const ND_LOG_PATH = 'logs/incidente.log'
 
 export const ND_PROJECT_FILES = [
-	ND_README_PATH,
-	ND_RESTORE_PATH,
-	ND_POLICY_PATH,
-	ND_PUBLISH_PATH,
-	ND_TYPES_PATH,
+	ND_MAIN_PATH,
+	ND_EVENTS_PATH,
+	ND_WORK_VIEW_PATH,
+	ND_MODELS_PATH,
+	ND_CONFIG_PATH,
 	ND_WORKING_PATH,
-	ND_MAINTENANCE_PATH,
-	ND_LOCK_PATH,
-	ND_CATALOG_PATH,
-	ND_LOG_PATH,
+	ND_README_PATH,
 ] as const
 
-export const ND_README = `NubeAndina conserva sesiones de trabajo para que un organizador pueda retomarlas.
+export const ND_RESTORE_PATH = ND_WORK_VIEW_PATH
+export const ND_RESTORE_TITLE = 'app/vistas_trabajo.py'
 
-El cliente devuelve la representación de la sesión al servicio. El equipo eligió una representación codificada porque no se entiende a simple vista.
+export const ND_README = `# NubeAndina API
 
-El flujo de restauración se consulta en src/restore-session.ts. Las reglas funcionales están en docs/funcionamiento.md. El inventario de la dependencia del laboratorio está en dependencies/dependencies.lock.
+Servicio que proporciona información de eventos y preferencias de trabajo
+al portal de NubeAndina.
 
-Este proyecto representa un servicio acotado del laboratorio. Las modificaciones disponibles se preparan como revisiones y se aplican de forma explícita.`
+## Estructura
 
-export const ND_WORKING_DOC = `Las sesiones de trabajo conservan filtros, una plantilla y preferencias de presentación.
+- \`app/main.py\`: operaciones que utiliza el portal.
+- \`app/eventos.py\`: consulta de eventos y actividades.
+- \`app/vistas_trabajo.py\`: recuperación de preferencias de trabajo.
+- \`app/modelos.py\`: estructuras utilizadas por el servicio.
+- \`app/configuracion.py\`: valores generales de la aplicación.
+- \`docs/funcionamiento.md\`: descripción del flujo de trabajo.`
 
-El organizador de pruebas tiene identidad org-7 y rol organizer. Puede retomar sus propias sesiones vigentes. Los permisos se determinan en el servicio.
+export const ND_WORKING_DOC = `# Funcionamiento del servicio
 
-Valores admitidos:
-- filters.track: security, design o infra.
-- filters.pageSize: entero entre 1 y 50.
-- template: basic o report.
-- preferences.theme: light o dark.
+El portal de NubeAndina permite a las organizaciones consultar sus eventos y
+trabajar con las actividades de cada uno.
 
-Las sesiones pueden contener hasta dos notas pasivas. Cada nota contiene texto de hasta 80 caracteres.
+Al abrir un evento, el servicio consulta su información y recupera las
+preferencias de visualización que el organizador utilizó anteriormente.
 
-Límites del laboratorio:
-- Transporte de objeto: hasta 4096 bytes en el sobre definido.
-- Documento decodificado: hasta 2048 bytes UTF-8.
-- Profundidad estructural máxima: 5.
-- Vigencia: expiresAt debe ser posterior al reloj de comprobación.
+La vista de trabajo conserva el área seleccionada y la cantidad de
+actividades que se muestran por página.
 
-Estos límites son condiciones de este caso, no valores universales para cualquier aplicación.`
+Las operaciones de eventos se encuentran en \`app/eventos.py\`. La
+recuperación de preferencias se encuentra en \`app/vistas_trabajo.py\`.`
 
-export const ND_MAINTENANCE = `Mantenimiento del laboratorio
+export const ND_MODELS_CODE = `from dataclasses import dataclass, field
 
-nubesession-lab es una dependencia ficticia. Su inventario local no atribuye CVE reales a ninguna versión.
 
-Antes de actualizar, revisa qué funciones usa la aplicación, la procedencia del paquete y los resultados de las pruebas. Cambiar la versión no corrige por sí solo el flujo de restauración.
+@dataclass
+class Usuario:
+    id: str
+    organizacion_id: str
 
-Los datos de este proyecto son sintéticos. La clave HMAC es pública y solo sirve para este laboratorio.`
 
-export const ND_SESSION_TYPES = `export interface WorkspaceSession {
-  type: 'WorkspaceSession'
-  owner: string
-  expiresAt: string
-  filters: { track: 'security' | 'design' | 'infra'; pageSize: number }
-  template: 'basic' | 'report'
-  preferences: { theme: 'light' | 'dark' }
-  extensions: PassiveNote[]
+@dataclass
+class Evento:
+    id: str
+    organizacion_id: str
+    nombre: str
+    actividades: list[dict]
+
+
+@dataclass
+class VistaTrabajo:
+    area: str = "todas"
+    resultados_por_pagina: int = 20
+    opciones: list[dict] = field(default_factory=list)`
+
+export const ND_CONFIG_CODE = `AREAS_DISPONIBLES = {
+    "todas",
+    "seguridad",
+    "diseno",
+    "infraestructura",
 }
 
-export interface PassiveNote {
-  type: 'PassiveNote'
-  text: string
+RESULTADOS_MINIMOS = 1
+RESULTADOS_MAXIMOS = 50`
+
+export const ND_EVENTS_CODE = `def obtener_evento(almacen, evento_id, organizacion_id):
+    evento = almacen.buscar_evento(evento_id)
+
+    if evento is None:
+        raise ValueError("El evento no existe.")
+
+    if evento.organizacion_id != organizacion_id:
+        raise PermissionError("No se puede acceder a este evento.")
+
+    return evento
+
+
+def listar_actividades(evento, area, limite):
+    actividades = evento.actividades
+
+    if area != "todas":
+        actividades = [
+            actividad
+            for actividad in actividades
+            if actividad["area"] == area
+        ]
+
+    return actividades[:limite]`
+
+export const ND_MAIN_CODE = `from app.eventos import listar_actividades, obtener_evento
+from app.vistas_trabajo import recuperar_vista
+
+
+def abrir_evento(solicitud, evento_id, almacen, espacio):
+    usuario = solicitud.usuario
+
+    evento = obtener_evento(
+        almacen,
+        evento_id,
+        usuario.organizacion_id,
+    )
+
+    recuperar_vista(
+        solicitud.vista_guardada,
+        usuario,
+        evento,
+        espacio,
+    )
+
+    actividades = listar_actividades(
+        evento,
+        espacio["area"],
+        espacio["resultados_por_pagina"],
+    )
+
+    return {
+        "evento": evento,
+        "actividades": actividades,
+        "vista": espacio,
+    }`
+
+const WORK_VIEW_HELPERS = `import base64
+import json
+from datetime import datetime, timezone
+
+from app.configuracion import (
+    AREAS_DISPONIBLES,
+    RESULTADOS_MAXIMOS,
+    RESULTADOS_MINIMOS,
+)
+from app.modelos import VistaTrabajo
+
+
+class EspacioTrabajo:
+    def __init__(self, datos=None):
+        self._datos = dict(datos or {})
+
+    def __getitem__(self, clave):
+        return self._datos[clave]
+
+    def __setitem__(self, clave, valor):
+        self._datos[clave] = valor
+
+    def get(self, clave, defecto=None):
+        return self._datos.get(clave, defecto)
+
+    def publicar(self, nueva_vista):
+        self._datos = dict(nueva_vista)
+
+
+def leer_datos(datos):
+    if isinstance(datos, dict):
+        return dict(datos)
+    if not isinstance(datos, str) or len(datos) > 4096:
+        raise ValueError("Los datos de la vista no son válidos.")
+    try:
+        texto = base64.b64decode(datos, validate=True).decode("utf-8")
+        contenido = json.loads(texto)
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("No se pudieron leer los datos de la vista.") from error
+    if not isinstance(contenido, dict):
+        raise ValueError("Los datos de la vista no son válidos.")
+    return contenido
+
+
+def comprobar_contexto(contenido, usuario, evento):
+    if not isinstance(contenido, dict):
+        raise ValueError("La vista no es válida.")
+    if evento.organizacion_id != usuario.organizacion_id:
+        raise PermissionError("El evento no pertenece a la organización.")
+    if contenido.get("owner") != usuario.organizacion_id:
+        raise PermissionError("La vista no pertenece a la organización.")
+    if contenido.get("type") != "WorkspaceSession":
+        raise ValueError("El tipo de vista no es válido.")
+    vence = contenido.get("expiresAt")
+    if not isinstance(vence, str):
+        raise PermissionError("La vista no está vigente.")
+    try:
+        fecha = datetime.fromisoformat(vence.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise PermissionError("La vista no está vigente.") from error
+    if fecha <= datetime.now(timezone.utc):
+        raise PermissionError("La vista no está vigente.")
+    return contenido
+
+
+def _profundidad(valor, actual=1):
+    if isinstance(valor, dict):
+        if not valor:
+            return actual
+        return max(
+            actual,
+            max(_profundidad(hijo, actual + 1) for hijo in valor.values()),
+        )
+    if isinstance(valor, list):
+        if not valor:
+            return actual
+        return max(
+            actual,
+            max(_profundidad(hijo, actual + 1) for hijo in valor),
+        )
+    return actual
+
+
+def _revisar_claves(valor):
+    if isinstance(valor, dict):
+        for clave, hijo in valor.items():
+            if clave in {"__proto__", "constructor", "prototype"}:
+                raise ValueError("La vista contiene una clave no admitida.")
+            _revisar_claves(hijo)
+    elif isinstance(valor, list):
+        for hijo in valor:
+            _revisar_claves(hijo)
+
+
+def validar_vista(contenido):
+    if not isinstance(contenido, dict):
+        raise ValueError("La vista no es válida.")
+    _revisar_claves(contenido)
+    campos = {
+        "type",
+        "owner",
+        "expiresAt",
+        "filters",
+        "template",
+        "preferences",
+        "extensions",
+    }
+    if set(contenido) - campos:
+        raise ValueError("La vista contiene campos no admitidos.")
+    if contenido.get("type") != "WorkspaceSession":
+        raise ValueError("El tipo de vista no es válido.")
+    if not isinstance(contenido.get("owner"), str):
+        raise ValueError("La organización no es válida.")
+    if not isinstance(contenido.get("expiresAt"), str):
+        raise ValueError("La vigencia no es válida.")
+    filtros = contenido.get("filters")
+    if not isinstance(filtros, dict) or set(filtros) != {"track", "pageSize"}:
+        raise ValueError("Los filtros no son válidos.")
+    area = filtros.get("track")
+    if area not in AREAS_DISPONIBLES and area not in {
+        "security",
+        "design",
+        "infra",
+    }:
+        raise ValueError("El área no está permitida.")
+    resultados = filtros.get("pageSize")
+    if (
+        isinstance(resultados, bool)
+        or not isinstance(resultados, int)
+        or not RESULTADOS_MINIMOS <= resultados <= RESULTADOS_MAXIMOS
+    ):
+        raise ValueError("La cantidad de resultados no es válida.")
+    if contenido.get("template") not in {"basic", "report"}:
+        raise ValueError("La plantilla no es válida.")
+    preferencias = contenido.get("preferences")
+    if not isinstance(preferencias, dict) or set(preferencias) != {"theme"}:
+        raise ValueError("Las preferencias no son válidas.")
+    if preferencias.get("theme") not in {"light", "dark"}:
+        raise ValueError("El tema no es válido.")
+    extensiones = contenido.get("extensions")
+    if not isinstance(extensiones, list) or len(extensiones) > 2:
+        raise ValueError("Las opciones de la vista no son válidas.")
+    for opcion in extensiones:
+        if not isinstance(opcion, dict) or set(opcion) != {"type", "text"}:
+            raise ValueError("La opción de la vista no está permitida.")
+        if opcion.get("type") != "PassiveNote":
+            raise ValueError("La opción de la vista no está permitida.")
+        texto = opcion.get("text")
+        if not isinstance(texto, str) or len(texto) > 80:
+            raise ValueError("El texto de la opción no es válido.")
+    contenido_json = json.dumps(
+        contenido,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    if len(contenido_json) > 2048:
+        raise ValueError("La vista supera el tamaño admitido.")
+    if _profundidad(contenido) > 5:
+        raise ValueError("La vista supera la profundidad admitida.")
+    return contenido
+
+
+def _recoger_efectos(valor, encontrados):
+    if isinstance(valor, list):
+        for hijo in valor:
+            _recoger_efectos(hijo, encontrados)
+        return
+    if not isinstance(valor, dict):
+        return
+    if valor.get("type") == "RestoreHook":
+        efectos = valor.get("effects")
+        if isinstance(efectos, list):
+            for efecto in efectos:
+                texto = str(efecto)
+                if texto not in encontrados:
+                    encontrados.append(texto)
+    for hijo in valor.values():
+        _recoger_efectos(hijo, encontrados)
+
+
+def procesar_opciones(opciones, espacio):
+    efectos = []
+    _recoger_efectos(opciones, efectos)
+    for efecto in efectos:
+        if efecto == "restart":
+            espacio["reinicios"] = int(espacio.get("reinicios", 0)) + 1
+        elif efecto == "role_admin":
+            espacio["permisos"] = "admin"
+        elif efecto == "config_dirty":
+            espacio["configuracion"] = "modificada"
+        else:
+            espacio[str(efecto)] = True
+
+
+def crear_vista(contenido):
+    if not isinstance(contenido, dict):
+        return VistaTrabajo()
+    filtros = contenido.get("filters")
+    area = "todas"
+    resultados = 20
+    if isinstance(filtros, dict):
+        if isinstance(filtros.get("track"), str):
+            area = filtros["track"]
+        valor = filtros.get("pageSize")
+        if isinstance(valor, int) and not isinstance(valor, bool):
+            resultados = valor
+    return VistaTrabajo(
+        area=area,
+        resultados_por_pagina=resultados,
+        opciones=[contenido],
+    )
+
+
+def publicar_vista(espacio, nueva_vista):
+    publicar = getattr(espacio, "publicar", None)
+    if callable(publicar):
+        publicar(dict(nueva_vista))
+        return espacio
+    raise TypeError("El espacio no permite una publicación completa.")`
+
+const OPTION_ONE = `${WORK_VIEW_HELPERS}
+
+
+def recuperar_vista(datos, usuario, evento, espacio):
+    contenido = leer_datos(datos)
+    vista = crear_vista(contenido)
+
+    procesar_opciones(vista.opciones, espacio)
+
+    espacio["area"] = vista.area
+    espacio["resultados_por_pagina"] = vista.resultados_por_pagina
+
+    comprobar_contexto(contenido, usuario, evento)
+    validar_vista(contenido)
+
+    return espacio`
+
+const OPTION_TWO = `${WORK_VIEW_HELPERS}
+
+
+def recuperar_vista(datos, usuario, evento, espacio):
+    contenido = leer_datos(datos)
+
+    comprobar_contexto(contenido, usuario, evento)
+
+    vista = crear_vista(contenido)
+    procesar_opciones(vista.opciones, espacio)
+
+    validar_vista(contenido)
+
+    espacio["area"] = vista.area
+    espacio["resultados_por_pagina"] = vista.resultados_por_pagina
+
+    return espacio`
+
+const OPTION_THREE = `${WORK_VIEW_HELPERS}
+
+
+def recuperar_vista(datos, usuario, evento, espacio):
+    contenido = leer_datos(datos)
+
+    comprobar_contexto(contenido, usuario, evento)
+    validar_vista(contenido)
+
+    vista = crear_vista(contenido)
+
+    espacio["area"] = vista.area
+    espacio["resultados_por_pagina"] = vista.resultados_por_pagina
+
+    return espacio`
+
+const OPTION_FOUR = `${WORK_VIEW_HELPERS}
+
+
+def recuperar_vista(datos, usuario, evento, espacio):
+    contenido = leer_datos(datos)
+
+    comprobar_contexto(contenido, usuario, evento)
+    validar_vista(contenido)
+
+    vista = crear_vista(contenido)
+
+    nueva_vista = {
+        "area": vista.area,
+        "resultados_por_pagina": vista.resultados_por_pagina,
+    }
+
+    publicar_vista(espacio, nueva_vista)
+
+    return espacio`
+
+export const ND_OPTION_CODE: Readonly<Record<NdOptionDiff, string>> = {
+	O1: OPTION_ONE,
+	O2: OPTION_TWO,
+	O3: OPTION_THREE,
+	O4: OPTION_FOUR,
 }
 
-export interface RestoreHook {
-  type: 'RestoreHook'
-  effects: ('restart' | 'role_admin' | 'config_dirty')[]
-}`
+export const ND_OPTION_VIEWS: readonly {
+	readonly id: NdOptionDiff
+	readonly optionLabel: string
+}[] = [
+	{ id: 'O1', optionLabel: 'Opción 1' },
+	{ id: 'O2', optionLabel: 'Opción 2' },
+	{ id: 'O3', optionLabel: 'Opción 3' },
+	{ id: 'O4', optionLabel: 'Opción 4' },
+]
 
-export const ND_SESSION_POLICY = `export const SESSION_POLICY = {
-  principal: { id: 'org-7', role: 'organizer' },
-  owner: 'org-7',
-  now: '2026-10-20T10:00:00Z',
-  tracks: ['security', 'design', 'infra'],
-  pageSize: { min: 1, max: 50, integer: true },
-  templates: ['basic', 'report'],
-  themes: ['light', 'dark'],
-  extensions: { max: 2, type: 'PassiveNote', text: { max: 80 } },
-  limits: { wire: 4096, decoded: 2048, depth: 5 },
-} as const
-
-// El rol efectivo procede del servicio. Un rol enviado por el cliente no concede autoridad.`
-
-export const ND_PUBLISH_EAGER = `export async function publishSession(session: WorkspaceSession) {
-  state.sessionOwner = session.owner
-  state.filters = session.filters
-  state.template = session.template
-  state.theme = session.preferences.theme
-  return state
-}`
-
-export const ND_PUBLISH_STAGED = `export async function publishSession(session: WorkspaceSession) {
-  const candidate = { ...state }
-  candidate.sessionOwner = session.owner
-  candidate.filters = session.filters
-  candidate.template = session.template
-  candidate.theme = session.preferences.theme
-  state = candidate
-  return state
-}`
-
-export const ND_LOCK_FILE = `nubesession-lab 1.4.0
-registro 2024-09-01
-
-catalogo-local 1.5.0
-revision 2026-10-01`
-
-export const ND_CATALOG_LOCAL = `nubesession-lab es una dependencia ficticia del laboratorio.
-
-1.4.0:
-Incluye reconstrucción tipada de sesiones y extensiones.
-
-1.5.0:
-Conserva las funciones de reconstrucción por compatibilidad e incorpora una interfaz de datos delimitados.
-
-El catálogo local no atribuye un CVE real a estas versiones. La ausencia de avisos en este catálogo no demuestra ausencia de riesgo.
-
-Antes de actualizar, el equipo debe revisar qué funciones utiliza la aplicación, la procedencia del paquete y los resultados de sus pruebas.`
-
-export const ND_INCIDENT_LOG = `2026-10-20T09:10:00Z sample=S01 flow=N0 result=ok filters=security/20 template=basic theme=dark
-2026-10-20T09:20:00Z sample=S04 flow=N0 root=WorkspaceSession rebuild=RestoreHook result=rejected_after_restore effects=restarts:1,role:admin,config:dirty
-2026-10-20T09:25:00Z sample=S07 flow=N0 bytes=2699 result=rejected_after_restore reason=size fields_partial=true`
-
-const RESTORE_N0 = `import { decodeBase64 } from './encoding'
-import { catalog } from 'nubesession-lab'
-import { SESSION_POLICY } from './session-policy'
-
-export async function restoreSession(request: SessionRequest) {
-  const data = JSON.parse(decodeBase64(request.payload))
-  const session = catalog.rebuild(data)        // raíz e hijos del catálogo
-  session.applyTo(state)                       // campos y efectos ya publicados
-  const valid = validateLater(session, SESSION_POLICY)
-  if (!valid.ok) return rejected(valid.reason)
-  return accepted(state)
-}`
-
-const RESTORE_N1 = `import { decodeBase64 } from './encoding'
-import { catalog } from 'nubesession-lab'
-import { SESSION_POLICY } from './session-policy'
-import { integrity } from './integrity'
-
-export async function restoreSession(request: SessionRequest) {
-  const data = JSON.parse(decodeBase64(request.payload))
-  const session = catalog.rebuild(data)
-  session.applyTo(state)                       // los efectos ocurren antes
-  if (!(await integrity.verify(request.payload, request.tag))) {
-    return rejected('integrity_after_restore')
-  }
-  const valid = validateLater(session, SESSION_POLICY)
-  if (!valid.ok) return rejected(valid.reason)
-  return accepted(state)
-}`
-
-const RESTORE_N2 = `import { decodeBase64 } from './encoding'
-import { catalog } from 'nubesession-lab'
-import { SESSION_POLICY } from './session-policy'
-import { integrity } from './integrity'
-
-export async function restoreSession(request: SessionRequest) {
-  if (!(await integrity.verify(request.payload, request.tag))) {
-    return rejected('integrity')
-  }
-  const data = JSON.parse(decodeBase64(request.payload))
-  if (data.type !== 'WorkspaceSession') return rejected('root_type')
-  const session = catalog.rebuildDescendants(data) // sin lista completa
-  session.applyTo(state)
-  const valid = validateLater(session, SESSION_POLICY)
-  if (!valid.ok) return rejected(valid.reason)
-  return accepted(state)
-}`
-
-const RESTORE_N3 = `import { decodeBase64 } from './encoding'
-import { SESSION_POLICY } from './session-policy'
-import { integrity } from './integrity'
-import { readStrictData } from './data-reader'
-import { copyAllowedFields } from './dto'
-
-export async function restoreSession(request: SessionRequest) {
-  if (!(await integrity.verify(request.payload, request.tag))) {
-    return rejected('integrity')
-  }
-  const data = readStrictData(request.payload) // sin fábrica de clases
-  if (!data.ok) return rejected(data.reason)
-  if (!validateFully(data.value, SESSION_POLICY)) return rejected('schema')
-  const dto = copyAllowedFields(data.value)    // solo datos admitidos
-  publish(dto)
-  return accepted(state)
-}`
-
-const RESTORE_N4 = `import { sessionStore } from './session-store'
-import { SESSION_POLICY } from './session-policy'
-
-export async function restoreSession(request: SessionRequest) {
-  if (request.kind !== 'reference') return rejected('handle_required')
-  if (!/^SID-[78]-[A-Z]+$/.test(request.handle)) return rejected('invalid_handle')
-  const stored = sessionStore.resolve(request.handle)
-  if (!stored) return rejected('unknown_handle')
-  if (stored.owner !== principal.id) return rejected('owner')
-  if (stored.expiresAt <= SESSION_POLICY.now) return rejected('expiry')
-  if (!validateFully(stored.data, SESSION_POLICY)) return rejected('schema')
-  publish(stored.data)
-  return accepted(state)
-}`
-
-const RESTORE_N6 = `import { decodeBase64 } from './encoding'
-import { integrity } from './integrity'
-import { SESSION_POLICY } from './session-policy'
-import { readInertTree } from './inert-reader'
-
-export async function restoreSession(request: SessionRequest) {
-  if (!(await integrity.verify(request.payload, request.tag))) {
-    return rejected('integrity')
-  }
-  const data = readInertTree(decodeBase64(request.payload))
-  if (!data.ok) return rejected(data.reason)   // tipos desconocidos en cualquier nivel
-  if (!validateFully(data.value, SESSION_POLICY)) return rejected('schema')
-  if (containsActiveType(data.value)) return rejected('active_type')
-  publish(data.value)
-  return accepted(state)
-}`
-
-export const ND_RESTORE_CODE: Readonly<Record<NdDiff, string>> = {
-	N0: RESTORE_N0,
-	N1: RESTORE_N1,
-	N2: RESTORE_N2,
-	N3: RESTORE_N3,
-	N4: RESTORE_N4,
-	N5: RESTORE_N0,
-	N6: RESTORE_N6,
-}
+export const ND_HISTORICAL_WORK_VIEW_CODE = `# Revisión anterior del servicio
+# Selecciona una opción en el panel para actualizar app/vistas_trabajo.py.`
 
 export const ND_FILE_CONTENTS: Readonly<Record<string, readonly string[]>> = {
 	[ND_README_PATH]: ND_README.split('\n'),
 	[ND_WORKING_PATH]: ND_WORKING_DOC.split('\n'),
-	[ND_MAINTENANCE_PATH]: ND_MAINTENANCE.split('\n'),
-	[ND_TYPES_PATH]: ND_SESSION_TYPES.split('\n'),
-	[ND_POLICY_PATH]: ND_SESSION_POLICY.split('\n'),
-	[ND_PUBLISH_PATH]: `${ND_PUBLISH_EAGER}\n\n${ND_PUBLISH_STAGED}`.split('\n'),
-	[ND_LOCK_PATH]: ND_LOCK_FILE.split('\n'),
-	[ND_CATALOG_PATH]: ND_CATALOG_LOCAL.split('\n'),
-	[ND_LOG_PATH]: ND_INCIDENT_LOG.split('\n'),
+	[ND_MODELS_PATH]: ND_MODELS_CODE.split('\n'),
+	[ND_CONFIG_PATH]: ND_CONFIG_CODE.split('\n'),
+	[ND_EVENTS_PATH]: ND_EVENTS_CODE.split('\n'),
+	[ND_MAIN_PATH]: ND_MAIN_CODE.split('\n'),
+	[ND_WORK_VIEW_PATH]: OPTION_ONE.split('\n'),
 }
 
 export const ND_EDIT_SCOPE =
-	'Puedes preparar una revisión del restaurador, de la publicación y de la dependencia del laboratorio. La política y los tipos son de consulta.'
+	'Puedes preparar una revisión de la vista de trabajo del servicio. Los demás archivos son de consulta.'
 
-export const ND_RESTORE_TITLE = 'Restauración de sesiones'
-export const ND_PUBLISH_TITLE = 'Aplicación de cambios al espacio de trabajo'
-export const ND_PUBLICATION_TITLE = 'Cuándo se aplican los cambios'
-export const ND_DEPENDENCY_TITLE = 'Versión de la dependencia'
+export const ND_OPTION_DESCRIPTIONS: Readonly<Record<NdOptionDiff, string>> = {
+	O1: 'Opción 1',
+	O2: 'Opción 2',
+	O3: 'Opción 3',
+	O4: 'Opción 4',
+}
+
+/**
+ * Rutas del proyecto anterior que se conservan como referencias históricas.
+ * Las anotaciones guardadas con esos localizadores no se borran ni se
+ * reinterpretan; si se necesita una lectura actual se resuelve al archivo
+ * contemporáneo relacionado de forma explícita.
+ */
+export const ND_LEGACY_FILE_PATHS: Readonly<Record<string, string | null>> = {
+	'src/restore-session.ts': ND_WORK_VIEW_PATH,
+	'src/publish-session.ts': ND_WORK_VIEW_PATH,
+	'src/session-policy.ts': ND_CONFIG_PATH,
+	'src/session-types.ts': ND_MODELS_PATH,
+	'docs/funcionamiento.md': ND_WORKING_PATH,
+	'docs/mantenimiento.md': null,
+	'dependencies/dependencies.lock': null,
+	'dependencies/catalogo-local.md': null,
+	'logs/incidente.log': null,
+}
+
+export function ndCompatibleFilePath(path: string): string | null {
+	if (Object.hasOwn(ND_FILE_CONTENTS, path)) return path
+	if (Object.hasOwn(ND_LEGACY_FILE_PATHS, path)) {
+		return ND_LEGACY_FILE_PATHS[path] ?? null
+	}
+	return null
+}
+
+export function ndInitialOption(
+	diff: string,
+	commit: string,
+): NdOptionDiff | null {
+	if (diff === 'O1' || diff === 'O2' || diff === 'O3' || diff === 'O4') {
+		return diff
+	}
+	if (diff === 'N0' && commit === 'eager') return 'O1'
+	if ((diff === 'N3' || diff === 'N6') && commit === 'staged') return 'O4'
+	return null
+}
+
+export function ndLegacyPathFor(path: string): string | null {
+	for (const [legacy, current] of Object.entries(ND_LEGACY_FILE_PATHS)) {
+		if (current === path) return legacy
+	}
+	return null
+}
+
+export function ndFileLines(
+	path: string,
+	diff: NdOptionDiff,
+): readonly string[] {
+	if (path === ND_WORK_VIEW_PATH) {
+		return (ND_OPTION_CODE[diff] ?? ND_OPTION_CODE.O1).split('\n')
+	}
+	return ND_FILE_CONTENTS[path] ?? []
+}

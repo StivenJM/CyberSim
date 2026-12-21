@@ -312,9 +312,16 @@ export function ndRevisionLabel(
 		N4: 'Resolver una referencia de sesión',
 		N5: 'Actualización aislada de la dependencia',
 		N6: 'Reconstruir un conjunto delimitado de tipos',
+		O1: 'Opción 1',
+		O2: 'Opción 2',
+		O3: 'Opción 3',
+		O4: 'Opción 4',
 	}
 	const publication =
 		commit === 'eager' ? 'publicación por campo' : 'publicación preparada'
+	if (diff === 'O1' || diff === 'O2' || diff === 'O3' || diff === 'O4') {
+		return strategy[diff]
+	}
 	return `${strategy[diff]} · ${dependency} · ${publication}`
 }
 
@@ -361,7 +368,19 @@ function assert(condition: unknown, message: string): asserts condition {
 	if (!condition) throw new Error(message)
 }
 
-const DIFFS: readonly NdDiff[] = ['N0', 'N1', 'N2', 'N3', 'N4', 'N5', 'N6']
+const DIFFS: readonly NdDiff[] = [
+	'N0',
+	'N1',
+	'N2',
+	'N3',
+	'N4',
+	'N5',
+	'N6',
+	'O1',
+	'O2',
+	'O3',
+	'O4',
+]
 const COMMITS: readonly NdCommit[] = ['eager', 'staged']
 const DEPENDENCIES: readonly NdDependency[] = ['1.4.0', '1.5.0']
 const ORIGINS: readonly NdExecutionOrigin[] = [

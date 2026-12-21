@@ -2,6 +2,7 @@ import {
 	type CaseDeliverableKind,
 	type CaseNoteSelection,
 	caseSelectionText,
+	isNdProfileDiff,
 	ND_REPORT_FIELDS,
 	type NubeAndinaCaseWork,
 } from '@cybersim/exercises'
@@ -23,6 +24,7 @@ import {
 	buildNdVisibleReview,
 	ND_CHECK_FAILED_MESSAGE,
 	ND_CHECK_GUIDANCE,
+	ND_PROFILE_VISIBLE_REVIEW_CONDITIONS,
 	ND_SERVICE_STOPPED_MESSAGE,
 	ND_STALE_MESSAGE,
 	ND_TECHNICAL_SCOPE_NOTE,
@@ -42,10 +44,10 @@ const COMPANY_INTRO =
 	'NubeAndina es una plataforma que ayuda a los organizadores a gestionar eventos y sus actividades. Al volver a un evento, el portal recupera la vista de trabajo que la persona estaba utilizando.'
 
 const INTRO_TEXT =
-	'El equipo de operaciones detectó cambios inesperados al recuperar algunas vistas de trabajo. Investiga qué ocurrió y corrige el problema sin impedir que los organizadores continúen trabajando en sus eventos.'
+	'El equipo de operaciones detectó un cambio de permisos no reconocido al abrir un evento. Investiga qué ocurrió y corrige el problema sin impedir que los organizadores sigan recuperando sus preferencias de visualización.'
 
 const RESOURCES_TEXT =
-	'En Correo está el aviso del incidente. En NubeAndina puedes consultar los eventos y continuar trabajando en ellos. En Despliegue puedes revisar el servicio y sus registros. El código está disponible en Visual Studio Code.'
+	'En Correo está el aviso del incidente, el resumen de operaciones y el contexto del servicio. En NubeAndina puedes consultar los eventos y continuar trabajando en ellos. En Despliegue puedes revisar el servicio y sus registros. El código está disponible en Visual Studio Code.'
 
 const DECISION_FOOTER =
 	'Guarda tus cambios en Visual Studio Code y ponlos en uso desde Despliegue.'
@@ -92,6 +94,7 @@ export default function NubeAndinaPartida() {
 	const writable = registry ? registry.canWrite : true
 	const presented = state.reportSubmitted
 	const serviceStopped = state.serviceStatus === 'stopped'
+	const profile3 = isNdProfileDiff(state.appliedRevision.diff)
 	const legacyAttempt =
 		state.sealedDiagnosis !== null ||
 		work.delivery !== null ||
@@ -482,7 +485,7 @@ export default function NubeAndinaPartida() {
 
 					{selected === 3 ? (
 						<div className={styles.form}>
-							{!presented ? (
+							{!presented && !profile3 ? (
 								<p className={styles.meta}>{ND_CHECK_GUIDANCE}</p>
 							) : null}
 							<button
@@ -506,11 +509,15 @@ export default function NubeAndinaPartida() {
 							) : null}
 							{visibleReview.stale ? (
 								<p role="status" className={styles.notice}>
-									{ND_STALE_MESSAGE}
+									{visibleReview.staleMessage ?? ND_STALE_MESSAGE}
 								</p>
 							) : null}
 							<ReviewConditionsSection
-								definitions={ND_VISIBLE_REVIEW_CONDITIONS}
+								definitions={
+									profile3
+										? ND_PROFILE_VISIBLE_REVIEW_CONDITIONS
+										: ND_VISIBLE_REVIEW_CONDITIONS
+								}
 								review={{
 									conditions: visibleReview.conditions,
 									incidents: [],

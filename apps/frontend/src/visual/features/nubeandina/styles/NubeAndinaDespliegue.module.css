@@ -490,10 +490,18 @@
 	flex: none;
 }
 
-.resultBadge[data-result="completed"] {
+.resultBadge[data-result="completed"],
+.resultBadge[data-result="received"] {
 	border-color: #a9d9c0;
 	background: #e6f5ed;
 	color: #145c39;
+}
+
+.resultBadge[data-result="in_progress"],
+.resultBadge[data-result="changed"] {
+	border-color: #f0d19b;
+	background: #fff2d8;
+	color: #6f4a08;
 }
 
 .resultBadge[data-result="rejected"],

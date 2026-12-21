@@ -5,7 +5,7 @@ import {
 	emptyNubeAndinaWork,
 	initialPublished,
 	ND_FIXTURES_VERSION,
-	ND_INITIAL_REVISION,
+	ND_PROFILE_INITIAL_REVISION,
 	type NdExecution,
 	type NdRevision,
 	type NdSavedSession,
@@ -148,11 +148,11 @@ function snapshot(stateOverrides: Partial<Snapshot['state']> = {}): Snapshot {
 }
 
 const APPLIED: NdRevision = {
-	...ND_INITIAL_REVISION,
+	...ND_PROFILE_INITIAL_REVISION,
 	id: 'R1',
 	number: 1,
-	diff: 'N3',
-	commit: 'staged',
+	diff: 'P4',
+	commit: 'eager',
 	appliedAt: '2026-10-20T10:05:00.000Z',
 }
 
@@ -299,11 +299,11 @@ describe('NubeAndinaAppWindow', () => {
 		expect(runtime.issueSaved).toHaveBeenCalledWith(
 			expect.objectContaining({
 				eventId: 'congreso-tecnologia',
-				form: expect.objectContaining({ track: 'security', pageSize: 4 }),
+				form: expect.objectContaining({ track: 'security', pageSize: 20 }),
 			}),
 		)
 		expect(runtime.executeSaved).toHaveBeenCalledWith(
-			expect.objectContaining({ revision: ND_INITIAL_REVISION }),
+			expect.objectContaining({ revision: ND_PROFILE_INITIAL_REVISION }),
 		)
 
 		await user.selectOptions(
@@ -345,7 +345,7 @@ describe('NubeAndinaAppWindow', () => {
 		await waitFor(() => {
 			expect(screen.getByLabelText('Resultados por página')).toHaveProperty(
 				'value',
-				'4',
+				'20',
 			)
 		})
 		await user.selectOptions(
@@ -453,7 +453,7 @@ describe('NubeAndinaAppWindow', () => {
 					at: '2026-10-20T10:05:00.000Z',
 					eventId: 'congreso-tecnologia',
 				}),
-				revision: ND_INITIAL_REVISION,
+				revision: ND_PROFILE_INITIAL_REVISION,
 				savedSessions: [],
 			}),
 		)
@@ -498,7 +498,7 @@ describe('NubeAndinaAppWindow', () => {
 					at: '2026-10-20T10:05:00.000Z',
 					eventId: 'congreso-tecnologia',
 				}),
-				revision: ND_INITIAL_REVISION,
+				revision: ND_PROFILE_INITIAL_REVISION,
 				savedSessions: [],
 			}),
 			id: 'NA-EX-REJECTED',
@@ -623,5 +623,126 @@ describe('NubeAndinaAppWindow', () => {
 		expect(
 			sessions.filter((session) => session.eventId === 'congreso-tecnologia'),
 		).toHaveLength(2)
+	})
+
+	it('uses the applied revision instead of an unsaved draft and saves in the applied format', async () => {
+		const draft: NdRevision = {
+			...ND_PROFILE_INITIAL_REVISION,
+			id: 'R1',
+			number: 1,
+			diff: 'P4',
+			commit: 'eager',
+			savedAt: '2026-10-20T10:00:00.000Z',
+			appliedAt: null,
+		}
+		runtime.snapshot = snapshot({
+			appliedRevision: ND_PROFILE_INITIAL_REVISION,
+			draftRevision: draft,
+		})
+		installEngineMock()
+		const user = userEvent.setup()
+		render(<NubeAndinaAppWindow />)
+		await user.click(screen.getAllByRole('button', { name: 'Abrir evento' })[0])
+		await waitFor(() => {
+			expect(
+				screen.getByRole('heading', { name: 'Actividades del evento' }),
+			).toBeTruthy()
+		})
+		expect(runtime.executeSaved.mock.calls[0]?.[0]).toMatchObject({
+			revision: { diff: 'P1' },
+		})
+		expect(runtime.issueSaved.mock.calls[0]?.[0]).toMatchObject({
+			eventId: 'congreso-tecnologia',
+			format: 'pickle',
+		})
+	})
+
+	it('rejects an old pickle view, shows defaults and saves a new JSON view after switching to P4', async () => {
+		const applied: NdRevision = {
+			...ND_PROFILE_INITIAL_REVISION,
+			id: 'R1',
+			number: 1,
+			diff: 'P4',
+			commit: 'eager',
+			savedAt: '2026-10-20T10:00:00.000Z',
+			appliedAt: '2026-10-20T10:05:00.000Z',
+		}
+		const oldPickle: NdSavedSession = {
+			id: 'SAVED-1',
+			label: 'Congreso de tecnología · guardada 1',
+			sessionName: 'Congreso de tecnología',
+			eventId: 'congreso-tecnologia',
+			format: 'pickle',
+			protocol: 'blob',
+			payload: 'OLD-PICKLE-PAYLOAD',
+			tag: null,
+			handle: 'SID-7-C',
+			savedAt: '2026-10-20T09:30:00.000Z',
+			session: {
+				owner: 'org-7',
+				expiresAt: '2026-10-20T11:00:00Z',
+				data: {
+					area: 'design',
+					resultados_por_pagina: 10,
+					plantilla: 'report',
+					tema: 'light',
+				},
+			},
+		}
+		runtime.snapshot = snapshot({
+			appliedRevision: applied,
+			revisions: [applied],
+			savedSessions: [oldPickle],
+		})
+		installEngineMock()
+		runtime.executeSaved.mockResolvedValueOnce({
+			...restoredExecution({
+				id: 'NA-EX-OLD',
+				at: '2026-10-20T10:06:00.000Z',
+				session: oldPickle,
+				revision: applied,
+				savedSessions: [oldPickle],
+			}),
+			status: 'rejected',
+			reason: 'legacy_format',
+			effects: [],
+			partial: false,
+			hooksInvoked: 0,
+			after: initialPublished(),
+		})
+		const user = userEvent.setup()
+		render(<NubeAndinaAppWindow />)
+		await user.click(screen.getAllByRole('button', { name: 'Abrir evento' })[0])
+		await waitFor(() => {
+			expect(
+				screen.getByText(
+					'La vista guardada usa un formato anterior. Vuelve a guardar tus preferencias.',
+				),
+			).toBeTruthy()
+		})
+		expect(screen.getByLabelText('Área')).toHaveProperty('value', 'security')
+		expect(screen.getByLabelText('Resultados por página')).toHaveProperty(
+			'value',
+			'20',
+		)
+		expect(
+			screen.queryByText('Continuaste donde dejaste tu trabajo.'),
+		).toBeNull()
+		await user.selectOptions(
+			screen.getByLabelText('Resultados por página'),
+			'2',
+		)
+		await waitFor(() => {
+			expect(runtime.issueSaved).toHaveBeenCalledWith(
+				expect.objectContaining({
+					eventId: 'congreso-tecnologia',
+					format: 'json',
+					form: expect.objectContaining({
+						track: 'security',
+						pageSize: 2,
+					}),
+				}),
+			)
+		})
 	})
 })

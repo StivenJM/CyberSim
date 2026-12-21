@@ -218,3 +218,61 @@ Esta sección documenta diferencias materiales entre la propuesta anterior y la 
 - **Proyecto visible NUBEANDINA-API y VS Code compartido:** el explorador muestra `README.md`, `docs/funcionamiento.md`, `app/main.py`, `app/eventos.py`, `app/vistas_trabajo.py`, `app/modelos.py` y `app/configuracion.py`; no aparecen `nubesession-lab`, catálogo local, lock, `mantenimiento.md`, `incidente.log`, archivos TypeScript antiguos ni referencias visibles a laboratorio. El VS Code reutiliza `CaseVsCodeShell` y `AndeanLogix.module.css`; el panel lateral de «Modificar código» solo aparece con `app/vistas_trabajo.py` seleccionado y muestra exactamente «Opción 1»–«Opción 4». La barra inferior identifica Python o Markdown. Los archivos Python son válidos y sus funciones auxiliares (`leer_datos`, `comprobar_contexto`, `validar_vista`, `procesar_opciones`, `crear_vista`, `publicar_vista`) representan el contrato del motor; CyberSim evalúa la representación interna equivalente en TypeScript, no ejecuta Python. Las revisiones nuevas usan `O1`–`O4`; el catálogo histórico `N0`–`N6` permanece para validar intentos y entregas previos, y las rutas antiguas se resuelven mediante `ND_LEGACY_FILE_PATHS` sin borrar anotaciones.
 - **Ubicación:** modelo y preparación del servidor en `packages/exercises/src/nubeandina/`; experiencia de escritorio en `apps/frontend/src/visual/features/nubeandina/`; datos de eventos en `data/events.ts`; registros en `state/records.ts` y `components/NdRecordsView.tsx`; notificaciones en `case-notifications/nubeAndinaNotifications.ts`.
 
+
+## 10. Rediseño vigente: deserialización insegura con pickle (perfil P1–P4)
+
+**Estado:** implementación local integrada en el mismo caso `cwe-502-nubeandina`. Las secciones anteriores conservan el diseño histórico y el contrato de los intentos ya guardados; esta sección describe el rediseño que rige los intentos nuevos y no reescribe intentos históricos.
+
+### 10.1 Caso representado
+
+NubeAndina tiene un portal para gestionar eventos. El portal guarda preferencias de visualización de cada organizador para recuperarlas al volver a abrir un evento. El servicio antiguo recupera esa vista serializada con `pickle.loads`. Una vista recibida fue alterada: durante la recuperación se registró un cambio de rol que el equipo no reconoce. La cuenta de servicio `nubeandina-api` tenía acceso de lectura de eventos y actualización de datos de usuarios. El estudiante debe investigar el incidente, reconocer el riesgo de cargar datos no confiables con pickle, cambiar el código, aplicar los cambios y comprobar el resultado. El ejercicio no afirma que pickle cambie roles por sí solo: representa que la reconstrucción de un objeto pickle puede ejecutar operaciones durante la carga y que, dentro del proceso de la API, esas operaciones tendrían sus permisos; la simulación usa muestras inertes y nunca ejecuta pickle ni código recibido.
+
+### 10.2 Datos fijos, correo y material
+
+- Evento `EVT-204`; cuenta `organizador@empresa.ec`; rol `organizador`→`administrador`; ejecutor registrado «servicio de NubeAndina»; fecha 20 de octubre de 2026; solicitud 09:20:14 UTC; cambio de rol 09:20:15 UTC; error 09:20:16 UTC. Identidad de quien alteró la vista: no determinada.
+- Correo de Operaciones: remitente «Camila Torres · Operaciones», asunto «Cambio de permisos al abrir un evento», vista previa «Se registró un cambio de rol que Operaciones no reconoce.» y cuerpo exacto del encargo.
+- Adjuntos y material: «Resumen de operaciones.txt» con el resumen exacto (servicio, operación afectada, evento, observación, cuenta afectada, material conservado, identidad no determinada y consulta en Despliegue), «Vista guardada del incidente» («Datos recibidos al recuperar la vista de trabajo del evento EVT-204.»), identificada como muestra codificada del simulador sin objeto pickle real, y «Contexto del servicio.txt» con cuenta `nubeandina-api` y acceso a datos.
+
+### 10.3 Registros y antecedentes
+
+Cuatro antecedentes fijos en `incidentLog`: Apertura de evento (Solicitud recibida, 09:20:14), Recuperación de vista (En proceso, 09:20:14), Cambio de permisos (Cambio registrado, 09:20:15, detalle expandido con cuenta afectada, rol anterior, nuevo rol, cambio realizado por y operación relacionada) y Recuperación de vista (Error, 09:20:16). Los intentos históricos conservan sus propios registros y no se reinterpretan.
+
+### 10.4 Proyecto visible y opciones P1–P4
+
+Proyecto `NUBEANDINA-API` con `README.md` y `app/{main.py,vistas_trabajo.py,modelos.py,usuarios.py}`; solo `app/vistas_trabajo.py` es editable. Su contenido es el especificado en el encargo, sin `RestoreHook`, `role_admin`, `effects`, `GUARD` ni pistas de solución, con `recuperar_vista` cerca del comienzo.
+
+| Opción | Mecanismo representado | Comportamiento |
+|---|---|---|
+| Opción 1 (`P1`) | `base64` + `pickle.loads` sin comprobaciones | Recupera vistas del formato inicial; ante la muestra del incidente simula el cambio de rol durante la carga y registra el efecto aunque luego rechace |
+| Opción 2 (`P2`) | `pickle.loads` e `isinstance(vista, dict)` posterior | Mismo efecto durante la carga anterior a la comprobación; el rechazo posterior no borra el efecto |
+| Opción 3 (`P3`) | `base64` + `json.loads` sin validación de reglas | No ejecuta el mecanismo pickle; acepta valores fuera de las reglas (área, cantidad, booleano); rechaza incidente pickle y entradas malformadas sin efecto |
+| Opción 4 (`P4`) | `json.loads`, diccionario, área/plantilla/tema permitidos y `type(resultados) is not int or not 1 <= resultados <= 50` | Rechaza el incidente pickle y toda preferencia inválida sin efectos o cambios parciales; conserva las dos vistas válidas |
+
+Las muestras internas son fixtures inertes identificados por datos de prueba (`ND-PICKLE-INCIDENTE` y payload exacto), no por palabras contenidas en una entrada arbitraria. No se muestran marcadores internos como código de atacante.
+
+### 10.5 Portal y transición de formato
+
+Las preferencias siguen siendo área, cantidad de resultados, plantilla y tema. Con revisiones JSON las preferencias se guardan como JSON UTF-8 en Base64 y se recuperan con la revisión aplicada conservando los cuatro valores. Una vista pickle anterior no se convierte mediante `pickle.loads`: el portal muestra «La vista guardada usa un formato anterior. Vuelve a guardar tus preferencias.», restablece los valores predeterminados del evento sin afirmar que recuperó los antiguos y, al guardar de nuevo, conserva la vista en JSON. Las vistas históricas conservan su formato y perfil propios.
+
+### 10.6 Edición, guardado, Despliegue y Ver cambios
+
+Se conserva el flujo seleccionar → borrador → guardar o descartar → iniciar o reiniciar desde Despliegue. Guardar no cambia el portal; reiniciar aplica la revisión guardada y el portal y la comprobación usan la revisión aplicada. Textos: «Hay cambios sin guardar.», «Cambios guardados. Puedes ponerlos en uso desde Despliegue.» y «El servicio ya usa los cambios guardados.». Un borrador sin guardar no se aplica ni se pierde al reiniciar. «Ver cambios»/«Volver al código» compara revisión aplicada contra borrador o revisión guardada con líneas retiradas en rojo y agregadas en verde; sin diferencias no muestra comparación.
+
+### 10.7 Comprobación
+
+Fase «Comprobación»: «Revisa cómo responde el servicio con los cambios que están en uso.», botón «Comprobar intervención» y tres condiciones visibles: «El servicio usa los cambios guardados», «Las vistas recibidas se procesan sin efectos indebidos» y «Las vistas válidas siguen funcionando». Antes de comprobar: «Sin comprobar». Con servicio detenido no se ejecuta la comprobación y se muestra «El servicio está detenido. Puedes iniciarlo desde Despliegue.». Un cambio posterior desactualiza: «Hay cambios desde la última comprobación. Vuelve a comprobar la intervención.». Un fallo del comprobador se muestra como incidencia/Sin comprobar con «No se pudo realizar la comprobación. Inténtalo de nuevo.», nunca como «No cumple». Los resúmenes exactos de cada condición son los del encargo. P1/P2 no cumplen la condición 2 por el efecto; P3 no la cumple por falta de validación; P4 cumple las tres con la revisión aplicada. La batería interna completa y los nombres de fixtures no se muestran al estudiante; la entrega sigue separada de la comprobación.
+
+### 10.8 Notificaciones
+
+Aviso inicial «Nuevo mensaje de Operaciones» / «Operaciones informó de un cambio de permisos. Puedes leer el aviso en Correo.»; tras abrir «Aviso consultado» / «Ya abriste el mensaje de Operaciones.»; orientación posterior «Registros del servicio» / «En Despliegue puedes consultar los registros relacionados con el incidente.»; guardado «Cambios guardados» / «Los cambios están guardados. Puedes ponerlos en uso desde Despliegue.»; aplicado «Cambios en uso» / «El servicio ya usa los cambios guardados.»; entrega «Entrega recibida» / «Entrega recibida. La valoración queda pendiente del docente.». Sin duplicados y sin revelar la solución; los avisos históricos conservan sus textos.
+
+### 10.9 Versiones, servidor e intentos históricos
+
+- Versiones nuevas: `nubeandina-flow-3`, `nubeandina-fixtures-2`, `nubeandina-review-2`, `nubeandina-verifier-2`; identificadores nuevos `P1`–`P4`. No se reutilizan `O1`–`O4` con otro significado.
+- Un intento nuevo empieza en `P1`; revisiones antiguas `O1`–`O4` y `N0`–`N6` conservan su código, comportamiento, fixtures, comprobaciones y evaluación; la revisión histórica `R0` sigue resolviéndose y el cierre histórico conserva sus versiones originales (`flow-2`/`fixtures-1`/`review-1`/`verifier-1`).
+- Las revisiones históricas no muestran las nuevas opciones como seleccionadas; los registros, notas y evidencias históricos conservan sus identificadores y las referencias antiguas se mapean de forma explícita sin borrar anotaciones.
+- El servidor valida ambos perfiles con el despachador correspondiente (`CaseEvidenceController` acepta los pares de versiones nueva e histórica), `attempt-ledger` admite los flujos `flow-2` y `flow-3`, y rechaza revisiones o ejecuciones alteradas.
+
+### 10.10 Límites y pruebas
+
+El nivel máximo automatizado es integración; no se añaden E2E, Playwright, Cypress, Selenium, Puppeteer, automatización de navegador ni WebGL real. Las pruebas usan copias aisladas y muestras inertes y no modifican datos reales. Las pruebas añadidas cubren el código visible y el diff, la matriz P1–P4, el flujo del portal y transición de formato, la comprobación con sus condiciones, la persistencia y cierre nuevo/histórico en el servidor, el rechazo de manipulación y los textos de interfaz.

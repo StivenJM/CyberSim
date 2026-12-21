@@ -12,6 +12,8 @@ import {
 	BV_SIMPLIFIED_FIXTURES,
 	BV_SIMPLIFIED_VERIFIER,
 	type BvReview,
+	ND_LEGACY_FIXTURES_VERSION,
+	ND_LEGACY_VERIFIER_VERSION,
 	NUBEANDINA_CASE_VERSIONS,
 	type NubeAndinaCaseSnapshot,
 	nubeAndinaStudentTests,
@@ -39,6 +41,9 @@ import { validateDeliverableNoteSelections } from './noteSelections.js'
 interface CaseEvidenceHandler {
 	readonly fixtures: string
 	readonly verifier: string
+	readonly acceptsVersions?: (
+		versions: Readonly<Record<string, unknown>>,
+	) => boolean
 	readonly batteryId: string
 	readonly prepare: (input: {
 		readonly snapshot: unknown
@@ -211,6 +216,11 @@ const CASES: Readonly<Record<string, CaseEvidenceHandler>> = {
 	'cwe-502-nubeandina': {
 		fixtures: NUBEANDINA_CASE_VERSIONS.fixtures,
 		verifier: NUBEANDINA_CASE_VERSIONS.verifier,
+		acceptsVersions: (versions) =>
+			(versions.fixtures === NUBEANDINA_CASE_VERSIONS.fixtures &&
+				versions.verifier === NUBEANDINA_CASE_VERSIONS.verifier) ||
+			(versions.fixtures === ND_LEGACY_FIXTURES_VERSION &&
+				versions.verifier === ND_LEGACY_VERIFIER_VERSION),
 		batteryId: 'nubeandina-server-bqc-1',
 		prepare: (input) =>
 			prepareNubeAndinaSnapshot({
@@ -319,11 +329,13 @@ export async function submitCaseEvidence(
 	const record = existing.record
 	const handler = CASES[record.caseId]
 	if (!handler) throw new ServiceError('UNSUPPORTED_CASE', 422)
-	if (
-		record.versions.fixtures !== handler.fixtures ||
-		record.versions.verifier !== handler.verifier
-	)
-		throw new ServiceError('CASE_VERSION_MISMATCH', 409)
+	const versionsSupported = handler.acceptsVersions
+		? handler.acceptsVersions(
+				record.versions as unknown as Readonly<Record<string, unknown>>,
+			)
+		: record.versions.fixtures === handler.fixtures &&
+			record.versions.verifier === handler.verifier
+	if (!versionsSupported) throw new ServiceError('CASE_VERSION_MISMATCH', 409)
 	const requestHash = computeAttemptContentHash({
 		checkpoint: body.checkpoint,
 		expectedCaseRevision: body.expectedCaseRevision,

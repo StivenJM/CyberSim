@@ -2,8 +2,7 @@ import {
 	createNubeAndinaCaseState,
 	emptyNubeAndinaWork,
 	ND_FIXTURES_VERSION,
-	ND_INITIAL_REVISION,
-	ND_REVIEW_CONDITIONS,
+	ND_PROFILE_REVIEW_CONDITIONS,
 	ND_REVIEW_VERSION,
 	type NdRevision,
 	ndReviewConfigurationSignature,
@@ -17,22 +16,25 @@ import {
 } from '../src/visual/features/case-notifications/nubeAndinaNotifications'
 import {
 	ND_INCIDENT_MAIL_ID,
+	ND_INCIDENT_VIEW_MATERIAL_LINES,
 	ND_MAIL,
 	ND_NOTICE_BODY,
 	ND_NOTICE_TITLE,
+	ND_SERVICE_CONTEXT_LINES,
+	ND_SUMMARY_ATTACHMENT,
 } from '../src/visual/features/nubeandina/data/mailbox'
 import type { NubeAndinaSnapshot } from '../src/visual/features/nubeandina/state/caseProgress'
 
 const ATTEMPT = { attemptId: 'nd-attempt-1', explored: false }
 
 const APPLIED: NdRevision = {
-	...ND_INITIAL_REVISION,
+	...createNubeAndinaCaseState().appliedRevision,
 	id: 'R1',
 	number: 1,
-	diff: 'N3',
-	commit: 'staged',
+	diff: 'P4',
+	commit: 'eager',
 	dependency: '1.4.0',
-	label: 'Restaurar campos de datos definidos',
+	label: 'Opción 4',
 	savedAt: '2026-10-20T09:05:00Z',
 	appliedAt: '2026-10-20T09:06:00Z',
 }
@@ -56,12 +58,12 @@ function ids(facts: ReturnType<typeof nubeAndinaNotificationFacts>) {
 }
 
 describe('nubeAndina notification facts', () => {
-	it('emits the exact initial Operaciones notice and mail confirmation', () => {
+	it('emits the exact initial Operaciones notice and mail guidance', () => {
 		const unread = nubeAndinaNotificationFacts(snapshot(), ATTEMPT)
 		expect(ids(unread)).toEqual(['nd:notice'])
 		expect(unread[0]).toMatchObject({
 			title: 'Nuevo mensaje de Operaciones',
-			text: 'Operaciones dejó un aviso sobre cambios inesperados al recuperar vistas de trabajo. Puedes leerlo en Correo, en el PC de NubeAndina.',
+			text: 'Operaciones informó de un cambio de permisos. Puedes leer el aviso en Correo.',
 			tone: 'pending',
 			pending: true,
 		})
@@ -69,12 +71,16 @@ describe('nubeAndina notification facts', () => {
 			snapshot({ noticeRead: true }),
 			ATTEMPT,
 		)
-		expect(ids(read)).toEqual(['nd:mail-read'])
+		expect(ids(read)).toEqual(['nd:mail-read', 'nd:records-guidance'])
 		expect(read[0]).toMatchObject({
 			title: 'Aviso consultado',
-			text: 'Puedes revisar la actividad del servicio en Despliegue y examinar el código en Visual Studio Code.',
+			text: 'Ya abriste el mensaje de Operaciones.',
 			tone: 'confirmed',
 			pending: false,
+		})
+		expect(read[1]).toMatchObject({
+			title: 'Registros del servicio',
+			text: 'En Despliegue puedes consultar los registros relacionados con el incidente.',
 		})
 	})
 
@@ -101,7 +107,7 @@ describe('nubeAndina notification facts', () => {
 		)
 	})
 
-	it('emits saved, applied, review result and delivery with exact copy and reload dedupe', () => {
+	it('emits saved, applied and delivery with exact copy and reload dedupe', () => {
 		const saved = nubeAndinaNotificationFacts(
 			snapshot({
 				noticeRead: true,
@@ -113,7 +119,7 @@ describe('nubeAndina notification facts', () => {
 			saved.find((fact) => fact.id === 'nd:change-saved:R1'),
 		).toMatchObject({
 			title: 'Cambios guardados',
-			text: 'Tu cambio está guardado. Puedes ponerlo en uso desde Despliegue.',
+			text: 'Los cambios están guardados. Puedes ponerlos en uso desde Despliegue.',
 			tone: 'pending',
 			pending: true,
 		})
@@ -131,7 +137,7 @@ describe('nubeAndina notification facts', () => {
 			applied.find((fact) => fact.id === 'nd:change-applied:R1'),
 		).toMatchObject({
 			title: 'Cambios en uso',
-			text: 'El servicio ya usa tus cambios. Puedes continuar con la comprobación en Partida.',
+			text: 'El servicio ya usa los cambios guardados.',
 			tone: 'confirmed',
 		})
 
@@ -144,7 +150,7 @@ describe('nubeAndina notification facts', () => {
 			appliedRevisionNumber: 1,
 			savedRevisionId: null,
 			configurationSignature: ndReviewConfigurationSignature(APPLIED, null),
-			conditions: ND_REVIEW_CONDITIONS.map((definition) => ({
+			conditions: ND_PROFILE_REVIEW_CONDITIONS.map((definition) => ({
 				conditionId: definition.id,
 				status: 'met' as const,
 				summary: 'Resumen.',
@@ -157,12 +163,8 @@ describe('nubeAndina notification facts', () => {
 			ATTEMPT,
 		)
 		expect(
-			withReview.find((fact) => fact.id === 'nd:result-available:review-1'),
-		).toMatchObject({
-			title: 'Resultado disponible',
-			text: 'Revisa qué datos se conservaron y qué cambios observaste. Puedes usar ese resultado en tu informe.',
-			tone: 'pending',
-		})
+			withReview.some((fact) => fact.id.startsWith('nd:result-available:')),
+		).toBe(false)
 
 		const delivery = nubeAndinaNotificationFacts(
 			snapshot(
@@ -195,7 +197,7 @@ describe('nubeAndina notification facts', () => {
 			delivery.find((fact) => fact.id === 'nd:delivery-received:delivery-1'),
 		).toMatchObject({
 			title: 'Entrega recibida',
-			text: 'Tu trabajo quedó guardado. La valoración queda pendiente del docente.',
+			text: 'Entrega recibida. La valoración queda pendiente del docente.',
 			tone: 'confirmed',
 		})
 
@@ -240,24 +242,42 @@ describe('nubeAndina notification facts', () => {
 		)
 	})
 
-	it('keeps the literal S7 mail, preview and reference data', () => {
+	it('keeps the new mail, attachment summary and incident material data', () => {
 		const incident = ND_MAIL.find((mail) => mail.id === ND_INCIDENT_MAIL_ID)
 		expect(incident).toMatchObject({
 			sender: 'Camila Torres · Operaciones',
-			subject: 'Cambios inesperados al recuperar vistas de trabajo',
+			subject: 'Cambio de permisos al abrir un evento',
 			date: '2026-10-20T09:40:00Z',
-			preview:
-				'Operaciones reportó reinicios y cambios de permisos al recuperar vistas de trabajo.',
-			attachments: [
-				{
-					name: 'Resumen de operaciones.txt',
-					reference: 'resumen-operaciones',
-				},
-			],
+			preview: 'Se registró un cambio de rol que Operaciones no reconoce.',
 		})
+		expect(incident?.paragraphs).toEqual([
+			'Hola, equipo:',
+			'Esta mañana, al abrir un evento, se registró un cambio en los permisos de una cuenta de organizador. La cuenta pasó a tener acceso de administrador y el equipo no reconoce haber realizado ese cambio.',
+			'El cambio ocurrió mientras el servicio recuperaba la vista de trabajo guardada para ese evento. Conservamos la solicitud y los registros disponibles para que puedan revisarlos.',
+			'Por favor, investiguen qué ocurrió y revisen el servicio. Los organizadores necesitan seguir abriendo sus eventos con sus preferencias de visualización.',
+			'Gracias,\nEquipo de Operaciones',
+		])
+		expect(ND_SUMMARY_ATTACHMENT).toBe(`Servicio: gestión de eventos.
+Operación afectada: recuperación de la vista de trabajo de un evento.
+Evento: EVT-204.
+Observación: se registró un cambio de rol durante la recuperación de la vista.
+Cuenta afectada: organizador@empresa.ec.
+Material conservado: solicitud asociada al incidente y registros del servicio.
+Identidad de quien alteró la solicitud: no determinada.
+Los registros completos se consultan en Despliegue.`)
+		expect(ND_INCIDENT_VIEW_MATERIAL_LINES[0]).toBe(
+			'Nombre: Vista guardada del incidente',
+		)
+		expect(ND_INCIDENT_VIEW_MATERIAL_LINES[1]).toBe(
+			'Descripción: Datos recibidos al recuperar la vista de trabajo del evento EVT-204.',
+		)
+		expect(ND_SERVICE_CONTEXT_LINES).toEqual([
+			'Cuenta de servicio: nubeandina-api',
+			'Acceso a datos: lectura de eventos y actualización de datos de usuarios.',
+		])
 		expect(ND_NOTICE_TITLE).toBe('Nuevo mensaje de Operaciones')
 		expect(ND_NOTICE_BODY).toBe(
-			'Operaciones dejó un aviso sobre cambios inesperados al recuperar vistas de trabajo. Puedes leerlo en Correo, en el PC de NubeAndina.',
+			'Operaciones informó de un cambio de permisos. Puedes leer el aviso en Correo.',
 		)
 	})
 })

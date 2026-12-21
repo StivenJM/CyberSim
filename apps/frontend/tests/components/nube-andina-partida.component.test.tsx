@@ -7,6 +7,10 @@ import {
 	ND_FIXTURES_VERSION,
 	ND_FLOW_VERSION,
 	ND_INITIAL_REVISION,
+	ND_PROFILE_FIXTURES_VERSION,
+	ND_PROFILE_INITIAL_REVISION,
+	ND_PROFILE_REVIEW_CONDITIONS,
+	ND_PROFILE_REVIEW_VERSION,
 	ND_REVIEW_CONDITIONS,
 	ND_REVIEW_VERSION,
 	type NdExecution,
@@ -191,6 +195,75 @@ function makeReview(
 	}
 }
 
+const PROFILE_APPLIED: NdRevision = {
+	...ND_PROFILE_INITIAL_REVISION,
+	id: 'R1',
+	number: 1,
+	diff: 'P4',
+	commit: 'eager',
+	label: 'Opción 4',
+	savedAt: '2026-10-20T09:05:00Z',
+	appliedAt: '2026-10-20T09:06:00Z',
+}
+
+function makeProfileReview(
+	state: Snapshot['state'],
+	statuses: Partial<
+		Record<
+			(typeof ND_PROFILE_REVIEW_CONDITIONS)[number]['id'],
+			'met' | 'not_met' | 'incident'
+		>
+	> = {},
+): NdReview {
+	const summaries: Record<string, string> = {
+		saved_configuration:
+			state.appliedRevision.number > 0
+				? 'El servicio ya usa los cambios guardados.'
+				: 'El servicio está en ejecución y usa la configuración inicial.',
+		safe_processing:
+			'Las entradas comprobadas se procesaron sin cambios de permisos y con las reglas de preferencias esperadas.',
+		valid_views: 'Las vistas válidas conservaron sus preferencias.',
+	}
+	const conditions: NdReviewConditionResult[] =
+		ND_PROFILE_REVIEW_CONDITIONS.map((definition) => {
+			const status = statuses[definition.id] ?? 'met'
+			return {
+				conditionId: definition.id,
+				status,
+				summary:
+					status === 'incident'
+						? 'No se pudo comprobar esta condición por un fallo del simulador.'
+						: status === 'not_met'
+							? 'Al menos una entrada produjo un efecto indebido o se aceptó fuera de las reglas.'
+							: (summaries[definition.id] ?? 'Resumen.'),
+			}
+		})
+	const incidents = conditions
+		.filter((condition) => condition.status === 'incident')
+		.map((condition) => ({
+			conditionId: condition.conditionId,
+			source: 'client' as const,
+			detail: 'No se pudo comprobar esta condición por un fallo del simulador.',
+		}))
+	const savedRevisionId = state.savedRevision?.id ?? null
+	return {
+		reviewId: 'profile-review-1',
+		at: '2026-10-20T10:10:00Z',
+		verifierVersion: ND_PROFILE_REVIEW_VERSION,
+		dataVersion: ND_PROFILE_FIXTURES_VERSION,
+		appliedRevisionId: state.appliedRevision.id,
+		appliedRevisionNumber: state.appliedRevision.number,
+		savedRevisionId,
+		configurationSignature: ndReviewConfigurationSignature(
+			state.appliedRevision,
+			savedRevisionId,
+		),
+		conditions,
+		incidents,
+		revision: state.reviews.length + 1,
+	}
+}
+
 function renderPartida() {
 	return render(
 		<MemoryRouter>
@@ -221,12 +294,12 @@ describe('NubeAndinaPartida', () => {
 		).toBeTruthy()
 		expect(
 			screen.getByText(
-				'El equipo de operaciones detectó cambios inesperados al recuperar algunas vistas de trabajo. Investiga qué ocurrió y corrige el problema sin impedir que los organizadores continúen trabajando en sus eventos.',
+				'El equipo de operaciones detectó un cambio de permisos no reconocido al abrir un evento. Investiga qué ocurrió y corrige el problema sin impedir que los organizadores sigan recuperando sus preferencias de visualización.',
 			),
 		).toBeTruthy()
 		expect(
 			screen.getByText(
-				'En Correo está el aviso del incidente. En NubeAndina puedes consultar los eventos y continuar trabajando en ellos. En Despliegue puedes revisar el servicio y sus registros. El código está disponible en Visual Studio Code.',
+				'En Correo está el aviso del incidente, el resumen de operaciones y el contexto del servicio. En NubeAndina puedes consultar los eventos y continuar trabajando en ellos. En Despliegue puedes revisar el servicio y sus registros. El código está disponible en Visual Studio Code.',
 			),
 		).toBeTruthy()
 		const nav = screen.getByRole('navigation', {
@@ -466,6 +539,158 @@ describe('NubeAndinaPartida', () => {
 		expect(
 			screen.queryByText('Objetivo técnico de la intervención cumplido.'),
 		).toBeNull()
+	})
+
+	it('shows the three new conditions as unchecked before checking and reports exact P4 results', async () => {
+		const emptyState = {
+			...createNubeAndinaCaseState(),
+			appliedRevision: PROFILE_APPLIED,
+			revisions: [PROFILE_APPLIED],
+		}
+		runtime.snapshot = makeSnapshot({ state: emptyState })
+		const user = userEvent.setup()
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		expect(
+			screen.getByText(
+				'Revisa cómo responde el servicio con los cambios que están en uso.',
+			),
+		).toBeTruthy()
+		expect(
+			screen.getByRole('button', { name: 'Comprobar intervención' }),
+		).toBeTruthy()
+		const region = screen.getByRole('region', {
+			name: 'Resultados de la revisión',
+		})
+		for (const statement of [
+			'El servicio usa los cambios guardados',
+			'Las vistas recibidas se procesan sin efectos indebidos',
+			'Las vistas válidas siguen funcionando',
+		]) {
+			expect(within(region).getByText(statement)).toBeTruthy()
+		}
+		expect(within(region).getAllByText('Sin comprobar')).toHaveLength(3)
+		expect(within(region).queryByText('Cumple')).toBeNull()
+		expect(within(region).queryByText('No cumple')).toBeNull()
+
+		cleanup()
+		const satisfiedState = {
+			...emptyState,
+			reviews: [makeProfileReview(emptyState)],
+		}
+		runtime.snapshot = makeSnapshot({ state: satisfiedState })
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		const satisfied = screen.getByRole('region', {
+			name: 'Resultados de la revisión',
+		})
+		expect(within(satisfied).getAllByText('Cumple')).toHaveLength(3)
+		expect(
+			within(satisfied).getByText('El servicio ya usa los cambios guardados.'),
+		).toBeTruthy()
+		expect(
+			within(satisfied).getByText(
+				'Las entradas comprobadas se procesaron sin cambios de permisos y con las reglas de preferencias esperadas.',
+			),
+		).toBeTruthy()
+		expect(
+			within(satisfied).getByText(
+				'Las vistas válidas conservaron sus preferencias.',
+			),
+		).toBeTruthy()
+		expect(
+			screen.getByText('Objetivo técnico de la intervención cumplido.'),
+		).toBeTruthy()
+	})
+
+	it('shows the new stale message, pending saved condition and incidents without marking no cumple', async () => {
+		const reviewedState = {
+			...createNubeAndinaCaseState(),
+			appliedRevision: PROFILE_APPLIED,
+			revisions: [PROFILE_APPLIED],
+		}
+		const review = makeProfileReview(reviewedState)
+		const later: NdRevision = {
+			...PROFILE_APPLIED,
+			id: 'R2',
+			number: 2,
+			appliedAt: '2026-10-20T10:15:00Z',
+		}
+		const staleState = {
+			...reviewedState,
+			appliedRevision: later,
+			revisions: [PROFILE_APPLIED, later],
+			reviews: [review],
+		}
+		runtime.snapshot = makeSnapshot({ state: staleState })
+		const user = userEvent.setup()
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		expect(
+			screen.getByText(
+				'Hay cambios desde la última comprobación. Vuelve a comprobar la intervención.',
+			),
+		).toBeTruthy()
+		expect(
+			within(
+				screen.getByRole('region', { name: 'Resultados de la revisión' }),
+			).getAllByText('Sin comprobar'),
+		).toHaveLength(3)
+
+		cleanup()
+		const savedBase = {
+			...reviewedState,
+			savedRevision: { ...later, appliedAt: null },
+			revisions: [PROFILE_APPLIED, later],
+		}
+		const savedReview = {
+			...makeProfileReview(savedBase),
+			conditions: makeProfileReview(savedBase).conditions.map((condition) =>
+				condition.conditionId === 'saved_configuration'
+					? {
+							...condition,
+							status: 'not_met' as const,
+							summary:
+								'Hay cambios guardados que el servicio todavía no está usando.',
+						}
+					: condition,
+			),
+		}
+		runtime.snapshot = makeSnapshot({
+			state: { ...savedBase, reviews: [savedReview] },
+		})
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		const pendingRegion = screen.getByRole('region', {
+			name: 'Resultados de la revisión',
+		})
+		expect(
+			within(pendingRegion).getByText(
+				'Hay cambios guardados que el servicio todavía no está usando.',
+			),
+		).toBeTruthy()
+		expect(within(pendingRegion).getAllByText('No cumple')).toHaveLength(1)
+		expect(within(pendingRegion).getAllByText('Cumple')).toHaveLength(2)
+
+		cleanup()
+		const incidentReview = makeProfileReview(reviewedState, {
+			safe_processing: 'incident',
+		})
+		runtime.snapshot = makeSnapshot({
+			state: { ...reviewedState, reviews: [incidentReview] },
+		})
+		renderPartida()
+		await user.click(screen.getByRole('button', { name: /Comprobación/ }))
+		const incidentRegion = screen.getByRole('region', {
+			name: 'Resultados de la revisión',
+		})
+		expect(within(incidentRegion).getAllByText('Sin comprobar')).toHaveLength(1)
+		expect(within(incidentRegion).queryByText('No cumple')).toBeNull()
+		expect(
+			screen.getAllByText(
+				'No se pudo realizar la comprobación. Inténtalo de nuevo.',
+			).length,
+		).toBeGreaterThan(0)
 	})
 
 	it('delivers with exact previews and separates receipt retry from a new delivery', async () => {

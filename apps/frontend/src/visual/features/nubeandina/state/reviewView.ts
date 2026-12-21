@@ -1,5 +1,7 @@
 import {
+	isNdProfileDiff,
 	isNdReviewCurrent,
+	ND_PROFILE_REVIEW_CONDITIONS,
 	type NdExecution,
 	type NdReview,
 	type NdRevision,
@@ -7,6 +9,15 @@ import {
 } from '@cybersim/exercises'
 
 import type { NubeAndinaSnapshot } from './caseProgress'
+
+export const ND_PROFILE_VISIBLE_REVIEW_CONDITIONS =
+	ND_PROFILE_REVIEW_CONDITIONS.map((condition) => ({
+		id: condition.id,
+		statement: condition.statement,
+	}))
+
+export const ND_PROFILE_STALE_MESSAGE =
+	'Hay cambios desde la última comprobación. Vuelve a comprobar la intervención.'
 
 export const ND_VISIBLE_REVIEW_CONDITIONS = [
 	{ id: 'deployment', statement: 'Cambios en uso' },
@@ -29,8 +40,9 @@ export const ND_VISIBLE_REVIEW_CONDITIONS = [
 ] as const
 
 export type NdVisibleReviewConditionId =
-	(typeof ND_VISIBLE_REVIEW_CONDITIONS)[number]['id']
-export type NdVisibleReviewStatus = 'unchecked' | 'met' | 'not_met'
+	| (typeof ND_VISIBLE_REVIEW_CONDITIONS)[number]['id']
+	| (typeof ND_PROFILE_VISIBLE_REVIEW_CONDITIONS)[number]['id']
+export type NdVisibleReviewStatus = 'unchecked' | 'met' | 'not_met' | 'incident'
 
 export interface NdVisibleReviewConditionResult {
 	readonly conditionId: NdVisibleReviewConditionId
@@ -58,6 +70,7 @@ export interface NdVisibleReviewView {
 	readonly stale: boolean
 	readonly studentSession: NdExecution | null
 	readonly guidance: string | null
+	readonly staleMessage?: string | null
 }
 
 export function ndHasAppliedChange(state: {
@@ -245,10 +258,126 @@ function automaticObservationFor(review: NdReview | null): {
 	}
 }
 
+function buildProfile3VisibleReview(
+	snapshot: NubeAndinaSnapshot,
+	reviewOverride: NdReview | null,
+): NdVisibleReviewView {
+	const { state } = snapshot
+	const presented = state.reportSubmitted
+	const latest = state.reviews.at(-1) ?? null
+	const current =
+		latest &&
+		latest.appliedRevisionId === state.appliedRevision.id &&
+		latest.appliedRevisionNumber === state.appliedRevision.number &&
+		latest.savedRevisionId === (state.savedRevision?.id ?? null)
+	const stale =
+		!presented &&
+		latest !== null &&
+		(!current || !isNdReviewCurrent(latest, state))
+	const latestReview = presented
+		? (reviewOverride ?? latest)
+		: stale
+			? null
+			: current
+				? latest
+				: null
+	const savedPending = state.savedRevision !== null
+	const applied =
+		state.appliedRevision.number > 0 || state.appliedRevision.appliedAt !== null
+	const deployment: NdVisibleReviewConditionResult = !latestReview
+		? {
+				conditionId: 'saved_configuration',
+				status: 'unchecked',
+				summary: '',
+			}
+		: savedPending
+			? {
+					conditionId: 'saved_configuration',
+					status: 'not_met',
+					summary:
+						'Hay cambios guardados que el servicio todavía no está usando.',
+				}
+			: state.serviceStatus === 'stopped' && !presented
+				? {
+						conditionId: 'saved_configuration',
+						status: 'not_met',
+						summary: 'El servicio está detenido.',
+					}
+				: applied
+					? {
+							conditionId: 'saved_configuration',
+							status: 'met',
+							summary: 'El servicio ya usa los cambios guardados.',
+						}
+					: {
+							conditionId: 'saved_configuration',
+							status: 'met',
+							summary:
+								'El servicio está en ejecución y usa la configuración inicial.',
+						}
+	const fromReview = (
+		conditionId: 'safe_processing' | 'valid_views',
+	): NdVisibleReviewConditionResult => {
+		if (!latestReview) {
+			return {
+				conditionId,
+				status: 'unchecked',
+				summary: '',
+			}
+		}
+		const result = latestReview.conditions.find(
+			(condition) => condition.conditionId === conditionId,
+		)
+		if (!result) {
+			return {
+				conditionId,
+				status: 'incident',
+				summary: ND_CHECK_FAILED_MESSAGE,
+			}
+		}
+		if (result.status === 'incident') {
+			return {
+				conditionId,
+				status: 'incident',
+				summary: ND_CHECK_FAILED_MESSAGE,
+			}
+		}
+		return {
+			conditionId,
+			status: result.status,
+			summary: result.summary,
+		}
+	}
+	const conditions: readonly NdVisibleReviewConditionResult[] = [
+		deployment,
+		fromReview('safe_processing'),
+		fromReview('valid_views'),
+	]
+	const failed =
+		Boolean(latestReview?.incidents.length) ||
+		Boolean(
+			latestReview?.conditions.some(
+				(condition) => condition.status === 'incident',
+			),
+		)
+	return {
+		conditions,
+		automaticObservation:
+			failed && latestReview ? ND_CHECK_FAILED_MESSAGE : null,
+		stale,
+		studentSession: null,
+		guidance: null,
+		staleMessage: stale ? ND_PROFILE_STALE_MESSAGE : null,
+	}
+}
+
 export function buildNdVisibleReview(
 	snapshot: NubeAndinaSnapshot,
 	reviewOverride: NdReview | null = null,
 ): NdVisibleReviewView {
+	if (isNdProfileDiff(snapshot.state.appliedRevision.diff)) {
+		return buildProfile3VisibleReview(snapshot, reviewOverride)
+	}
 	const { state } = snapshot
 	const presented = state.reportSubmitted
 	const latest = state.reviews.at(-1) ?? null

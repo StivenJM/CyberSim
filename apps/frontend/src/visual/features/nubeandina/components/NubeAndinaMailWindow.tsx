@@ -3,8 +3,13 @@ import { CaseMailWindow } from '../../case-workbench/components/CaseMailWindow'
 import { ndMailAttachmentRef, ndMailRef } from '../activity'
 import {
 	ND_INCIDENT_MAIL_ID,
+	ND_INCIDENT_VIEW_ATTACHMENT_REFERENCE,
+	ND_INCIDENT_VIEW_MATERIAL_LINES,
 	ND_MAIL,
+	ND_SERVICE_CONTEXT_ATTACHMENT_REFERENCE,
+	ND_SERVICE_CONTEXT_LINES,
 	ND_SUMMARY_ATTACHMENT,
+	ND_SUMMARY_ATTACHMENT_REFERENCE,
 } from '../data/mailbox'
 import { useNubeAndinaCase } from '../hooks/useNubeAndinaCase'
 
@@ -30,11 +35,15 @@ export function NubeAndinaMailWindow() {
 					attachment.name,
 				)
 			}
-			previewLines={(reference) =>
-				reference === 'resumen-operaciones'
-					? ND_SUMMARY_ATTACHMENT.split('\n')
-					: []
-			}
+			previewLines={(reference) => {
+				if (reference === ND_SUMMARY_ATTACHMENT_REFERENCE)
+					return ND_SUMMARY_ATTACHMENT.split('\n')
+				if (reference === ND_INCIDENT_VIEW_ATTACHMENT_REFERENCE)
+					return ND_INCIDENT_VIEW_MATERIAL_LINES
+				if (reference === ND_SERVICE_CONTEXT_ATTACHMENT_REFERENCE)
+					return ND_SERVICE_CONTEXT_LINES
+				return []
+			}}
 		/>
 	)
 }

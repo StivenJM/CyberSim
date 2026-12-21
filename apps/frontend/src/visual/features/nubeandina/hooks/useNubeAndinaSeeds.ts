@@ -1,5 +1,6 @@
 import {
 	documentById,
+	isNdProfileDiff,
 	ND_INITIAL_REVISION,
 	type NdExecution,
 } from '@cybersim/exercises'
@@ -21,6 +22,7 @@ const ANTECEDENTS = [
 export function useNubeAndinaSeeds() {
 	const { state, store } = useNubeAndinaCase()
 	useEffect(() => {
+		if (isNdProfileDiff(state.appliedRevision.diff)) return
 		if (state.seedReady || state.executions.length > 0) return
 		let cancelled = false
 		void (async () => {

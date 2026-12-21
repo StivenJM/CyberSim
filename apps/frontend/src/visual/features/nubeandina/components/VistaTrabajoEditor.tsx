@@ -1,4 +1,4 @@
-import type { NdCommit, NdOptionDiff } from '@cybersim/exercises'
+import type { NdProfileDiff } from '@cybersim/exercises'
 import { useRef, useState } from 'react'
 
 import { useEscenario } from '../../../common/contexts'
@@ -8,15 +8,15 @@ import { ndRevisionRef } from '../activity'
 import { ND_OPTION_VIEWS, ndInitialOption } from '../data/project'
 import { useNubeAndinaCase } from '../hooks/useNubeAndinaCase'
 
-function optionLabel(option: NdOptionDiff | null): string {
+function optionLabel(option: NdProfileDiff | null): string {
 	if (!option) return 'Revisión anterior'
 	return (
 		ND_OPTION_VIEWS.find((entry) => entry.id === option)?.optionLabel ?? option
 	)
 }
 
-function commitFor(option: NdOptionDiff): NdCommit {
-	return option === 'O4' ? 'staged' : 'eager'
+function commitFor(_option: NdProfileDiff): 'eager' | 'staged' {
+	return 'eager'
 }
 
 export function VistaTrabajoEditor({
@@ -63,7 +63,7 @@ export function VistaTrabajoEditor({
 		}
 	}
 
-	const selectOption = (option: NdOptionDiff) => {
+	const selectOption = (option: NdProfileDiff) => {
 		if (disabled) return
 		if (option === displayOption) return
 		if (

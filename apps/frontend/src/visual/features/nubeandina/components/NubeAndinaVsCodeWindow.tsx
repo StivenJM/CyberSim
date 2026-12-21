@@ -1,4 +1,4 @@
-import type { NdOptionDiff } from '@cybersim/exercises'
+import type { NdProfileDiff } from '@cybersim/exercises'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useEscenario } from '../../../common/contexts'
@@ -29,7 +29,7 @@ function languageOf(path: string): string {
 function optionOf(revision: {
 	readonly diff: string
 	readonly commit: string
-}): NdOptionDiff | null {
+}): NdProfileDiff | null {
 	return ndInitialOption(revision.diff, revision.commit)
 }
 

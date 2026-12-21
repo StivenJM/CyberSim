@@ -173,7 +173,7 @@ const DRAFT: NdRevision = {
 
 function snapshot(overrides: Partial<Snapshot['state']> = {}): Snapshot {
 	return {
-		state: { ...createNubeAndinaCaseState(), ...overrides },
+		state: { ...createNubeAndinaCaseState(), incidentLog: [], ...overrides },
 		work: emptyNubeAndinaWork(),
 		revision: 1,
 		storageError: null,
@@ -579,5 +579,69 @@ describe('NubeAndinaDespliegueWindow', () => {
 			),
 		).toBeTruthy()
 		expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy()
+	})
+
+	it('shows the four incident antecedents with exact results and expanded role-change detail', async () => {
+		runtime.snapshot = {
+			state: createNubeAndinaCaseState(),
+			work: emptyNubeAndinaWork(),
+			revision: 1,
+			storageError: null,
+		}
+		const user = userEvent.setup()
+		render(<NubeAndinaDespliegueWindow view="registros" />)
+		const rows = screen.getAllByRole('listitem')
+		expect(rows).toHaveLength(4)
+		const titles = rows
+			.map((row) => row.textContent ?? '')
+			.sort((left, right) => left.localeCompare(right, 'es'))
+		for (const expected of [
+			'Apertura de evento',
+			'Recuperación de vista',
+			'Cambio de permisos',
+			'Solicitud recibida',
+			'En proceso',
+			'Cambio registrado',
+			'Error',
+		]) {
+			expect(titles.some((row) => row.includes(expected))).toBe(true)
+		}
+		const expectedNotes: Record<string, string> = {
+			'Apertura de evento':
+				'Se recibió una solicitud para abrir el evento EVT-204.',
+			'Cambio de permisos':
+				'La cuenta organizador@empresa.ec pasó del rol organizador al rol administrador.',
+		}
+		const permissionRow = rows.find((row) =>
+			row.textContent?.includes('Cambio de permisos'),
+		)
+		if (!permissionRow) throw new Error('missing permission row')
+		await user.click(within(permissionRow).getByRole('button'))
+		expect(
+			within(permissionRow).getByText(
+				'La cuenta organizador@empresa.ec pasó del rol organizador al rol administrador.',
+			),
+		).toBeTruthy()
+		for (const [label, value] of [
+			['Cuenta afectada', 'organizador@empresa.ec'],
+			['Rol anterior', 'organizador'],
+			['Nuevo rol', 'administrador'],
+			['Cambio realizado por', 'servicio de NubeAndina'],
+			['Operación relacionada', 'apertura del evento EVT-204'],
+		] as const) {
+			expect(within(permissionRow).getByText(label)).toBeTruthy()
+			expect(within(permissionRow).getByText(value)).toBeTruthy()
+		}
+		expect(expectedNotes['Apertura de evento']).toBe(
+			'Se recibió una solicitud para abrir el evento EVT-204.',
+		)
+		const openRow = rows.find((row) =>
+			row.textContent?.includes('Apertura de evento'),
+		)
+		if (!openRow) throw new Error('missing open row')
+		await user.click(within(openRow).getByRole('button'))
+		expect(
+			within(openRow).getByText(expectedNotes['Apertura de evento'] ?? ''),
+		).toBeTruthy()
 	})
 })

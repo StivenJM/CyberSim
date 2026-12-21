@@ -18,6 +18,18 @@ import {
 	sha256Hex,
 	utf8,
 } from '../core.js'
+import {
+	evaluateProfile3Review,
+	isNdProfileDiff,
+	ND_PROFILE_FIXTURES_VERSION,
+	ND_PROFILE_FLOW_VERSION,
+	ND_PROFILE_REVIEW_VERSION,
+	ND_PROFILE_VERIFIER_VERSION,
+	restoreProfile3,
+	verifyProfile3,
+} from './pickle.js'
+
+export * from './pickle.js'
 
 export type NdDiff =
 	| 'N0'
@@ -31,6 +43,10 @@ export type NdDiff =
 	| 'O2'
 	| 'O3'
 	| 'O4'
+	| 'P1'
+	| 'P2'
+	| 'P3'
+	| 'P4'
 export type NdOptionDiff = 'O1' | 'O2' | 'O3' | 'O4'
 export const ND_OPTION_DIFFS: readonly NdOptionDiff[] = ['O1', 'O2', 'O3', 'O4']
 export type NdCommit = 'eager' | 'staged'
@@ -41,10 +57,10 @@ export const ND_MAC_CONTEXT = 'NA1|session|org-7|'
 export const ND_NOW = '2026-10-20T10:00:00Z'
 export const ND_DEPENDENCY_INITIAL: NdDependency = '1.4.0'
 export const ND_DEPENDENCY_CATALOG: NdDependency = '1.5.0'
-export const ND_FLOW_VERSION = 'nubeandina-flow-2'
-export const ND_REVIEW_VERSION = 'nubeandina-review-1'
-export const ND_FIXTURES_VERSION = 'nubeandina-fixtures-1'
-export const ND_VERIFIER_VERSION = 'nubeandina-verifier-1'
+export const ND_FLOW_VERSION = ND_PROFILE_FLOW_VERSION
+export const ND_REVIEW_VERSION = ND_PROFILE_REVIEW_VERSION
+export const ND_FIXTURES_VERSION = ND_PROFILE_FIXTURES_VERSION
+export const ND_VERIFIER_VERSION = ND_PROFILE_VERIFIER_VERSION
 
 export const ND_REVIEW_CONDITIONS = [
 	{
@@ -65,7 +81,15 @@ export const ND_REVIEW_CONDITIONS = [
 	},
 ] as const
 
-export type NdReviewConditionId = (typeof ND_REVIEW_CONDITIONS)[number]['id']
+export type NdLegacyReviewConditionId =
+	(typeof ND_REVIEW_CONDITIONS)[number]['id']
+export type NdProfileReviewConditionId =
+	| 'saved_configuration'
+	| 'safe_processing'
+	| 'valid_views'
+export type NdReviewConditionId =
+	| NdLegacyReviewConditionId
+	| NdProfileReviewConditionId
 export type NdReviewConditionStatus = 'met' | 'not_met' | 'incident'
 
 export interface NdReviewConditionResult {
@@ -258,7 +282,10 @@ export const ND_LIMITS = {
 } as const
 
 export interface NdPublished {
-	readonly filters: { readonly track: string; readonly pageSize: number } | null
+	readonly filters: {
+		readonly track: string
+		readonly pageSize: number | boolean
+	} | null
 	readonly template: string | null
 	readonly theme: string | null
 	readonly role: 'organizer' | 'admin'
@@ -599,6 +626,8 @@ export async function restoreSession(
 ): Promise<NdOutcome> {
 	const trace: NdTraceStep[] = []
 	const before = state.published
+	if (isNdProfileDiff(state.diff))
+		return restoreProfile3(state, transport, options, trace)
 	if (state.diff === 'O2')
 		return restoreOptionTwo(state, transport, options, trace)
 	const diff =
@@ -1193,6 +1222,10 @@ export function applyNubeAndina(
 			'O2',
 			'O3',
 			'O4',
+			'P1',
+			'P2',
+			'P3',
+			'P4',
 		]
 		if (!diffs.includes(command.diff)) {
 			return reject(
@@ -1258,6 +1291,7 @@ function handleOf(id: string): NdTransport {
 export async function verifyNubeAndina(
 	state: NdState,
 ): Promise<ExerciseReport> {
+	if (isNdProfileDiff(state.diff)) return verifyProfile3(state)
 	const checks: CheckResult[] = []
 	const transportOf = (id: string): NdTransport =>
 		state.diff === 'N4' ? handleOf(id) : blob(id)
@@ -1527,6 +1561,15 @@ export async function evaluateNubeAndinaReview(
 	source: 'client' | 'server' = 'server',
 	restore: typeof restoreSession = restoreSession,
 ): Promise<NdReviewEvaluation> {
+	if (isNdProfileDiff(revision.diff)) {
+		return evaluateProfile3Review(
+			revision as NdRevisionProfile & { readonly number?: number },
+			appliedRevisionId,
+			savedRevisionId,
+			source,
+			restore as never,
+		)
+	}
 	const savedMet =
 		savedRevisionId === null || savedRevisionId === appliedRevisionId
 	const conditions: NdReviewConditionResult[] = [
@@ -1619,6 +1662,10 @@ export function ndReasonLabel(reason: string): string {
 		unknown_handle: 'Referencia no encontrada',
 		blob_required: 'Se esperaba un objeto de sesión',
 		fault: 'Interrupción de prueba',
+		base64: 'Datos recibidos no válidos',
+		invalid_view: 'La vista no pudo recuperarse',
+		validation: 'Preferencias fuera de las reglas',
+		legacy_format: 'La vista guardada usa un formato anterior',
 		technical_error: 'Fallo del simulador',
 	}
 	if (labels[reason]) return labels[reason]

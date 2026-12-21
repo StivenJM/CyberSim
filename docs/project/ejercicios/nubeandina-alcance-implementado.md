@@ -1,144 +1,169 @@
-# NubeAndina — alcance implementado
+# NubeAndina — alcance implementado (rediseño pickle P1–P4)
 
-**Estado:** implementación local del caso `cwe-502-nubeandina` (catálogo 105, slug `nubeandina-sesiones-no-confiables`), con portal de eventos, Despliegue integrado con registros del servicio y compatibilidad histórica para intentos guardados. Este documento describe el comportamiento verificable en el código y las validaciones ejecutadas; no sustituye la aprobación docente ni una revisión visual en navegador. La especificación de referencia es [`cwe-502-nubeandina.md`](./cwe-502-nubeandina.md).
+**Estado:** implementación local del caso `cwe-502-nubeandina` (catálogo 105, slug `nubeandina-sesiones-no-confiables`) con el rediseño de deserialización insegura mediante `pickle.loads`, perfil nuevo `P1`–`P4` y compatibilidad explícita con intentos históricos. Este documento describe el comportamiento verificable en el código; la valoración del razonamiento y de la calidad narrativa sigue siendo docente. La especificación de referencia es [`cwe-502-nubeandina.md`](./cwe-502-nubeandina.md).
 
 ## Identidad y versiones
 
-- Forma `A`; se conservan `nubeandina-fixtures-1`, `nubeandina-verifier-1`, `nubeandina-rubric-1`, `nubeandina-flow-2` y `nubeandina-review-1`.
-- Las cuatro condiciones internas de la revisión automática siguen existiendo para la batería (`ND_REVIEW_CONDITIONS`): configuración guardada, sesiones válidas, sesiones inválidas e interrupción de la restauración. La vista pública de Partida usa cinco grupos acotados al trabajo del alumno.
-- El modelo conserva la restauración sobre copias inertes, la verificación cerrada de S01–S09 y la batería docente existente.
+- Perfil nuevo:
+  - Flujo: `nubeandina-flow-3`.
+  - Fixtures: `nubeandina-fixtures-2`.
+  - Comprobación: `nubeandina-review-2`.
+  - Verificador: `nubeandina-verifier-2`.
+  - Alternativas internas: `P1`, `P2`, `P3`, `P4` (no reutilizan `O1`–`O4`).
+- Intentos nuevos: `createNubeAndinaCaseState()` crea `appliedRevision` `R0` con `diff: 'P1'`, `seedReady: true` y un registro aditivo `incidentLog` con los cuatro antecedentes fijos del incidente.
+- Perfil histórico conservado sin reasignación destructiva: `nubeandina-flow-2`, `nubeandina-fixtures-1`, `nubeandina-review-1`, `nubeandina-verifier-1`; revisiones visibles `O1`–`O4` y `N0`–`N6`; revisión inicial histórica `R0` con `diff: 'N0'` sigue resolviéndose y cerrándose con sus versiones originales.
+- El servidor acepta los dos pares de versiones de NubeAndina mediante despacho explícito y rechaza versiones mixtas o desconocidas con `CASE_VERSION_MISMATCH`.
+- El manifiesto publicado `nubeandina-sesiones-no-confiables` usa la revisión 2 para incluir la nueva descripción de la fase Comprobación; la revisión 1 histórica permanece almacenada con su hash original y no se reescriben intentos ni evidencias.
 
-## Escritorio y separación de aplicaciones
+## Datos fijos del incidente
 
-En el PC de NubeAndina el escritorio ofrece cuatro aplicaciones con nombre accesible y título de ventana: **Correo**, **NubeAndina**, **Visual Studio Code** y **Despliegue**. Ya no existe la aplicación, icono, ventana ni título «Administración NubeAndina». Las ventanas usan apertura, foco, minimización, restauración y barra de tareas del sistema existente.
+- Empresa y servicio: NubeAndina, API de gestión de eventos.
+- Evento afectado: `EVT-204` (evento visible «Congreso de tecnología», con código `EVT-204`).
+- Cuenta afectada: `organizador@empresa.ec`.
+- Rol anterior: `organizador`; rol posterior: `administrador`.
+- Cuenta ejecutora registrada: servicio de NubeAndina.
+- Fecha: 20 de octubre de 2026. Solicitud: 09:20:14 UTC; cambio de rol: 09:20:15 UTC; error de la solicitud: 09:20:16 UTC.
+- Material conservado: «Vista guardada del incidente» — «Datos recibidos al recuperar la vista de trabajo del evento EVT-204.». Se identifica como muestra codificada del simulador; no es un objeto pickle real ni se ejecuta.
+- Contexto de servicio: cuenta `nubeandina-api`, acceso a datos «lectura de eventos y actualización de datos de usuarios». Es un dato consultable del material, no una acción editable en VS Code.
+- La identidad de quien alteró la vista es no determinada; el escenario no la atribuye.
 
-`windowRequests.ts` encauza las solicitudes actuales e históricas sin abrir ventanas inexistentes:
+## Correo
 
-- `records` abre **Despliegue → Registros**.
-- `service` abre **Despliegue → Servicio**.
-- `sessions` abre **NubeAndina**.
-- Las solicitudes históricas `samples`, `evidencias` o `nubeandinaAdministracion` relacionadas con la antigua lista de evidencias abren **Despliegue → Registros** con el aviso explícito «Las evidencias preparadas ya no están disponibles como aplicación separada. Se muestran los registros del servicio.». No se inventa una asociación entre una evidencia histórica y un registro concreto.
-- `serviceStatus` y el resto del estado del caso viven en el almacén compartido que consultan NubeAndina, Despliegue, Visual Studio Code y Partida.
+- Remitente: «Camila Torres · Operaciones». Asunto: «Cambio de permisos al abrir un evento». Vista previa: «Se registró un cambio de rol que Operaciones no reconoce.».
+- Cuerpo exacto con los cinco párrafos del encargo (saludo, descripción del cambio, contexto de recuperación de vista, solicitud de investigación y cierre «Gracias, / Equipo de Operaciones»).
+- Adjuntos: `Resumen de operaciones.txt` (referencia histórica `resumen-operaciones` conservada, texto exacto del encargo), `Vista guardada del incidente` (`vista-incidente`) y `Contexto del servicio.txt` (`contexto-servicio`). Se conserva el identificador del correo incidente y del adjunto de resumen usados por intentos anteriores.
+- Se conserva el correo secundario de agenda.
 
-## NubeAndina: portal de eventos y vistas de trabajo
+## Registros de Despliegue
 
-La aplicación de trabajo conserva «NubeAndina» y «Gestión de eventos». No tiene barra de pestañas ni las vistas «Muestras recibidas», «Registros» o «Servicio», y no presenta «Mis sesiones», formularios de guardado con nombre ni botones «Guardar sesión»/«Retomar sesión».
+La pantalla Registros mantiene su orden, filtros, búsqueda y detalle expandido. `incidentLog` aporta cuatro antecedentes nuevos:
 
-- **Mis eventos:** encabezado «Mis eventos», texto «Consulta tus eventos y continúa organizando sus actividades.» y tres eventos con fecha, estado, lugar, resumen y acción «Abrir evento»: «Congreso de tecnología» (En preparación, 12 al 14 de noviembre de 2026), «Taller de seguridad digital» (Inscripciones abiertas, 5 de noviembre de 2026) y «Encuentro de innovación» (Borrador, 3 de diciembre de 2026). No muestra identidad de laboratorio, versión en uso, párrafo sobre org-7 ni términos internos de serialización o seguridad.
-- **Espacio de trabajo del evento:** nombre, estado, fecha, lugar, resumen y acción «Volver a Mis eventos»; sección «Actividades del evento» con datos de ejemplo por área, filtro «Área» (Seguridad, Diseño, Infraestructura), selector «Resultados por página» (2, 3, 4, 5 y 10; si una vista recuperada usa otro entero admitido se añade a las opciones), contador «Mostrando X–Y de Z actividades», paginación Anterior/Siguiente y estado vacío. La lista visible cambia realmente con el filtro y el tamaño de página. El diseño se adapta a ventanas estrechas y conserva etiquetas, foco visible y regiones aria-live.
-- **Guardado natural de la vista:** cada cambio de área o de resultados por página emite una sesión `WorkspaceSession` válida con `eventId` del evento, firma HMAC y filtros/preferencias, y la añade al expediente como versión. Las versiones se conservan para que las ejecuciones con referencia de sesión sigan siendo reproducibles. Las respuestas tardías de guardados anteriores no sustituyen una elección más reciente.
-- **Recuperación al abrir un evento:** si el evento aún no tiene vista, se crea y guarda su vista inicial; después se ejecuta `restoreSession` mediante `executeNdSavedSession` con la revisión aplicada vigente y se registra la ejecución como operación propia. Una recuperación correcta aplica los filtros recuperados y, cuando ya existía una vista guardada, muestra «Continuaste donde dejaste tu trabajo.». Un rechazo o fallo técnico muestra «No se pudo recuperar tu vista de trabajo. Inténtalo de nuevo.», ofrece «Reintentar» y no presenta actividades ni filtros anteriores como recuperados. Un fallo de guardado muestra «No se pudo guardar tu vista de trabajo. Inténtalo de nuevo.» y permite reintentar.
-- **Aislamiento y propiedad:** la búsqueda de la vista usa `eventId`, de modo que los filtros de un evento no se mezclan con los de otro. El propietario sigue siendo `org-7` y cualquier documento de otro propietario se rechaza según la política del caso.
-- **Compatibilidad histórica:** las sesiones guardadas antiguas sin `eventId` no se asocian por suposición a ningún evento; permanecen en el expediente y en Registros como «Registro anterior al rediseño; sin evento asociado.». Los intentos y entregas previos no se reescriben.
-- Los antecedentes y registros del servicio no reemplazan el espacio de trabajo del evento: solo las recuperaciones propias confirmadas al abrir un evento lo actualizan.
-- Con el servicio detenido se muestra «El servicio está detenido. Puedes iniciarlo desde Despliegue.» y se bloquean «Abrir evento», los filtros y el guardado de la vista.
+| Hora UTC | Título | Resultado visible | Detalle |
+|---|---|---|---|
+| 09:20:14 | Apertura de evento | Solicitud recibida | Se recibió una solicitud para abrir el evento EVT-204. |
+| 09:20:14 | Recuperación de vista | En proceso | El servicio inició la recuperación de la vista de trabajo guardada. |
+| 09:20:15 | Cambio de permisos | Cambio registrado | La cuenta organizador@empresa.ec pasó del rol organizador al rol administrador. |
+| 09:20:16 | Recuperación de vista | Error | La solicitud terminó con un error después del cambio de permisos. |
 
-## Despliegue: servicio y registros del servicio
+El detalle expandido del registro «Cambio de permisos» muestra: Cuenta afectada `organizador@empresa.ec`, Rol anterior `organizador`, Nuevo rol `administrador`, Cambio realizado por `servicio de NubeAndina`, Operación relacionada `apertura del evento EVT-204`.
 
-La aplicación se llama «Despliegue» y presenta en la cabecera el subtítulo «Servicio de NubeAndina», sin números de revisión, identificadores internos, fixtures ni estados de evaluación. La navegación usa `tablist`/`tab`/`tabpanel` con dos pestañas, «Servicio» y «Registros», con indicador activo por borde, fondo y peso además de `aria-selected`, y navegación con flechas, Inicio y Fin.
+Las ejecuciones de los perfiles nuevos con efecto `role_change` se muestran como «Cambio de permisos»; los registros históricos conservan sus propios datos y títulos. Las instantáneas históricas sin `incidentLog` se normalizan a `[]` sin reescribir su significado.
 
-### Servicio
+## Proyecto visible y opciones de código
 
-- Título «Servicio de NubeAndina», texto «Controla el servicio y consulta su estado actual.» y estado destacado «En ejecución», «Detenido» o «Reiniciando…» con indicador visual y texto.
-- Controles «Iniciar servicio», «Detener servicio» y «Reiniciar servicio», habilitados según el estado real y bloqueados en solo lectura o durante una operación.
-- Distingue un borrador sin guardar en Visual Studio Code, «Hay cambios guardados pendientes de aplicar.» y «El servicio ya usa los cambios guardados.» solo tras aplicar la revisión guardada. Un fallo muestra «No se pudo completar la operación. Inténtalo de nuevo.» y nunca se presenta como éxito.
-- Las operaciones reales de inicio, detención y reinicio se registran en `serviceOperations` con resultado `success` o `error`; un fallo de la operación se registra como error cuando el almacén sigue disponible.
+Árbol visible `NUBEANDINA-API`:
 
-### Registros
+```text
+NUBEANDINA-API
+├── README.md
+└── app
+    ├── main.py
+    ├── vistas_trabajo.py
+    ├── modelos.py
+    └── usuarios.py
+```
 
-- Título «Registros del servicio», texto «Consulta la actividad y los eventos recientes de NubeAndina.», búsqueda con etiqueta «Buscar en registros» y placeholder «Buscar por evento o detalle», filtro «Tipo de evento» con «Todos», «Servicio», «Vistas de trabajo», «Permisos» y «Errores», y acción «Limpiar filtros» solo cuando hay filtros activos.
-- La lista se construye con datos reales del expediente: ejecuciones de restauración, vistas de trabajo guardadas y operaciones del servicio. Se ordena de la más reciente a la más antigua por fecha real, con desempate estable y registros sin fecha al final; una fecha ausente se muestra como «Fecha no disponible». La búsqueda filtra por título, resultado, detalles, cambios, organización, evento y datos técnicos mostrados.
-- Cada fila principal muestra solo fecha y hora, evento breve y resultado breve («Completado», «Rechazado», «Error» o «Interrumpido») con icono y texto. No muestra identificadores de ejecución, fixtures, protocolos, payloads, autenticadores, hashes, firmas ni campos técnicos.
-- Títulos derivados de los datos: «Servicio iniciado», «Servicio detenido», «Servicio reiniciado», o su variante de error; «Vista de trabajo recuperada»; «No se pudo recuperar una vista»; «Permisos modificados» cuando hubo cambio de permisos; «Preferencias modificadas» cuando el cambio observable fue de configuración o reinicio; «Vista de trabajo guardada».
-- El detalle integrado muestra Operación, Resultado, Organización (cuando aplica), Evento (cuando se conoce) y los campos recuperados o guardados. Incluye «Cambio observado» solo si hubo un efecto real y una comparación «Antes»/«Después» únicamente con los campos que cambiaron; si nada cambió, muestra «El espacio conservó sus datos y permisos.».
-- «Ver detalles técnicos» es un desplegable secundario con fecha UTC registrada, versión del servicio en formato legible, motivo comprensible del rechazo y pasos observados. No incluye la entrada base64, el autenticador, hashes ni volcados completos. Una vista guardada histórica sin evento muestra «Registro anterior al rediseño; sin evento asociado.».
-- Estados: «Todavía no hay registros del servicio.», «No se encontraron registros con esos filtros.» y, si la derivación falla, «No se pudieron cargar los registros. Inténtalo de nuevo.» con «Reintentar». La consulta es local y síncrona sobre el expediente, sin estados de carga artificiales.
-- Se eliminaron de la aplicación las secciones «Evidencias recibidas» y «Comprobar restauración», los controles de contraste específicos y los resultados «Comprobación automática» dentro de la aplicación. No se trasladaron a otra herramienta.
+- `README.md`, `app/main.py`, `app/modelos.py` y `app/usuarios.py` tienen el contenido exacto solicitado; `app/main.py` importa `app.vistas_trabajo` (archivo visible) y `usuarios.py` representa la operación legítima `buscar_usuario`/`cambiar_rol` sin llamarla desde `recuperar_vista`.
+- Archivo editable único: `app/vistas_trabajo.py`, seleccionado al entrar en VS Code; `recuperar_vista` aparece en las primeras líneas de las cuatro opciones.
+- No aparecen en el código visible nuevo `RestoreHook`, `role_admin`, `effects`, `GUARD`, nombres internos del simulador, comentarios sobre corrección/vulnerabilidad ni funciones artificiales.
+- El panel «Modificar código» muestra «Selecciona una opción para actualizar el archivo.» y la leyenda «Opciones de código» con exactamente «Opción 1»–«Opción 4». El código es una representación de lectura; CyberSim no ejecuta Python ni pickle.
 
-## Investigación viable y comprobación
+Contenido de las opciones (representación en `packages/exercises/src/nubeandina/pickle.ts`):
 
-- Correo conserva el aviso de Operaciones y su adjunto «Resumen de operaciones.txt», actualizado para indicar que los registros completos se consultan en Despliegue y que el material conservado corresponde a una recuperación de vista reportada a las 09:20 UTC y una solicitud extensa a las 09:25 UTC, sin revelar la solución.
-- Registros muestra los antecedentes reales del caso: la recuperación válida de las 09:10, la recuperación rechazada de las 09:20 con permisos modificados, configuración modificada y reinicio observados, y la solicitud extensa rechazada de las 09:25 con cambios parciales. Los detalles técnicos conservan la traza suficiente para relacionar la reconstrucción de tipos con los efectos y el código de `app/vistas_trabajo.py`.
-- Visual Studio Code muestra el proyecto `NUBEANDINA-API` con `README.md`, `docs/funcionamiento.md`, `app/main.py`, `app/eventos.py`, `app/vistas_trabajo.py`, `app/modelos.py` y `app/configuracion.py`. No se muestran `nubesession-lab`, catálogo local, lock de dependencias, `mantenimiento.md`, `incidente.log`, archivos TypeScript antiguos ni referencias visibles a laboratorio.
-- La fase **Comprobación de Partida** sigue operativa con el botón «Comprobar intervención» y la verificación interna sobre copias. No depende de la herramienta eliminada. Conserva cinco grupos visibles con `ReviewConditionsSection`: **Cambios en uso**, **Una vista de trabajo legítima se recupera correctamente**, **Recuperación de una vista legítima**, **Rechazo de datos no válidos sin cambios** y **Conservación del espacio ante una interrupción**. Recuperar una vista legítima no marca como seguras las demás propiedades.
-- No se publica la batería completa del corrector ni se muestran identificadores de fixtures en la interfaz del estudiante.
+- **Opción 1 (`P1`)**: `base64.b64decode`, `pickle.loads(datos)` y extracción directa de `area`, `resultados_por_pagina`, `plantilla`, `tema`.
+- **Opción 2 (`P2`)**: igual que P1 más comprobación posterior `isinstance(vista, dict)`; la carga ocurre antes de la comprobación.
+- **Opción 3 (`P3`)**: `json.loads(datos.decode("utf-8"))` y extracción directa sin validar reglas del portal.
+- **Opción 4 (`P4`)**: `json.loads`, `isinstance(vista, dict)`, conjuntos permitidos de área/plantilla/tema y comprobación `type(resultados) is not int or not 1 <= resultados <= 50` (rechaza booleanos).
 
-## Visual Studio Code, guardado y Despliegue
+## Modelo de muestras inertes y matriz de comportamiento
 
-- El editor reutiliza `CaseVsCodeShell` y los estilos y patrones de `AndeanLogix.module.css`; no existe una variante visual nueva ni un panel blanco. El explorador tiene la raíz `NUBEANDINA-API`; los archivos `.py` se identifican como Python en el icono y la barra inferior, y los `.md` como Markdown.
-- El panel lateral de opciones solo aparece con `app/vistas_trabajo.py` seleccionado. Al abrir cualquiera de los otros seis archivos, el panel desaparece y el editor ocupa el ancho disponible. Al volver a `app/vistas_trabajo.py`, el panel reaparece con la opción del borrador, la revisión guardada o la revisión aplicada vigente.
-- El panel muestra el título «Modificar código», el texto «Selecciona una opción para actualizar el archivo.», el grupo «Opciones de código» y exactamente cuatro opciones: «Opción 1», «Opción 2», «Opción 3» y «Opción 4». Cada opción muestra el archivo Python completo correspondiente y modifica el código visible; no hay etiquetas sobre vulnerabilidad, corrección o solución, ni selector «Cuándo se aplican los cambios» o «Versión de la dependencia».
-- Estados del editor: «Hay cambios sin guardar.» mientras hay borrador; «Cambios guardados. Puedes ponerlos en uso desde Despliegue.» tras guardar; sin acción pendiente se omite el aviso. Se conservan «Guardar cambios», «Descartar borrador» y «Ver cambios»/«Volver al código»; un fallo de guardado muestra «No se pudieron guardar los cambios. Inténtalo de nuevo.». Descartar vuelve a la opción de la última revisión guardada o aplicada. No hay «Aplicar cambios» ni numeración/historial de versiones como líneas permanentes.
-- Un borrador sin guardar permanece como borrador aunque se opere el servicio. Iniciar o reiniciar solo aplica la revisión guardada; tras hacerlo, Despliegue informa «El servicio ya usa los cambios guardados.».
-- Las cuatro opciones representan comportamiento real del simulador: Opción 1 procesa opciones y aplica campos antes de comprobar contexto y validar; Opción 2 comprueba contexto y tipo antes, pero procesa opciones con efectos antes de validar todo el contenido; Opción 3 valida contexto, datos y esquema antes de actualizar el espacio en pasos separados, de modo que una interrupción deja un cambio parcial; Opción 4 valida, prepara la vista y la publica completa, conservando el estado anterior ante una interrupción. La evaluación usa resultados y efectos, no el número de opción.
-- Compatibilidad histórica: las revisiones nuevas usan los perfiles `O1`–`O4` y etiquetas «Opción 1»–«Opción 4». Las revisiones históricas `N0`–`N6` se conservan sin reasignación destructiva; `N0/eager` se muestra como Opción 1 equivalente y `N3`/`N6` con publicación preparada como Opción 4 equivalente. Cualquier otra revisión histórica no equivalente conserva su revisión aplicada, no marca ninguna opción como seleccionada y muestra un aviso explícito con selección de una nueva opción. Las rutas anteriores (`src/restore-session.ts`, `src/session-policy.ts`, `src/session-types.ts`, etc.) se resuelven mediante `ND_LEGACY_FILE_PATHS`/`ndCompatibleFilePath`, de modo que las anotaciones históricas conservan su localizador sin desaparecer.
+Las muestras se identifican por fixtures internos con payload Base64 inerte; nunca se ejecuta pickle ni código real. La muestra del incidente tiene identificador interno `ND-PICKLE-INCIDENTE` y payload de simulador; se reconoce por igualdad exacta del payload de prueba, no por palabras contenidas en una entrada arbitraria.
 
-## Partida, comprobación acotada y entrega
+Fixture internos del perfil nuevo: vista válida A (`security/20/basic/dark`), vista válida B (`design/10/report/light`), incidente, área no admitida (`otra/20/basic/dark`), cantidad 500, cantidad booleana `true`, campo faltante, cantidad 0, cantidad negativa, plantilla no admitida, tema no admitido y entrada malformada.
 
-Partida conserva cinco actividades y usa los componentes compartidos `DeliverableNotesPanel` y `PresentedDeliverablePreview`, sin variante simplificada.
+- **P1**: recupera vistas válidas del formato inicial. Ante el incidente registra el cambio de rol simulado (`role_change`, `organizador`→`administrador`) durante la carga y termina rechazando la solicitud con el efecto conservado (`partial: true`).
+- **P2**: igual efecto ante el incidente; el rechazo posterior no borra el efecto y la comprobación de protección falla aunque la solicitud termine rechazada.
+- **P3**: recupera vistas JSON válidas; rechaza el incidente pickle y las entradas malformadas sin efecto; acepta valores fuera de las reglas (área `otra`, cantidad 500, booleano `true`) porque el código mostrado no los valida.
+- **P4**: recupera vistas JSON válidas conservando los cuatro valores; rechaza el incidente pickle, área/plantilla/tema no admitidos, cantidad 0/negativa/>50, cantidad booleana, campo faltante y entrada malformada sin efectos ni cambios parciales.
+- En los cuatro casos el servicio detenido impide operar; un fallo del simulador se distingue como incidencia; las pruebas usan copias aisladas del estado.
 
-- **Encargo:** La introducción presenta a NubeAndina: «NubeAndina es una plataforma que ayuda a los organizadores a gestionar eventos y sus actividades. Al volver a un evento, el portal recupera la vista de trabajo que la persona estaba utilizando.». A continuación aparece el incidente: «El equipo de operaciones detectó cambios inesperados al recuperar algunas vistas de trabajo. Investiga qué ocurrió y corrige el problema sin impedir que los organizadores continúen trabajando en sus eventos.». En «Recursos del caso»: «En Correo está el aviso del incidente. En NubeAndina puedes consultar los eventos y continuar trabajando en ellos. En Despliegue puedes revisar el servicio y sus registros. El código está disponible en Visual Studio Code.». La acción «Abrir Correo» abre la ventana y registra la lectura.
-- **Investigación:** orientación «Revisa el aviso y los registros del servicio. Después, examina el código para explicar qué ocurrió y en qué información basas tu diagnóstico.», producto «Diagnóstico» con la pregunta «¿Qué ocurrió y en qué evidencia te apoyas?» y notas opcionales.
-- **Intervención:** «Explica qué cambiaste y por qué.» y pie «Guarda tus cambios en Visual Studio Code y ponlos en uso desde Despliegue.». Las notas son opcionales y operar el servicio no depende de escribir diagnóstico.
-- **Comprobación:** muestra la instrucción «Después de aplicar tus cambios, abre un evento y comprueba si puedes continuar trabajando con la vista que habías elegido.» y los cinco grupos de `ReviewConditionsSection`. Identifica la vista que el alumno recuperó al abrir un evento con el cambio activo. Un guardado pendiente no cuenta como aplicado y un intento sin borrador no es un éxito. La actividad del simulador se etiqueta «Comprobación automática: …» dentro de Partida, incluido «El espacio conservó sus datos al interrumpirse la comprobación.» cuando se verifica. La desactualización usa «El servicio cambió después de la comprobación. Puedes comprobarlo de nuevo.» y el fallo del verificador «No se pudo realizar la comprobación. Inténtalo de nuevo.». Se conservan los resultados anteriores consultables.
-- **Entrega:** `DeliverableNotesPanel` y `PresentedDeliverablePreview`; textos «Se guardarán tu diagnóstico, tu decisión, los cambios aplicados, tus comprobaciones y el informe. Después de entregar, podrás consultar tu trabajo.» y, con cambios pendientes, «Hay cambios guardados pendientes de aplicar. La entrega conservará los cambios que usa el servicio.». Si falta el recibo: «Tu informe está guardado. Falta confirmar la recepción.» y «Reintentar confirmación» sin crear una segunda entrega. Al confirmarse se muestra «Entrega recibida.» y la valoración queda pendiente del docente. Se conservan la entrega parcial y la vista de expedientes históricos.
+Verificación automática del perfil nuevo (`verifyProfile3`): `NA-P-B1`/`NA-P-B2` (dos vistas válidas) y `NA-P-Q1` (muestra del incidente sin efectos) / `NA-P-Q2` (preferencias fuera de reglas rechazadas). P4 cumple B y Q; P1/P2 fallan Q1; P3 falla Q2.
 
-El cierre `report` de `nubeandina-flow-2` conserva entregables, ejecuciones, revisiones y el recibo final; el servidor valida revisiones, ejecuciones reproducibles y no admite alteraciones. Los intentos históricos conservan los campos y bloqueos de su flujo.
+## Portal y transición de formato
 
-## Correo y notificaciones
+- El portal «Mis eventos» conserva los tres eventos y sus actividades. El primer evento expone el código `EVT-204` y su vista inicial por defecto es `security/20/basic/dark`.
+- Las preferencias se guardan como `NdSavedSession` con formato según la revisión aplicada:
+  - P1/P2: formato `pickle` simulado (payload inerte `ND-SIM-PICKLE|vista:v1|...`).
+  - P3/P4: formato `json` (JSON UTF-8 de los cuatro campos, Base64 para transporte).
+  - Revisiones históricas: formato `workspace` original con HMAC, sin reinterpretación.
+- Al abrir un evento se recupera la vista con la revisión aplicada, no con el borrador. El formato persistido corresponde a la revisión aplicada.
+- Una vista pickle anterior con revisión JSON no se convierte con `pickle.loads`: la ejecución se rechaza con motivo `legacy_format`, el portal muestra «La vista guardada usa un formato anterior. Vuelve a guardar tus preferencias.», restablece los valores predeterminados del evento y no afirma haber recuperado las preferencias antiguas. Al guardar de nuevo se emite una vista JSON y se recupera con la revisión aplicada.
+- Un borrador no altera el comportamiento del servicio; iniciar o reiniciar desde Despliegue aplica la revisión guardada. Los textos de estado son «Hay cambios sin guardar.», «Cambios guardados. Puedes ponerlos en uso desde Despliegue.» y «El servicio ya usa los cambios guardados.».
+- «Ver cambios» compara el código de la revisión aplicada con el del borrador o revisión guardada mostrada; las líneas retiradas se muestran como `removed` y las agregadas como `added` (por ejemplo, `import pickle` retirado, `import json`, `json.loads` y validaciones agregados). «Volver al código» restaura la vista normal. Sin diferencias no se muestra comparación.
 
-El correo conserva remitente, asunto, vista previa, párrafos, adjuntos y referencias del caso. `nubeAndinaNotifications.ts` emite los hechos durables del intento con deduplicación por hecho, revisión y recibo:
+## Fase de Comprobación
 
-| Hecho | Título | Texto |
-| --- | --- | --- |
-| Aviso sin abrir | Nuevo mensaje de Operaciones | Operaciones dejó un aviso sobre cambios inesperados al recuperar vistas de trabajo. Puedes leerlo en Correo, en el PC de NubeAndina. |
-| Aviso abierto | Aviso consultado | Puedes revisar la actividad del servicio en Despliegue y examinar el código en Visual Studio Code. |
-| Cambio guardado pendiente | Cambios guardados | Tu cambio está guardado. Puedes ponerlo en uso desde Despliegue. |
-| Cambio cargado por el servicio | Cambios en uso | El servicio ya usa tus cambios. Puedes continuar con la comprobación en Partida. |
-| Resultado técnico vigente sin incidencia | Resultado disponible | Revisa qué datos se conservaron y qué cambios observaste. Puedes usar ese resultado en tu informe. |
-| Recibo final confirmado | Entrega recibida | Tu trabajo quedó guardado. La valoración queda pendiente del docente. |
+- Nombre «Comprobación», descripción «Revisa cómo responde el servicio con los cambios que están en uso.», botón «Comprobar intervención».
+- Tres condiciones visibles exactas:
+  1. «El servicio usa los cambios guardados».
+  2. «Las vistas recibidas se procesan sin efectos indebidos».
+  3. «Las vistas válidas siguen funcionando».
+- Antes de comprobar las tres aparecen como «Sin comprobar». Si el servicio está detenido se muestra «El servicio está detenido. Puedes iniciarlo desde Despliegue.», el botón queda bloqueado y el almacén rechaza `run_intervention_review` sin registrar revisión.
+- Condición 1: cumple con servicio en ejecución y configuración guardada igual a la aplicada. Resúmenes: «El servicio está en ejecución y usa la configuración inicial.» (R0), «El servicio ya usa los cambios guardados.» (cambio aplicado) y «Hay cambios guardados que el servicio todavía no está usando.» (cambio guardado pendiente).
+- Condición 2: comprueba muestra del incidente sin cambio de rol y preferencias fuera de reglas rechazadas (incluye reglas de P4: área, plantilla, tema, rango y booleano). Cumple: «Las entradas comprobadas se procesaron sin cambios de permisos y con las reglas de preferencias esperadas.». No cumple: «Al menos una entrada produjo un efecto indebido o se aceptó fuera de las reglas.».
+- Condición 3: comprueba las dos vistas válidas con sus cuatro valores. Cumple: «Las vistas válidas conservaron sus preferencias.». No cumple: «Al menos una vista válida no pudo recuperarse correctamente.».
+- P1/P2 no cumplen condición 2 por efecto de rol; P3 no la cumple por aceptar valores fuera de reglas; P4 cumple las tres condiciones con la revisión aplicada.
+- Tras guardar o aplicar otra revisión, la comprobación anterior queda desactualizada: «Hay cambios desde la última comprobación. Vuelve a comprobar la intervención.» y las condiciones vuelven a «Sin comprobar».
+- Un fallo del simulador se registra como incidencia con resumen «No se pudo comprobar esta condición por un fallo del simulador.» y se muestra «No se pudo realizar la comprobación. Inténtalo de nuevo.» como incidencia/Sin comprobar, nunca como «No cumple».
+- La entrega permanece separada de la comprobación.
 
-Los avisos no abren herramientas ni marcan casillas, y los errores quedan junto a la acción. Ya no se emite «Herramientas del caso» a partir de marcadores históricos de evidencias ni por abrir una ventana o seleccionar un registro; esos marcadores se conservan en los datos sin convertirse en comprensión del incidente. Se conservan `NUBEANDINA_RESOLVED_IDS` y los prefijos históricos; los avisos nuevos usan prefijos propios (`nd:change-saved:`, `nd:change-applied:`).
+## Notificaciones
 
-## Compatibilidad e historia
+Perfil nuevo con deduplicación por hechos:
 
-- El registro aditivo `serviceOperations` se añade al estado con valor inicial vacío. Las instantáneas anteriores que no lo contienen se normalizan a `[]` sin modificar sus demás datos; el servidor valida el nuevo campo cuando existe y conserva las instantáneas antiguas.
-- Las ejecuciones históricas de comprobación de la antigua Administración (`origin: 'student'`, sin `sessionRef`) permanecen en `executions` y se muestran como registros con los títulos derivados de su resultado real, sin recuperar la herramienta eliminada.
-- Las vistas guardadas antiguas sin `eventId` se conservan sin asignación a eventos y se explican en Registros. Las referencias históricas a `samples`/`evidencias` se resuelven mediante el aviso descrito; no se borran datos ni se inventan asociaciones.
-- Las cuatro condiciones internas de revisión y la batería docente conservan su contrato; las revisiones y entregas históricas siguen validando. Los perfiles visibles `O1`–`O4` se añaden al catálogo de diffs admitidos sin retirar `N0`–`N6`; las revisiones históricas sin equivalencia exacta no se reasignan a una opción nueva.
-- El proyecto visible `NUBEANDINA-API` sustituye el contenido anterior; las rutas antiguas se conservan mediante un mapa explícito de compatibilidad y las anotaciones vinculadas a ellas no se borran.
+| Momento | Título | Texto |
+|---|---|---|
+| Aviso sin abrir | Nuevo mensaje de Operaciones | Operaciones informó de un cambio de permisos. Puedes leer el aviso en Correo. |
+| Aviso abierto | Aviso consultado | Ya abriste el mensaje de Operaciones. |
+| Orientación posterior a la lectura sin avance propio | Registros del servicio | En Despliegue puedes consultar los registros relacionados con el incidente. |
+| Cambio guardado | Cambios guardados | Los cambios están guardados. Puedes ponerlos en uso desde Despliegue. |
+| Revisión aplicada | Cambios en uso | El servicio ya usa los cambios guardados. |
+| Entrega confirmada | Entrega recibida | Entrega recibida. La valoración queda pendiente del docente. |
+
+Las confirmaciones dependen del hecho real y del recibo; no revelan la causa ni la opción correcta. Los textos históricos se conservan para revisiones antiguas.
+
+## Persistencia, servidor y compatibilidad
+
+- `prepareNubeAndinaSnapshot` despacha las revisiones del perfil nuevo al verificador nuevo (`verifyProfile3`, `evaluateProfile3Review`) y las revisiones históricas al motor anterior; no cruza evidencia antigua con el evaluador nuevo.
+- Las revisiones automáticas guardan `verifierVersion`/`dataVersion` del perfil correspondiente y se validan contrastando estado y firma de configuración; una revisión o ejecución alterada se rechaza con 422.
+- El cierre de una entrega nueva usa las versiones `nubeandina-flow-3`/`review-2`/`fixtures-2`/`verifier-2`; el cierre histórico conserva `flow-2`/`review-1`/`fixtures-1`/`verifier-1`. `attempt-ledger` admite ambos flujos para cierre directo.
+- Las instantáneas históricas sin `incidentLog` se normalizan a `[]`; las sesiones guardadas antiguas sin `eventId` permanecen como registros sin evento asociado; los documentos, revisiones y evidencias históricos conservan sus identificadores.
+- Las rutas antiguas se mapean explícitamente en `ND_LEGACY_FILE_PATHS`/`ndCompatibleFilePath` sin borrar anotaciones históricas. Las opciones nuevas `ndInitialOption` solo reconocen `P1`–`P4`; una revisión histórica no selecciona ninguna opción nueva y muestra un aviso de revisión histórica.
 
 ## Límites reales
 
-- No se usa E2E ni Playwright; la cobertura es de dominio, tienda, componentes aislados e integración.
-- El simulador modela restauraciones y efectos sobre datos inertes; no representa un servicio real, concurrencia ni autenticación de producción.
-- Las vistas de evento se añaden como versiones de sesión (`NdSavedSession` con `eventId` opcional) para conservar la reproducción de ejecuciones con referencia de sesión.
-- La revisión visual local en navegador real se realizó sobre el servidor de desarrollo: escritorio del PC de NubeAndina con cuatro aplicaciones, pestaña Servicio, pestaña Registros con detalle desplegado y vista estrecha sin scroll horizontal. La validación remota de CI queda pendiente.
-- La valoración del razonamiento y de la calidad narrativa sigue siendo docente.
-- No existe un flujo «Pedir orientación» con registro de exposición para este caso; si se incorpora, debe seguir la guía de orientación, ayudas y evidencias.
+- No se usa E2E, Playwright, Cypress, Selenium, Puppeteer, automatización de navegador ni WebGL real en pruebas. El nivel máximo es integración.
+- El simulador modela deserialización y efectos sobre datos inertes; no ejecuta Python, pickle ni código de muestras.
+- Las pruebas no modifican cuentas, permisos ni datos reales de CyberSim.
+- La validación remota de CI, la revisión visual manual actualizada y la valoración docente quedan pendientes.
 
 ## Verificación ejecutada
 
-Fecha de ejecución: 2026-12-21. Comandos locales ejecutados sobre el árbol final (resultados locales; no CI remota, sin push ni merge):
+Fecha de ejecución: 2026-12-21. Resultados locales; sin push ni merge:
 
-- `pnpm exec biome check --write` sobre los archivos modificados y `pnpm lint`: 847 archivos, sin diagnósticos.
+- `pnpm lint`: 851 archivos, sin diagnósticos.
 - `pnpm typecheck`: 5 paquetes, sin errores.
-- `pnpm test:unit`: `@cybersim/scenario-contract` 4 archivos / 27 pruebas; `@cybersim/exercises` 15 / 243; `@cybersim/attempt-ledger` 3 / 30; backend 11 / 82; frontend 38 / 287.
-- `pnpm test:components`: 36 archivos / 188 pruebas; 35 archivos y 185 pruebas pasan, incluidas todas las de NubeAndina (editor, escritorio y Despliegue). El archivo `andean-logix-partida.component.test.tsx` conserva 3 fallos ajenos a este cambio (`Actividad realizada` y mensajes no presentes en el código de AndeanLogix del commit base).
+- `pnpm test:unit`: `@cybersim/scenario-contract` 4 archivos / 27 pruebas; `@cybersim/exercises` 16 / 255; `@cybersim/attempt-ledger` 3 / 30; backend 11 / 82; frontend 39 / 293.
+- `pnpm test:components`: 37 archivos / 196 pruebas; 36 archivos y 193 pruebas pasan, incluidas todas las pruebas de NubeAndina (editor, portal, Partida, Despliegue y escritorio). `andean-logix-partida.component.test.tsx` conserva 3 fallos ajenos a este cambio (`Actividad realizada` y `Comprobación automática sobre la revisión R1`, en archivos de AndeanLogix sin modificaciones en esta tarea).
 - `pnpm test:infra`: 7 pruebas; `pnpm test:integration:safety`: 3 pruebas.
-- `pnpm test:integration:fast`: frontend 2 archivos / 11 pruebas; backend 6 / 54.
-- `pnpm test:integration` (`node infra/integration/run.mjs`): `passed` en 24 448 ms (`withinTarget: true`; presupuesto 180 s, objetivo 120 s; aprovisionamiento 3 196 ms), backend 65 pruebas y frontend 11.
-- `pnpm build`: compilación completa correcta; última compilación del frontend con Vite en 23,75 s.
-- Sintaxis Python: los archivos `app/main.py`, `app/eventos.py`, `app/modelos.py`, `app/configuracion.py` y las cuatro variantes de `app/vistas_trabajo.py` se extrajeron del proyecto visible y se compilaron con `python -m py_compile`, sin errores.
-- Revisión visual manual local en el navegador sobre `http://localhost:5173`: VS Code de NubeAndina con raíz `NUBEANDINA-API`, iconos Python/Markdown, barra «Python»/«Markdown», panel «Modificar código» solo en `app/vistas_trabajo.py` y editor expandido sin panel en `README.md`; cambio visible de código al seleccionar Opción 4, estado «Hay cambios sin guardar.», comparación con «Ver cambios» y retorno con «Volver al código»; revisión comparativa con el VS Code de AndeanLogix (mismo panel oscuro, estilos y patrón de opciones); vista estrecha de 620 px con explorador, código y controles visibles mediante desplazamiento interno. No se verificó un segundo tema porque el caso usa una única superficie clara coherente.
-
-Cobertura añadida: proyecto visible `NUBEANDINA-API` con siete archivos, ausencia de archivos y términos antiguos, símbolos Python y códigos de las cuatro opciones; panel lateral solo en el archivo editable y reutilización de `CaseVsCodeShell`/`AndeanLogix.module.css`; flujo seleccionar → guardar → aplicar desde Despliegue con estados y error de guardado; comportamiento del motor para O1–O4 con sesión válida, contexto ajeno o vencido, datos inválidos, efectos antes de validar, opciones pasivas legítimas e interrupción simulada con cambio parcial en O3 y conservación del estado en O4; compatibilidad histórica de revisiones `N0`–`N6`, rutas antiguas, sesiones sin `eventId`, instantáneas sin `serviceOperations` y entregas congeladas.
+- `pnpm test:integration` (`node infra/integration/run.mjs`): `passed` en 24 071 ms (`withinTarget: true`; presupuesto 180 s, objetivo 120 s); backend 9 archivos / 66 pruebas y frontend 2 archivos / 11 pruebas.
+- `pnpm build`: compilación completa correcta; frontend Vite construido en 16,84 s.
+- Sintaxis Python: `README.md`, `app/main.py`, `app/modelos.py`, `app/usuarios.py` y las cuatro variantes de `app/vistas_trabajo.py` extraídas del proyecto visible; los archivos `.py` compilaron con `python -m py_compile` sin errores.
+- `docker compose up --build -d`: tras corregir la inmutabilidad del catálogo incrementando la revisión publicada de NubeAndina a 2 (el primer intento falló porque la revisión 1 persistida tenía otro hash), la ejecución final devolvió código 0. `migrate` sincronizó 10 revisiones publicadas y terminó con código 0; `backend` quedó `healthy`, `frontend` respondió HTTP 200 en `http://localhost:5173/` y `postgres`, `qdrant`, `n8n`, `runner`, `piper` y `preparation` quedaron en ejecución.
 
 ## Referencias de código
 
-- Dominio y servidor: [model.ts](../../../packages/exercises/src/nubeandina/model.ts), [case.ts](../../../packages/exercises/src/nubeandina/case.ts).
-- Datos de eventos y actividades: [events.ts](../../../apps/frontend/src/visual/features/nubeandina/data/events.ts).
-- Tienda, revisión visible, motor, registros y solicitudes: [caseProgress.ts](../../../apps/frontend/src/visual/features/nubeandina/state/caseProgress.ts), [reviewView.ts](../../../apps/frontend/src/visual/features/nubeandina/state/reviewView.ts), [records.ts](../../../apps/frontend/src/visual/features/nubeandina/state/records.ts), [engine.ts](../../../apps/frontend/src/visual/features/nubeandina/engine.ts), [windowRequests.ts](../../../apps/frontend/src/visual/features/nubeandina/windowRequests.ts).
+- Dominio y servidor: [pickle.ts](../../../packages/exercises/src/nubeandina/pickle.ts), [model.ts](../../../packages/exercises/src/nubeandina/model.ts), [case.ts](../../../packages/exercises/src/nubeandina/case.ts), [CaseEvidenceController.ts](../../../apps/backend/src/attempt/infrastructure/CaseEvidenceController.ts), [caseEvidence.ts](../../../packages/attempt-ledger/src/caseEvidence.ts).
 - Proyecto visible y editor: [project.ts](../../../apps/frontend/src/visual/features/nubeandina/data/project.ts), [NubeAndinaVsCodeWindow.tsx](../../../apps/frontend/src/visual/features/nubeandina/components/NubeAndinaVsCodeWindow.tsx), [VistaTrabajoEditor.tsx](../../../apps/frontend/src/visual/features/nubeandina/components/VistaTrabajoEditor.tsx).
-- Interfaz: [NubeAndinaPartida.tsx](../../../apps/frontend/src/visual/features/nubeandina/components/NubeAndinaPartida.tsx), [NubeAndinaAppWindow.tsx](../../../apps/frontend/src/visual/features/nubeandina/components/NubeAndinaAppWindow.tsx), [NubeAndinaDespliegueWindow.tsx](../../../apps/frontend/src/visual/features/nubeandina/components/NubeAndinaDespliegueWindow.tsx), [NdRecordsView.tsx](../../../apps/frontend/src/visual/features/nubeandina/components/NdRecordsView.tsx), [NubeAndinaDespliegue.module.css](../../../apps/frontend/src/visual/features/nubeandina/styles/NubeAndinaDespliegue.module.css), [NubeAndinaVsCodeWindow.tsx](../../../apps/frontend/src/visual/features/nubeandina/components/NubeAndinaVsCodeWindow.tsx), [VistaTrabajoEditor.tsx](../../../apps/frontend/src/visual/features/nubeandina/components/VistaTrabajoEditor.tsx).
-- Notificaciones y escritorio: [nubeAndinaNotifications.ts](../../../apps/frontend/src/visual/features/case-notifications/nubeAndinaNotifications.ts), [Dispositivos.tsx](../../../apps/frontend/src/visual/features/hardening-de-dispositivos/pages/Dispositivos.tsx).
+- Portal, motor y estado: [events.ts](../../../apps/frontend/src/visual/features/nubeandina/data/events.ts), [NubeAndinaAppWindow.tsx](../../../apps/frontend/src/visual/features/nubeandina/components/NubeAndinaAppWindow.tsx), [engine.ts](../../../apps/frontend/src/visual/features/nubeandina/engine.ts), [caseProgress.ts](../../../apps/frontend/src/visual/features/nubeandina/state/caseProgress.ts), [reviewView.ts](../../../apps/frontend/src/visual/features/nubeandina/state/reviewView.ts), [phases.ts](../../../apps/frontend/src/visual/features/nubeandina/state/phases.ts).
+- Correo, registros y comprobación: [mailbox.ts](../../../apps/frontend/src/visual/features/nubeandina/data/mailbox.ts), [NubeAndinaMailWindow.tsx](../../../apps/frontend/src/visual/features/nubeandina/components/NubeAndinaMailWindow.tsx), [records.ts](../../../apps/frontend/src/visual/features/nubeandina/state/records.ts), [NdRecordsView.tsx](../../../apps/frontend/src/visual/features/nubeandina/components/NdRecordsView.tsx), [NubeAndinaPartida.tsx](../../../apps/frontend/src/visual/features/nubeandina/components/NubeAndinaPartida.tsx), [nubeAndinaNotifications.ts](../../../apps/frontend/src/visual/features/case-notifications/nubeAndinaNotifications.ts).

@@ -1,3 +1,4 @@
+import { ND_LEGACY_VIEW_FORMAT_MESSAGE } from '@cybersim/exercises'
 import {
 	ArrowLeft,
 	CalendarDays,
@@ -6,7 +7,6 @@ import {
 	MapPin,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-
 import { useEscenario } from '../../../common/contexts'
 import { useOptionalActivityRegistry } from '../../activity-registry/ActivityRegistryProvider'
 import { useAnnotationTarget } from '../../activity-registry/annotationTarget'
@@ -26,6 +26,7 @@ import {
 import {
 	executeNdSavedSession,
 	issueNdSavedSession,
+	ndSavedFormatForRevision,
 	nextExecutionId,
 } from '../engine'
 import { useNubeAndinaCase } from '../hooks/useNubeAndinaCase'
@@ -146,6 +147,7 @@ export function NubeAndinaAppWindow() {
 					savedSessions: before.savedSessions,
 					at: new Date().toISOString(),
 					eventId: event.id,
+					format: ndSavedFormatForRevision(before.appliedRevision),
 				})
 				if (openTokenRef.current !== token) return
 				await store.run({ kind: 'add_saved_session', session })
@@ -163,6 +165,18 @@ export function NubeAndinaAppWindow() {
 			})
 			await store.run({ kind: 'record_execution', execution })
 			if (!mountedRef.current || openTokenRef.current !== token) return
+			if (execution.reason === 'legacy_format') {
+				setWorkspace({
+					eventId: event.id,
+					track: event.initialView.track,
+					pageSize: event.initialView.pageSize,
+					template: event.initialView.template,
+					theme: event.initialView.theme,
+				})
+				setWorkspaceStatus('ready')
+				setRecoveryNotice(ND_LEGACY_VIEW_FORMAT_MESSAGE)
+				return
+			}
 			if (execution.status !== 'ok') {
 				setWorkspace(null)
 				setWorkspaceStatus('error')
@@ -219,6 +233,7 @@ export function NubeAndinaAppWindow() {
 						savedSessions: current.savedSessions,
 						at: new Date().toISOString(),
 						eventId: event.id,
+						format: ndSavedFormatForRevision(current.appliedRevision),
 					})
 					if (saveSeqRef.current !== seq) return
 					await store.run({ kind: 'add_saved_session', session })
@@ -325,6 +340,9 @@ export function NubeAndinaAppWindow() {
 									<div className={styles.eventMain}>
 										<div className={styles.eventHeading}>
 											<h3 id={headingId}>{event.name}</h3>
+											{event.code ? (
+												<span className={styles.muted}>{event.code}</span>
+											) : null}
 											<span
 												className={styles.statusBadge}
 												data-status={event.status}
@@ -390,6 +408,12 @@ export function NubeAndinaAppWindow() {
 						</div>
 						<p className={styles.eventDescription}>{activeEvent.summary}</p>
 						<dl className={styles.eventFacts}>
+							{activeEvent.code ? (
+								<div>
+									<dt>Código</dt>
+									<dd>{activeEvent.code}</dd>
+								</div>
+							) : null}
 							<div>
 								<dt>Fecha</dt>
 								<dd>

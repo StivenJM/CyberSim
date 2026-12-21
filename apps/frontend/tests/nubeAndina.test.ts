@@ -151,7 +151,7 @@ describe('NubeAndina local case store', () => {
 			diff: 'O4',
 			label: 'Opción 4',
 		})
-		expect(instance.getSnapshot().state.appliedRevision.diff).toBe('N0')
+		expect(instance.getSnapshot().state.appliedRevision.diff).toBe('P1')
 		await instance.run({ kind: 'restart_service' })
 		expect(instance.getSnapshot().state.appliedRevision).toMatchObject({
 			diff: 'O4',

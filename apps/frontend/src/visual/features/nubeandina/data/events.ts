@@ -22,6 +22,7 @@ export interface NdEventViewDefaults {
 
 export interface NdEvent {
 	readonly id: string
+	readonly code?: string
 	readonly name: string
 	readonly dateIso: string
 	readonly dateLabel: string
@@ -59,6 +60,7 @@ export const ND_EVENT_PAGE_SIZES = [2, 3, 4, 5, 10] as const
 export const ND_EVENTS: readonly NdEvent[] = [
 	{
 		id: 'congreso-tecnologia',
+		code: 'EVT-204',
 		name: 'Congreso de tecnología',
 		dateIso: '2026-11-12',
 		dateLabel: '12 al 14 de noviembre de 2026',
@@ -70,7 +72,7 @@ export const ND_EVENTS: readonly NdEvent[] = [
 			'Tres jornadas de charlas y talleres sobre infraestructura, seguridad y diseño de productos tecnológicos.',
 		initialView: {
 			track: 'security',
-			pageSize: 4,
+			pageSize: 20,
 			template: 'basic',
 			theme: 'dark',
 		},
